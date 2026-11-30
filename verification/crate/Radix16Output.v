@@ -1,5 +1,6 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Packed execution.LinkedCalls memory.FlatMemory isa.Shift.
+From Machine Require Import sym.packing.Packed sym.cursors.LinkedCalls sym.regions.FlatMemory.
 From Curve25519 Require Import SignedRadix16.
 Import ListNotations. Local Open Scope nat_scope.
 Definition expand w e o := [ShiftQ false 7 w 4; And 7 7 5; And w w 5;
@@ -69,8 +70,8 @@ Proof.
    + now rewrite N by lia.
    + change 16 with (2^4);rewrite <- Z.pow_mul_r by lia; f_equal.
      clearbody r; do 16 (destruct r as [|r]; [vm_compute in E |- *; congruence|]); lia.
- - change (value s (RightQ (w i j) 4)) with (vpsrlq (value s (w i j)) 4).
-   rewrite W;unfold vpsrlq;rewrite Z.shiftr_div_pow2 by lia.
+ - change (value s (RightQ (w i j) 4)) with (Bits.vpsrlq (value s (w i j)) 4).
+   rewrite W;unfold Bits.vpsrlq;rewrite Z.shiftr_div_pow2 by lia.
    rewrite Z.div_div by (try apply Z.pow_nonzero;try apply Z.pow_pos_nonneg;lia).
    replace (2^Z.of_nat 4*2^(8*Z.of_nat (r/2))) with (16^Z.of_nat r).
    + now rewrite N by lia.

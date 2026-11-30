@@ -1,24 +1,17 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute execution.StoreInstructions
- memory.FlatMemory memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.StoreInstructions
+ sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.Zip215 Require ScatterBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition begin : list line :=
- [(0,4%nat,Load64 1 (Address 7 None 72));(4,4%nat,CompareImm 1 8);(8,2%nat,Branch Above 45);
-  (10,3%nat,Zero32 8);(13,3%nat,Test 1);(16,2%nat,Branch Equal 31)].
-Definition guard : list line :=
- [(18,5%nat,Load64 9 (Address 7 (Some (8%nat,8)) 8));(23,3%nat,Compare 9 2);
-  (26,2%nat,Branch AtLeast 27)].
-Definition publish : list line :=
- [(28,4%nat,Load8 10 (Address 7 (Some (8%nat,1)) 0));(32,3%nat,And8 10 0);
-  (35,4%nat,Store8 (IndexedByte 10 6 9));(39,2%nat,ShrEax);(41,3%nat,Inc 8);
-  (44,3%nat,Compare 8 1);(47,2%nat,Branch Below (-31))].
-Definition success : list line := [(49,5%nat,OneEax);(54,1%nat,Ret)].
+Definition begin : list line := ltac:(InstructionRoute.decoded_lines ScatterBytes.symbol_bytes 0%nat 6%nat).
+Definition guard : list line := ltac:(InstructionRoute.decoded_lines ScatterBytes.symbol_bytes 18%nat 3%nat).
+Definition publish : list line := ltac:(InstructionRoute.decoded_lines ScatterBytes.symbol_bytes 28%nat 7%nat).
+Definition success : list line := ltac:(InstructionRoute.decoded_lines ScatterBytes.symbol_bytes 49%nat 2%nat).
 Lemma bytes_bound : let code:=ScatterBytes.symbol_bytes in
  linked code begin /\ linked code guard /\ linked code publish /\ linked code success.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition fetch_at o := ScalarBytes.fetch o ScatterBytes.symbol_bytes.
 Fixpoint remaining (mask:Z) (j:nat) := match j with
@@ -171,22 +164,6 @@ Proof.
  exists t,w,back;split.
  - pose proof (run_append _ _ _ _ _ (run_append _ _ _ _ _ Head _ _ _ Body) _ _ _ End) as R;now rewrite app_nil_r in R.
  - split;[exact PC|split;[exact Status|rewrite M;auto]].
-Qed.
-
-Theorem returns mask flags o s c meta out len active idx : (0<active<=8)%nat -> fits64 meta 80 ->
- word64 len -> fits64 out len -> disjoint meta 80 out len -> (forall j,(j<active)%nat -> 0<=idx j<len) ->
- regs s 7%nat=meta -> regs s 6%nat=out -> regs s 2%nat=len -> regs s 0%nat=mask ->
- read_word (mem s) (meta+72)=Z.of_nat active -> indices (mem s) meta active idx -> flags_at (mem s) meta active flags ->
- compatible idx active (verdict flags mask) ->
- exists t ws back,run (6+10*active+2) (fetch_at o) (State (Running 0) s c)=Some(t,ws) /\
- loc t=Returned back /\ regs(cpu_state t) 0%nat=1 /\ published (mem(cpu_state t)) out idx active (verdict flags mask) /\
- confined (fun x=>out<=x<out+len) ws.
-Proof.
- intros N Fit Len Out Sep Bounds DI SI DX AX Count Ind Flags Compat.
- destruct(returns_exact mask flags o s c meta out len active idx N Fit Len Out Sep Bounds DI SI DX AX Count Ind Flags Compat)
-    as [t [ws [back [Run [PC [OK [Values W]]]]]]].
- exists t,ws,back;split;[exact Run|split;[exact PC|split;[exact OK|split;[exact Values|]]]].
- eapply Forall_impl;[|exact W];intros a A x X;destruct(A x X) as [i [I ->]];specialize(Bounds i ltac:(lia));lia.
 Qed.
 
 Lemma remaining_shift mask j:0<=mask<256 -> remaining mask j=Z.shiftr mask (Z.of_nat j) /\ 0<=remaining mask j<256.

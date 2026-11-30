@@ -1,6 +1,7 @@
+From Machine.core Require State.
 From Coq Require Import List ZArith NArith Strings.Byte Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.WordSemantics execution.WordBounds
-  memory.FlatMemory memory.ByteMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
+  sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry.
 From SHA512 Require Import LengthTrailer Spec.
 From Ed25519Simd.Sha512Challenge Require Import Output Block Loader Lanes.
 Import ListNotations.
@@ -22,8 +23,7 @@ Record placement s pc size ro : Prop := {
    0 <= message_length s j < 2^63 /\
    source s (read_word (mem s) (regs s 1%nat + 8*Z.of_nat j)) (message_length s j)
 }.
-Definition mapped s addr raw := forall i,(i<length raw)%nat ->
-  mem s (addr+Z.of_nat i)=nth i raw 0.
+Definition mapped s := State.bytes_at (mem s).
 
 (* Row-major vector writes, with eight little-endian qwords per ZMM. *)
 Definition matrix (before:bytes) base rows (v:nat->nat->Z) :=
@@ -53,10 +53,11 @@ Proof.
   now rewrite A,B,C,!Nat2Z.id.
 Qed.
 
-Definition length_value s row j :=
-  let m:=message_length s j in let n:=WordSemantics.word (m+64) in
+Definition length_word m row :=
+  let n:=WordSemantics.word (m+64) in
   match row with O => Z.shiftr n 61 | S O => WordSemantics.word (Z.shiftl n 3)
    | _ => Z.shiftr (WordSemantics.word (m+80)) 7 end.
+Definition length_value s row j:=length_word (message_length s j) row.
 Definition init_frame s :=
   matrix (store_word (mem s) (sp s-8) (regs s 5%nat)) (frame s+512) 3 (length_value s).
 Definition spill_frame m s hs := matrix m (frame s) 8
@@ -69,7 +70,7 @@ Lemma length_words s j : bounded_lengths s -> (j<8)%nat ->
  big_endian 8 (Z.to_N (length_value s 0%nat j)) ++
  big_endian 8 (Z.to_N (length_value s 1%nat j)) = trailer (challenge_input s j).
 Proof.
-  intros Sizes J. specialize (Sizes j J). unfold length_value.
+  intros Sizes J. specialize (Sizes j J). unfold length_value,length_word.
   set (m:=message_length s j) in *. rewrite !(word_fits (m+_)) by (unfold word64;lia).
   rewrite !Z.shiftr_div_pow2, Z.shiftl_mul_pow2 by lia.
   split.

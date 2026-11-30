@@ -1,5 +1,6 @@
 From Coq Require Import List ZArith Strings.String.
-From Machine Require Import isa.Instructions execution.MaskTrace tests.model.Oracle.
+From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace tests.model.Oracle.
+From Machine Require Import sym.masks.MaskPrograms.
 Import ListNotations.
 Local Open Scope Z_scope.
 

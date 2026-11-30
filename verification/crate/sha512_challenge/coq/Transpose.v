@@ -1,5 +1,7 @@
 From Coq Require Import List PeanoNat ZArith Lia.
-From Machine Require Import execution.Packed isa.X86.
+From Machine Require Import sym.packing.Packed.
+From Machine Require sym.assembly.ProgramLayout.
+From Machine.core Require State Instr Encode.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -17,8 +19,8 @@ Definition transpose first :=
 Definition encode (disp:Z) ins := match ins with
 | Unpack h d a b => Packed.encode (Packed.UnpackQ h d a b)
 | Join d a b imm => Packed.encode (Packed.Shuffle d a b imm)
-| Mask => prefix 1 1 8 0 5 ++ [0x6f;0x05]%Z ++ le32 disp
-| ShuffleBytes d a b => rr_w0 2 1 0 d a b end.
+| Mask => Encode.encode (Instr.VMOV true 8 0 false (Instr.VMem (Instr.RipRel disp)))
+| ShuffleBytes d a b => Encode.encode (Instr.VBINB Instr.VPSHUFB d a b) end.
 
 (* Each byte carries either its input coordinate or a constant. An unknown
    shuffle control cannot be used as a known permutation. *)

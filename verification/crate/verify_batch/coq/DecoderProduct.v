@@ -1,6 +1,8 @@
+From Machine Require sym.cursors.CursorSegment.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.VectorProcedure
- execution.ScalarBytes execution.MappedFetch execution.WordBounds memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.regions.WordBounds sym.regions.MemoryGeometry.
 From Ed25519Simd.Decode Require Kernels Program DecoderBytes HelperBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchDecode.
 From Ed25519Simd.Decode Require DecoderKernel.
@@ -27,13 +29,10 @@ Proof.
 Qed.
 Lemma placed b : available e (writable e) (bias+section b) (K.image b).
 Proof.
- assert (S:forall a t,In (a,t) (children pol) -> available e (writable e) (bias+a) t).
- { intros a t I;split;[exact (proj2(symbols _ _ _ _ Loaded _ _ I))|].
-   intros x X;apply (immutable _ _ _ _ Loaded);left;exists a,t;auto. }
- destruct b;apply S;apply helper_in || apply decode_in.
+ destruct b;apply (LoadedImage.symbol_available Loaded);apply helper_in || apply decode_in.
 Qed.
 Lemma calc b : spec (bias+section b+K.start b) (bias+section b+K.stop b) 0 (K.body b) (native bias b).
-Proof. apply block;[apply placed|apply K.bytes|destruct b;vm_compute;reflexivity]. Qed.
+Proof. apply NativeProduct.calc,placed. Qed.
 Lemma address_fits b off : 0<=off<Z.of_nat(length (K.image b)) -> word64(bias+section b+off).
 Proof.
  assert (S:In(section b,K.image b)(children pol)) by (destruct b;apply helper_in || apply decode_in).
@@ -47,8 +46,10 @@ Proof. apply NativeProduct.check_product;auto using stack,placed,address_fits. Q
 End Linked.
 From Ed25519Simd.Decode Require Power.
 From Curve25519 Require Import Radix51 Field.
-From Machine Require Import isa.Instructions.
-From Machine Require Import isa.VectorMoves execution.InstructionRoute execution.AlignedRows memory.ByteMemory.
+From Machine Require Import sym.assembly.Instructions.
+From Machine Require Import sym.assembly.VectorMoves sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import AlignedRows.
+From Machine Require Import sym.regions.ByteMemory.
 Definition dbase bias:=bias+DecoderBytes.address.
 Definition rhs_at s j i:=read_word (mem s) (regs s 8%nat+64*Z.of_nat i+8*Z.of_nat j).
 Definition arguments s j i := if ((5<=?i)&&(i<?10))%nat then rhs_at s j (i-5)%nat else vectors s j i.
@@ -60,17 +61,17 @@ Definition multiply_body bias:=then_run (segment (dbase bias) DecoderBytes.symbo
 Definition multiply_call bias:=wrapped (dbase bias) DecoderBytes.symbol_bytes (dbase bias) DecoderBytes.symbol_bytes
  (multiply_body bias).
 Lemma rhs_bytes : linked DecoderBytes.symbol_bytes (AlignedRows.route false 0xa57 5 8 0 5).
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
-Lemma multiply pol bias e args : placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma multiply pol bias e args : LoadedImage.environment pol bias e ->
  guarded e (writable e) (area e) (dbase bias+0xa57) (dbase bias+0xadd) 16
  (readable args) (multiplied args) (multiply_body bias).
 Proof.
- intros P M p [Al [Fit Args]] PC Acc Space;set (s:=machine p) in *;set (o:=dbase bias) in *.
+ intros Site p [Al [Fit Args]] PC Acc Space;pose proof Site as [P M];set (s:=machine p) in *;set (o:=dbase bias) in *.
  destruct(AlignedRows.loads o _ 5 0xa57 5 8 0 (regs s 8%nat) s (carry p) rhs_bytes
    (Z.add_0_r _) Al Fit) as [v [Run [Regs [Mem [_ [Rows Other]]]]]].
  destruct(placed pol bias e M K.Carry) as [Image Sep].
- destruct(at_segment _ _ _ o DecoderBytes.symbol_bytes _ _ _ _ Acc PC (image_after _ _ _ _ _ Acc Image Sep) Sep Run (Forall_nil _)) as [Load A].
+ destruct(CursorSegment.advance o DecoderBytes.symbol_bytes _ (conj Image Sep) Acc PC Run (Forall_nil _)) as [Load A].
  set (mid:=LinkedRun.finish o p (State (Running 0xa79) v (carry p),[])) in *.
  assert (View:forall j i,vectors v j i=args j i).
  { intros j i;rewrite <-Args;unfold arguments;destruct (Nat.leb_spec 5 i), (Nat.ltb_spec i 10);cbn;
@@ -86,13 +87,13 @@ Proof.
  - intros j i;rewrite V;apply Instructions.run_ext;[reflexivity|apply View].
 Qed.
 
-Theorem call_at pol bias e pc args : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem call_at pol bias e pc args : LoadedImage.environment pol bias e ->
  0<=pc -> pc+5<2984 -> ScalarBytes.decode (skipn (Z.to_nat pc) DecoderBytes.symbol_bytes)=
  Some(5%nat,CallRelative(0xa57-(pc+5))) ->
  guarded e (writable e) (area e) (dbase bias+pc) (dbase bias+(pc+5)) 24
  (fun s=>readable args (push s (dbase bias+(pc+5)))) (multiplied args) (multiply_call bias).
 Proof.
- intros P M Pos In Call;set (o:=dbase bias) in *.
+ intros Site Pos In Call;pose proof Site as [P M];set (o:=dbase bias) in *.
  apply (invoke_effect _ _ _ o _ pc (0xa57-(pc+5)) o _ 0xadd 16 (readable args) (multiplied args) (multiplied args)).
  - intros s t V;exact V.
  - apply stack,P.
@@ -106,5 +107,5 @@ Proof.
  - replace (o+(pc+5)+(0xa57-(pc+5))) with (o+0xa57) by ring.
    exact (address_fits pol bias e M K.Carry 0xa57 ltac:(vm_compute;split;discriminate || reflexivity)).
  - apply (address_fits pol bias e M K.Carry);change (0<=pc+5<2984);lia.
- - replace (o+(pc+5)+(0xa57-(pc+5))) with (o+0xa57) by ring;exact (multiply pol bias e args P M).
+ - replace (o+(pc+5)+(0xa57-(pc+5))) with (o+0xa57) by ring;exact (multiply pol bias e args Site).
 Qed.

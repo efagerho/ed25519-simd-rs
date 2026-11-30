@@ -1,7 +1,8 @@
 From Coq Require Import List ZArith Lia Bool.
 From ProofArithmetic Require Import Interval.
 From Curve25519 Require Import Field.
-From Machine Require Import execution.MaskTrace execution.CircuitFacts.
+From Machine Require Import sym.masks.MaskTrace sym.masks.CircuitFacts.
+From Machine Require Import sym.masks.MaskPrograms.
 From Ed25519Simd.Torsion Require Import Program.
 From Ed25519Simd.field51 Require Import Check.
 Import ListNotations. Local Open Scope Z_scope.

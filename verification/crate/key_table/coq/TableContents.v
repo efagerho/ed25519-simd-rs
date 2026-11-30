@@ -1,5 +1,5 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.KeyTable Require Rows Image NativeTable.
@@ -71,17 +71,19 @@ Proof.
        split;[exact Bound|intros G [R _];rewrite scale_one;apply Rep,R].
 Qed.
 
-Theorem checked (root:cpu) bias e p init ks:placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e p init ks:CallLayout.environment root bias e ->
  (bias+DecoderBytes.address) mod 64=0 -> NativeEntry.entered root (writable e) (CallLayout.base bias) (sp e) (point_ptr e) (table_ptr e) p init ->
  exists q bank,TableRounds.observe bias e init ks=Some(q,bank) /\ TableRounds.at_multiple root bias e 8 q /\
  preserved (CallLayout.keep e) (Frame.saved (sp e) p) (mem(machine q)) /\
- contents e (point e (machine p)) (machine q).
+ contents e (point e (machine p)) (machine q) /\
+ exists first,TableStart.execute bias init=Some first /\ center e (machine first) /\
+ CorePass.physical root bias e first ks q bank.
 Proof.
- intros P I Al Init;destruct(TableStart.checked _ _ _ _ _ P I Init) as [d [Begin [[c Pos] Point C Parent]]].
- destruct(TablePass.checked root bias e 1 c d ks P I Al ltac:(lia) Pos) as [a [k [First Pass]]].
+ intros Site Al Init;pose proof (site_placement Site) as P;destruct(TableStart.checked _ _ _ _ _ Site Init) as [d [Begin [[c Pos] Point C Parent]]].
+ destruct(TablePass.checked root bias e 1 c d ks Site Al ltac:(lia) Pos) as (a & k & First & Pass & Guard).
  assert (A:TableRounds.at_multiple root bias e 1 a) by (constructor;[exact (TablePass.address _ _ _ _ _ _ Pass)|
    exact (TablePass.writes _ _ _ _ _ _ Pass)|exact (TablePass.words _ _ _ _ _ _ Pass)|exact (TablePass.pointers _ _ _ _ _ _ Pass)]).
- destruct(TableRounds.complete root bias e 7 1 a k P I Al ltac:(lia) ltac:(lia) A) as [q [bank [Run [At Steps]]]].
+ destruct(TableRounds.complete root bias e 7 1 a k Site Al ltac:(lia) ltac:(lia) A) as [q [bank [Run [At [Steps Body]]]]].
  assert (AtCenter:center e (machine d)).
  { intros j i J N;change (stored e 0 true (machine d) j i=Image.identity_word (Z.of_nat i));unfold stored;rewrite <- (C j (Z.of_nat i) J ltac:(lia));f_equal;
    unfold TablePackRows.row,TableMultiple.pos,TableIdentity.center;ring. }
@@ -93,7 +95,10 @@ Proof.
    + unfold CallLayout.stage,span in *;lia.
    + intro Hit;apply T,(TablePackRows.in_table _ 1 _ ltac:(lia) Hit).
    + unfold TableStage.buffer,CallLayout.stage,span in *;lia.
- - apply (NativeTable.input_ext _ (point e (machine d))).
+ - split.
+   2:{ exists d;split;[exact Begin|split;[exact AtCenter|]]. intros pol Allow RO;
+       eapply BuilderBlocks.compose;[exact (CorePass.field _ _ _ _ _ _ _ Guard pol Allow RO)|exact (Body pol Allow RO)]. }
+  apply (NativeTable.input_ext _ (point e (machine d))).
    + intros n N;exact (words_preserved _ 160 _ _ _ N Point).
    + split;[exact (center_through _ _ _ 7 1 _ _ P ltac:(lia) ltac:(lia) Steps Center)|].
      intros Bd;destruct (Base Bd) as [One Rows].

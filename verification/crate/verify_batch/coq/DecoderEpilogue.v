@@ -1,28 +1,22 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.StoreInstructions execution.InstructionRoute execution.MappedFetch
- memory.ByteMemory memory.MemoryGeometry memory.FlatMemory memory.WriteTrace.
+From Machine.core.theory Require BitWords.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.StoreInstructions sym.cursors.InstructionRoute sym.cursors.MappedFetch
+ sym.regions.ByteMemory sym.regions.MemoryGeometry sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare.
-From Ed25519Simd.Decode Require Chunks.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderSpills.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition pack: list line:=[(222,3%nat,Shl32 0 8);(225,3%nat,Or32 0 13)].
-Definition restore: list line:=[(228,4%nat,LeaG 4 (Address 5 None (-32)));(232,2%nat,RestoreG 14);
- (234,2%nat,RestoreG 13);(236,2%nat,RestoreG 12);(238,1%nat,RestoreG 3);(239,1%nat,RestoreG 5);
- (240,3%nat,ZeroUpper);(243,1%nat,Ret)].
+Definition pack : list line := ltac:(InstructionRoute.decoded_lines constr:(text) 222%nat 2%nat).
+Definition restore : list line := ltac:(InstructionRoute.decoded_lines constr:(text) 228%nat 8%nat).
 Lemma linked_code:linked text pack /\ linked text restore.
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition packed a r:=Z.lor (Z.shiftl r 8) a.
-Lemma above_byte v i : 0<=v<256 -> 8<=i -> Z.testbit v i=false.
-Proof.
- intros V I;rewrite <-(Z.mod_small v (2^8) V);apply Z.mod_pow2_bits_high;lia.
-Qed.
 Lemma packed_value a r : 0<=a<256 -> 0<=r<256 -> packed a r=256*r+a.
-Proof. intros A _;apply Chunks.combine_masks,A. Qed.
+Proof. intros A _;exact (BitWords.join_low 8 _ _ ltac:(lia) A). Qed.
 Lemma bits a r i : 0<=a<256 -> 0<=i<8 -> Z.testbit (packed a r) i=Z.testbit a i /\
  Z.testbit (packed a r) (8+i)=Z.testbit r i.
-Proof. intros A I;unfold packed;rewrite !Z.lor_spec,!Z.shiftl_spec,Z.testbit_neg_r,(above_byte a (8+i)) by lia;
+Proof. intros A I;unfold packed;rewrite !Z.lor_spec,!Z.shiftl_spec,Z.testbit_neg_r,(BitWords.above_word a 8 (8+i)) by lia;
  replace (8+i-8) with i by ring;now rewrite orb_false_r. Qed.
 
 Lemma masks o s c : 0<=regs s 0%nat<256 -> 0<=regs s 13%nat<256 ->

@@ -1,9 +1,10 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Curve25519 Require Radix51Digits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordBounds execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.MappedFetch execution.VectorProcedure memory.ByteMemory memory.FlatMemory memory.MemoryGeometry.
-From Machine Require execution.MaskTransfer execution.MaskedResult.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.MappedFetch.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry.
+From Machine Require sym.masks.MaskTransfer sym.masks.MaskedResult.
 From Ed25519Simd.Decode Require Decode Kernels Power.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare NativeScale.
 From Ed25519Simd.Decode Require DecoderKernel.
@@ -30,15 +31,15 @@ Record result pol bias e p bank q (out:MaskTransfer.bank):Prop:=Result {
  bank_after:out=MR.set_mask bank 4 16 (fun j=>negb(bank 4%nat j))
 }.
 
-Theorem checked sig pol bias e p bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked sig pol bias e p bank : LoadedImage.environment pol bias e ->
  ip p=base bias+1119 -> accounted e (writable e) p -> well_formed(machine p) ->
  regs(machine p) 4%nat=link_slot pol e -> regs(machine p) 7%nat=point e sig -> RowProduct.constants(machine p) ->
  (forall j i,(j<8)%nat -> (i<5)%nat -> row (machine p) (point e sig+960) j i=vectors(machine p) j i) ->
  exists q out,execute bias p bank=Some(q,out) /\ result pol bias e p bank q out.
 Proof.
- intros P I PC Acc W SP DI C Saved;set (o:=base bias) in *;set (a:=point e sig+960).
+ intros Site PC Acc W SP DI C Saved;pose proof Site as [P I];set (o:=base bias) in *;set (a:=point e sig+960).
  pose proof(depth pol e) as Depth;destruct(scratch_ok _ P) as [[L H] Al].
- destruct(RootMultiply.called _ _ _ P I p Logic.I PC Acc ltac:(change (sp e-16384+24<=regs(machine p) 4%nat<=sp e);rewrite SP;lia))
+ destruct(RootMultiply.called _ _ _ Site p Logic.I PC Acc ltac:(change (sp e-16384+24<=regs(machine p) 4%nat<=sp e);rewrite SP;lia))
    as [u [Call [At Safe Reg Keep Times]]].
  pose proof(RootMultiply.words _ _ _ W Call) as WU.
  destruct(RootMultiply.multiplied _ _ C Times) as [CU Alternate].

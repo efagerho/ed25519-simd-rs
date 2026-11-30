@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.ScalarWords
- execution.VectorProcedure memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarWords.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd.KeyTable Require Fields Frame.
 From Ed25519Simd.Decode Require Power Kernels.
@@ -22,11 +23,11 @@ Record result (root:cpu) bias e digit p q:Prop:=Result {
  constants:forall j i,(i<4)%nat -> vectors(machine q) j (28+i)%nat=FieldLiterals.constant i;
  limbs:forall j i,(i<5)%nat -> vectors(machine q) j i=two_dt e (machine p) j i
 }.
-Theorem checked (root:cpu) bias e digit before p : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e digit before p : CallLayout.environment root bias e ->
  TableMultiple.positioned root bias e digit before p -> exists q,execute bias p=Some q /\ result root bias e digit p q.
 Proof.
- intros P I E;pose proof(TableMultiple.arguments _ _ _ _ _ _ E) as Args.
- destruct(TableOperands.checked _ _ _ _ P I (TableMultiple.address _ _ _ _ _ _ E)
+ intros Site E;pose proof (site_placement Site) as P;pose proof(TableMultiple.arguments _ _ _ _ _ _ E) as Args.
+ destruct(TableOperands.checked _ _ _ _ Site (TableMultiple.address _ _ _ _ _ _ E)
   (TableMultiple.writes _ _ _ _ _ _ E) (TableMultiple.words _ _ _ _ _ _ E) (TableMultiple.source _ _ _ Args))
   as [s [Setup [PC [Acc [W Inputs]]]]].
  pose proof(TableOperands.regs_after _ _ _ _ Inputs) as G.
@@ -34,7 +35,7 @@ Proof.
  assert (Space:room (CallLayout.stack_area e) 24 (machine s)).
  { unfold room,CallLayout.stack_area;cbn [bottom ceiling];rewrite SP.
    pose proof(CallLayout.depth e P);lia. }
- destruct(TableKernels.checked _ _ _ Fields.TwoDT P I s PC Acc Space) as [q [Call Effects]].
+ destruct(TableKernels.checked _ _ _ Fields.TwoDT Site s PC Acc Space) as [q [Call Effects]].
  destruct Effects as [End Paid Reg Keep V];exists q;split;[unfold execute,then_run;now rewrite Setup|constructor].
  - exact End.
  - exact Paid.

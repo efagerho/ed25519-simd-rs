@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordBounds execution.Lane execution.LaneTrace.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds sym.regions.Lane sym.regions.LaneTrace.
 From Curve25519 Require Import Field Radix51 FieldPolynomial.
 From Ed25519Simd Require Import FieldKernel FieldSymbolic.
 From Ed25519Simd.CachedAdd Require Import Kernels KernelInterface.

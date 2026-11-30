@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From Curve25519 Require Import Field Radix51.
-From Machine Require Import isa.Instructions execution.MaskTrace execution.CircuitFacts.
+From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace sym.masks.CircuitFacts.
 From ProofArithmetic Require Import Expressions.
 From Curve25519 Require Import Radix51Zero.
 From Ed25519Simd.field51 Require Import Arithmetic Check.

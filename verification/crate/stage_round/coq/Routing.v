@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.IndexedLoads execution.Packed.
+From Machine Require Import sym.packing.IndexedLoads sym.packing.Packed.
 From Ed25519Simd.StageRound Require Import Program Audit.
 Import ListNotations. Local Open Scope nat_scope.
 

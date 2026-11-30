@@ -1,5 +1,6 @@
+From Machine.core.theory Require Basics.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Move execution.LinkedCalls execution.WordSemantics execution.StoreInstructions memory.WriteTrace memory.MemoryGeometry memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.cursors.StoreInstructions core.theory.WriteTrace sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory.
 From Ed25519Simd.SignatureScalar Require Audit ObjectBytes OrderBytes Program.
 From Ed25519Simd.PrepareChunk Require Import Caller.
 Import ListNotations. Local Open Scope Z_scope.
@@ -38,10 +39,10 @@ Definition scalar_inputs p prior slide := let e:=scalar_entry p prior slide in
  disjoint (workspace p-8) (allocation+8) (s_ptr p j) 32.
 
 Definition linked_scalar_call (text:list Z) :=
- firstn 7 (skipn pointer_store_offset text)=Move.encode_store 0 4 0 /\
+ firstn 7 (skipn pointer_store_offset text)=VectorMoves.encoding (VectorMoves.Output 0 4 0) /\
  firstn 5 (skipn scalar_call_offset text)=encoding scalar_site scalar_op /\
  encodable scalar_site scalar_op=true.
-Lemma scalar_dispatched p prior slide : encodable scalar_site scalar_op=true -> WordBounds.word64 (workspace p-8) ->
+Lemma scalar_dispatched p prior slide : encodable scalar_site scalar_op=true -> BitWords.word64 (workspace p-8) ->
  caller_step slide scalar_site scalar_op (before_scalar p prior)=
    (word (slide+ObjectBytes.address),scalar_entry p prior slide).
 Proof.
@@ -61,21 +62,11 @@ Qed.
 Definition scalar_prefix p prior slide :=
  vector (word (slide+pointer_store_at)) (workspace p) (s_ptr p)::
  caller_stores slide scalar_site scalar_op (before_scalar p prior).
-Lemma scalar_prefix_memory p prior slide : WordBounds.word64 (workspace p-8) ->
+Lemma scalar_prefix_memory p prior slide : BitWords.word64 (workspace p-8) ->
  mem (scalar_entry p prior slide)=WriteTrace.replay (original p) (scalar_prefix p prior slide).
 Proof.
  intro Fit;unfold scalar_prefix,caller_stores;change (regs (before_scalar p prior) 4%nat) with (workspace p).
  now rewrite (word_fits _ Fit).
-Qed.
-
-Lemma read_block n (a b:bytes) x y :
- (forall k,0<=k<Z.of_nat n -> a(x+k)=b(y+k)) -> read_le n a x=read_le n b y.
-Proof.
- revert x y;induction n as [|n IH];intros x y H;[reflexivity|].
- cbn [read_le];rewrite (IH (x+1) (y+1)).
- - specialize(H 0 ltac:(lia));rewrite !Z.add_0_r in H;now rewrite H.
- - intros k K;replace (x+1+k) with (x+(1+k)) by ring;
-   replace (y+1+k) with (y+(1+k)) by ring;apply H;lia.
 Qed.
 
 Lemma scalar_source p prior slide j : scalar_inputs p prior slide -> (j<8)%nat ->
@@ -86,9 +77,9 @@ Proof.
  { unfold Audit.ptr;change (read_word (store_word (scalar_memory p) (workspace p-8) (scalar_next slide))
      (workspace p+8*Z.of_nat j)=s_ptr p j).
    transitivity (read_word (scalar_memory p) (workspace p+8*Z.of_nat j)).
-   - apply read_block;intros k K;unfold store_word;apply write_outside;lia.
-   - apply write_read_vector;[exact J|unfold s_ptr,scalar_offset,WordBounds.word64,fits64 in *;lia]. }
- unfold Audit.scalar;rewrite Ptr;apply read_block;intros k K.
+   - apply Basics.read_le_ext;intros k K;unfold store_word;apply write_outside;lia.
+   - apply write_read_vector;[exact J|unfold s_ptr,scalar_offset,BitWords.word64,fits64 in *;lia]. }
+ unfold Audit.scalar;rewrite Ptr;apply Basics.read_le_ext;intros k K.
  change (store_word (scalar_memory p) (workspace p-8) (scalar_next slide) (s_ptr p j+k)=original p (s_ptr p j+k)).
  unfold store_word,scalar_memory;unfold disjoint,allocation in *;rewrite !write_outside by lia;reflexivity.
 Qed.
@@ -138,6 +129,6 @@ Proof.
 Qed.
 Lemma staged_encoding p sig j : (j<8)%nat ->
  read_le 32 (staged p) (encoded_ptr p sig j)=read_le 32 (original p) (lane_ptr p sig j).
-Proof. intros J;apply read_block;intros;apply staged_bytes;assumption. Qed.
+Proof. intros J;apply Basics.read_le_ext;intros;apply staged_bytes;assumption. Qed.
 Lemma staged_wf p : byte_memory (original p) -> byte_memory (staged p).
 Proof. intros B x;unfold staged;destruct(copied _ _) as [[[? ?] ?]|];apply B. Qed.

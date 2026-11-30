@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Strings.String.
-From Machine Require Import isa.IndexedLoad execution.IndexedLoads execution.LinkedCalls
-  execution.Packed memory.ByteMemory tests.model.Oracle.
+From Machine Require Import sym.assembly.IndexedLoad sym.packing.IndexedLoads sym.cursors.LinkedCalls
+  sym.packing.Packed sym.regions.ByteMemory tests.model.Oracle.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition src disp := Addr 7 true disp.

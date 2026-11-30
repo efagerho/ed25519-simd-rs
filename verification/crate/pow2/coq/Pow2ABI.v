@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Export memory.VectorBuffer.
-From Machine Require Import abi.SysV execution.Blocks.
+From Machine Require Export sym.regions.VectorBuffer.
+From Machine Require Import sym.regions.RegionResult sym.regions.Blocks.
 Open Scope Z_scope.
 
 (* Region origins are the first byte of each ABI buffer and the bottom of the
@@ -37,5 +37,3 @@ Definition output_words (initial final:state) k :=
  match Blocks.gpr (fst initial) 7%nat with
  | Ptr addr => memory (snd final) (Blocks.offset addr (64*Z.of_nat (k/8))) (k mod 8)%nat
  | _ => 0 end.
-
-Definition stack_restored := SysV.restores_rsp.

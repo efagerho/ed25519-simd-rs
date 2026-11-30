@@ -1,5 +1,7 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.VectorProcedure memory.ByteMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchDecode KeySquare.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderFinish RowProduct ExtendedPoint FinishRet.
 Local Open Scope Z_scope.
@@ -17,19 +19,19 @@ Record result sig pol bias e p q : Prop:=Result {
  untouched:preserved (ExtendedPoint.protected sig pol e) (mem(machine p)) (mem(machine q))
 }.
 
-Theorem checked sig pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked sig pol bias e p : LoadedImage.environment pol bias e ->
  ip p=base bias+1299 -> accounted e (writable e) p -> well_formed(machine p) ->
  regs(machine p) 4%nat=link_slot pol e -> regs(machine p) 7%nat=point e sig -> RowProduct.constants(machine p) ->
  read_word (mem(machine p)) (link_slot pol e)=base bias+DecoderFinish.return_offset sig ->
  exists q,execute bias p=Some q /\ result sig pol bias e p q.
 Proof.
- intros P I PC Acc W SP DI C Link;set (st:=link_slot pol e) in *;set (a:=point e sig) in *.
- destruct(ExtendedPoint.checked sig pol bias e p P I PC Acc W SP DI C) as [t [T R]].
+ intros Site PC Acc W SP DI C Link;pose proof (LoadedImage.site_placement Site) as P;set (st:=link_slot pol e) in *;set (a:=point e sig) in *.
+ destruct(ExtendedPoint.checked sig pol bias e p Site PC Acc W SP DI C) as [t [T R]].
  assert (Slot:read_word (mem(machine t)) st=base bias+DecoderFinish.return_offset sig).
  { rewrite <-Link;apply preserved_read with (outside:=ExtendedPoint.protected sig pol e);[exact (ExtendedPoint.frame _ _ _ _ _ _ R)|].
    intros k K;change (0<=k<8) in K;pose proof(depth pol e);fold st in H;
-   destruct(scratch_stack _ P);unfold ExtendedPoint.protected,FlatMemory.disjoint,point,point_offset in *;destruct sig;lia. }
- destruct(FinishRet.checked sig pol bias e t P I (ExtendedPoint.next _ _ _ _ _ _ R) (ExtendedPoint.writes _ _ _ _ _ _ R)
+   destruct(scratch_stack _ P);unfold ExtendedPoint.protected,ByteRanges.disjoint,point,point_offset in *;destruct sig;lia. }
+ destruct(FinishRet.checked sig pol bias e t Site (ExtendedPoint.next _ _ _ _ _ _ R) (ExtendedPoint.writes _ _ _ _ _ _ R)
   (ExtendedPoint.words _ _ _ _ _ _ R) ltac:(rewrite (ExtendedPoint.gprs _ _ _ _ _ _ R);exact SP) Slot)
   as [q [Ret [End [Done [WF [Stack [EAX [G [M [V _]]]]]]]]]].
  exists q;split;[unfold execute,then_run;rewrite T;exact Ret|constructor].

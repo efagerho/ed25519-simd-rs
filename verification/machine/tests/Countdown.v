@@ -1,8 +1,8 @@
 From Coq Require Import List Bool ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.ScalarBytes
- execution.WordSemantics execution.WordBounds execution.MappedFetch execution.InstructionRoute
- memory.WriteTrace memory.ByteMemory abi.CallFrame.
-From Machine Require execution.Cutpoint abi.StackFrame.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes
+ sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ core.theory.WriteTrace sym.regions.ByteMemory sym.cursors.LinkedCalls.
+From Machine Require sym.cursors.Cutpoint core.theory.StackFrame.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* 0: call 6        5: ret
@@ -83,8 +83,8 @@ Proof.
    apply word_fits;unfold word64 in *;lia. }
  assert (Keep:preserved (StackFrame.outside top 8) (mem s) (mem back)).
  { change (preserved (StackFrame.outside top 8) (mem s) (mem v));rewrite Memory.
-   exact (StackFrame.push_preserves s 5 top 8 eq_refl Fit ltac:(lia)). }
- pose proof (StackFrame.read_outside top 8 _ _ top 8 Keep ltac:(unfold FlatMemory.disjoint;lia)) as Outer.
+   exact (StackFrame.push_preserves (mem s) 5 (regs s 4%nat) top 8 eq_refl Fit ltac:(lia)). }
+ pose proof (StackFrame.read_outside top 8 _ _ top 8 Keep ltac:(unfold ByteRanges.disjoint;lia)) as Outer.
  change (read_word (mem back) top=read_word (mem s) top) in Outer.
  set (last:=LinkedCalls.returning back);set (dest:=word(read_word (mem s) top)).
  assert (Out:run 1 (ScalarBytes.fetch 0 code) (State (Running 5) back c)=Some(State (Returned dest) last c,[])).

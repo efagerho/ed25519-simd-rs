@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions isa.QwordRegister isa.VectorMoves execution.LinkedCalls execution.WordSemantics execution.WordBounds
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.assembly.VectorMoves sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.FullLadder Require Import LinkedBytes.
 From Ed25519Simd.FullLadder Require Seed.
 Import ListNotations. Local Open Scope Z_scope.

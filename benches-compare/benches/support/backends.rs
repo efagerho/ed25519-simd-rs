@@ -1,11 +1,6 @@
-use core::convert::TryFrom;
 use std::sync::Once;
 
-use curve25519::ed_sigs::{Signature, VerificationKey, VerificationKeyBytes, batch};
-use ed25519_dalek::{
-    Signature as DalekSignature, Verifier as DalekVerifier, VerifyingKey as DalekVerifyingKey,
-    verify_batch as dalek_verify_batch,
-};
+use curve25519::ed_sigs::{Signature, VerificationKeyBytes, batch};
 use ed25519_simd::VerifyInput;
 use openssl::{
     pkey::{Id as OpenSslId, PKey},
@@ -31,39 +26,6 @@ pub(super) fn solana_ed25519_batch_zip215(inputs: &[VerifyInput<'_>]) -> bool {
 }
 
 // Verify every element without short-circuiting; parse inside the timed loop.
-pub(super) fn solana_ed25519_dalek_loop(inputs: &[VerifyInput<'_>]) -> bool {
-    inputs.iter().fold(true, |acc, input| {
-        let vk_bytes = VerificationKeyBytes::from(input.public_key);
-        let sig = Signature::from(input.signature);
-        let ok = VerificationKey::try_from(vk_bytes)
-            .and_then(|vk| vk.verify_dalek(&sig, input.message))
-            .is_ok();
-        acc & ok
-    })
-}
-
-pub(super) fn dalek_batch(inputs: &[VerifyInput<'_>]) -> bool {
-    let messages: Vec<&[u8]> = inputs.iter().map(|input| input.message).collect();
-    let signatures: Vec<DalekSignature> = inputs
-        .iter()
-        .map(|input| DalekSignature::from_bytes(&input.signature))
-        .collect();
-    let verifying_keys: Vec<DalekVerifyingKey> = inputs
-        .iter()
-        .map(|input| DalekVerifyingKey::from_bytes(&input.public_key).unwrap())
-        .collect();
-    dalek_verify_batch(&messages, &signatures, &verifying_keys).is_ok()
-}
-
-pub(super) fn dalek_loop(inputs: &[VerifyInput<'_>]) -> bool {
-    inputs.iter().fold(true, |acc, input| {
-        let signature = DalekSignature::from_bytes(&input.signature);
-        let ok = DalekVerifyingKey::from_bytes(&input.public_key)
-            .map(|vk| DalekVerifier::verify(&vk, input.message, &signature).is_ok())
-            .unwrap_or(false);
-        acc & ok
-    })
-}
 
 pub(super) fn aws_lc_loop(inputs: &[VerifyInput<'_>]) -> bool {
     inputs.iter().fold(true, |acc, input| {

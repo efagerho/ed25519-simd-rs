@@ -2,23 +2,25 @@
    offsets from the wrapper's RSP at the call site. Qword stack writes are
    aligned and the only byte read precedes the overwrite of that slot. *)
 From Coq Require Import List ZArith.
-From Machine Require Import isa.IndexedLoad execution.LinkedCalls.
+From Machine Require Import sym.assembly.IndexedLoad sym.cursors.LinkedCalls.
+From Machine Require sym.assembly.ProgramLayout.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
 Inductive operand := Move (dst src:nat) | Lea (dst base:nat) (off:Z)
  | Qword (dst base:nat) (off:Z) | Octet (dst base:nat) (off:Z)
  | Store (src base:nat) (off:Z) | ClearSlot (off:Z) | ClearEax.
-Definition memop wide opcode r base off :=
- let reg:=Z.of_nat r in rex wide reg 0 (Z.of_nat base) ++ opcode ++
- addressing 1 reg (Addr base false off).
-Definition encode op := match op with
- | Move d s=>LinkedCalls.encoding 0 (Copy d s)
- | Lea d b n=>memop true [0x8d] d b n
- | Qword d b n=>IndexedLoad.encode (LoadG d (Addr b false n))
- | Octet d b n=>memop false [0x0f;0xb6] d b n
- | Store s b n=>memop true [0x89] s b n
- | ClearSlot n=>memop true [0xc7] 0 4 n ++ X86.le32 0
- | ClearEax=>[0x31;0xc0] end.
+(* Each operand is one core instruction; its bytes are the core encoder's. *)
+Definition core_of op : list Instr.instr := let g:=ProgramLayout.gpr_nat in let at_ b n:=IndexedLoad.core_addr 1 (Addr b false n) in
+ match op with
+ | Move d s=>LinkedCalls.command_instrs 0 (Copy d s)
+ | Lea d b n=>[Instr.LEA (g d) (at_ b n)]
+ | Qword d b n=>IndexedLoad.core_of (LoadG d (Addr b false n))
+ | Octet d b n=>[Instr.MOVZXrm false (g d) (at_ b n)]
+ | Store s b n=>[Instr.MOVmr Instr.W64 (at_ b n) (g s)]
+ | ClearSlot n=>[Instr.MOVmsi (at_ 4%nat n) 0]
+ | ClearEax=>[Instr.ALUrr Instr.Xor Instr.W32 State.RAX State.RAX] end.
+Definition encode op := flat_map Encode.encode (core_of op).
 Definition encoded ops := flat_map encode ops.
 Definition setup := [Move 3 7;Move 12 6;Move 13 6;Move 14 2;Move 15 1;Store 8 4 936;Store 9 4 944].
 Definition prepare := [Move 7 15;Lea 6 4 512;Qword 2 4 936;Lea 1 4 768].

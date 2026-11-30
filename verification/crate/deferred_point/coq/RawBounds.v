@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From ProofArithmetic Require Import Ranges.
-From Machine Require Import execution.Blocks execution.WordBounds execution.Lane.
+From Machine Require Import sym.regions.Blocks sym.regions.WordBounds sym.regions.Lane.
 From Curve25519 Require Import Radix51.
 From Ed25519Simd Require Import FieldTraceBounds PointFrame.
 From Ed25519Simd.Point Require Import Double DoublePath Add AddPath.

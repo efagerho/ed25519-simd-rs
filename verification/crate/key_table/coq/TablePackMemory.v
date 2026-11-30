@@ -1,6 +1,8 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.PackedStores execution.VectorOutputs memory.ByteMemory.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require Import PackedStores.
+From Ed25519Simd.routes Require Import VectorOutputs.
+From Machine Require Import sym.regions.ByteMemory.
 From Ed25519Simd.KeyTable Require Pack Rows.
 From Ed25519Simd.KeyTable Require Import TablePackValues.
 From Ed25519Simd.KeyTable Require TablePackRows.

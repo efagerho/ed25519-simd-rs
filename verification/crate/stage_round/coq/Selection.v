@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
 From Curve25519 Require Import SignedRadix16.
-From Machine Require Import execution.IndexedLoads execution.LinkedCalls execution.WordSemantics
-  memory.FlatMemory memory.MemoryGeometry memory.ByteMemory.
+From Machine Require Import sym.packing.IndexedLoads sym.cursors.LinkedCalls sym.cursors.WordSemantics
+  sym.regions.FlatMemory sym.regions.MemoryGeometry sym.regions.ByteMemory.
 From Ed25519Simd.StageRound Require Import Program Audit Routing.
 Import ListNotations. Local Open Scope Z_scope.
 

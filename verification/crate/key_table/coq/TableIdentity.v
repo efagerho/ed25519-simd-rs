@@ -1,18 +1,18 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions isa.VectorMoves execution.WordSemantics execution.WordBounds
- execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.ScalarWords execution.MappedFetch
- execution.InstructionRoute memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.assembly.VectorMoves sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch
+ sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require Image.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.KeyTable Require NativeEntry.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition initialize:list line:=[(50,6%nat,VectorMove(Output 0 0 0));(56,7%nat,VectorMove(Output 0 0 64));
- (63,8%nat,StoreY 0 (Address 0 None 128));(71,7%nat,StoreImmediate (Address 0 None 0) 1);
- (78,8%nat,StoreImmediate (Address 0 None 40) 1);(86,8%nat,StoreImmediate (Address 0 None 120) 2)].
-Definition advance:list line:=[(94,6%nat,Add64 0 2720);(100,2%nat,Dec32 1);(102,2%nat,Branch Unequal (-54))].
+Definition initialize : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(CallLayout.text) 50%nat 6%nat).
+Definition advance : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(CallLayout.text) 94%nat 3%nat).
 Lemma image:linked CallLayout.text initialize /\ linked CallLayout.text advance.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition stores o a v:=[vector (word(o+50)) a v;vector (word(o+56)) (a+64) v;
  Store (word(o+63)) (a+128) 32 (vector_byte v);qword (word(o+71)) a 1;
@@ -144,10 +144,10 @@ Record filled (root:cpu) bias e p q : Prop:=Filled {
  stack_base:regs(machine q) 4%nat=KeyTable.Frame.staging (sp e)
 }.
 
-Theorem checked (root:cpu) bias e callee p : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e callee p : CallLayout.environment root bias e ->
  NativeEntry.entered root (writable e) (CallLayout.base bias) (sp e) (point_ptr e) (table_ptr e) callee p -> exists q,fill bias p=Some q /\ filled root bias e p q.
 Proof.
- intros P I E;set (a:=first e);set (o:=CallLayout.base bias);set (s:=machine p).
+ intros [P I] E;set (a:=first e);set (o:=CallLayout.base bias);set (s:=machine p).
  pose proof(NativeEntry.arguments _ _ _ _ _ _ _ _ E) as Args;destruct(table_fit _ P) as [L H].
  pose proof(NativeEntry.pointer _ _ _ _ Args) as AX;fold s a in AX.
  assert (Fit:word64 a) by (unfold word64,a,first;lia).
@@ -159,14 +159,14 @@ Proof.
  assert (Ok:confined (writable e) (journal 8 o a (fun j=>vectors s j 0%nat))).
  { eapply Forall_impl;[|exact Safe];intros w W x X;destruct(W x X) as [j [J Hit]];apply (permits _ P);right;right;
    unfold center,span,a,first in *;lia. }
- pose proof(proj1 (NativeEntry.valid _ _ _ _ _ _ _ _ E)) as Acc;destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
- destruct(at_segment _ _ p o CallLayout.text 72 50 _ _ Acc (NativeEntry.address _ _ _ _ _ _ _ _ E) Map Sep R Ok) as [Run Paid].
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (NativeEntry.valid _ _ _ _ _ _ _ _ E) (NativeEntry.address _ _ _ _ _ _ _ _ E) R Ok) as [Run [[Paid NextWords] _]].
  pose proof(steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ R)) as M;
  change (mem t=WriteTrace.replay (mem s) (journal 8 o a (fun j=>vectors s j 0%nat))) in M.
  eexists;split;[exact Run|constructor].
  - reflexivity.
  - exact Paid.
- - exact (segment_wf _ _ _ _ _ (proj2 (NativeEntry.valid _ _ _ _ _ _ _ _ E)) Run).
+ - exact NextWords.
  - exact G.
  - exact Ptr.
  - exact CX.

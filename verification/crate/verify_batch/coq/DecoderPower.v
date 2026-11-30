@@ -1,8 +1,8 @@
 From Ed25519Simd.Decode Require PowAddress.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls
- execution.LinkedRun execution.ScalarBytes execution.MappedFetch execution.InstructionRoute
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
+ sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.Pow2 Require Pow2ABI Pow2Memory ObjectBytes.
 From Ed25519Simd.Decode Require DecoderBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare SetupTail PairedSetup.
@@ -28,10 +28,10 @@ Proof.
  rewrite Z.mod_add by lia;reflexivity.
 Qed.
 
-Lemma placement_ok pol bias e : Return.placement e -> LoadedImage.loaded pol bias (mem e) (writable e) ->
+Lemma placement_ok pol bias e : LoadedImage.environment pol bias e ->
  Pow2Memory.valid_placement (locations pol bias e) size.
 Proof.
- intros P I;set (st:=link_slot pol e).
+ intros Site;pose proof Site as [P I];set (st:=link_slot pol e).
  pose proof(depth pol e) as D;fold st in D.
  destruct(stack_ok _ P) as [[SL SH] _];destruct(scratch_ok _ P) as [[L H] _];pose proof(scratch_stack _ P) as Apart.
  unfold Pow2Memory.valid_placement,Pow2Memory.entry_rsp,locations,regions,Pow2ABI.stack,Pow2ABI.output,Pow2ABI.input_a,Pow2ABI.input_b;
@@ -42,17 +42,15 @@ Proof.
   assert (Outside:~(power bias<=return_pc bias<power bias+size)) by (unfold power,return_pc,base;pose proof separate_symbols;lia).
  assert (Distinct:forall a n,0<n -> sp e-16384<=a -> a+n<=sp e ->
       disjoint a n (power bias) size).
- { intros a n Len A Z;apply ScalarInputs.apart;[exact Len|vm_compute;reflexivity|intros x X Over];
+ { intros a n Len A Z;apply ByteRanges.disjoint_of_exclusion;[exact Len|vm_compute;reflexivity|intros x X Over];
    apply (immutable _ _ _ _ I x);[left;exists PowAddress.address,Pow2.ObjectBytes.symbol_bytes;split;[apply power_in|exact X]|left;unfold span;lia]. }
  repeat split;try apply slot_alignment;try exact Outside;try apply Distinct;
   unfold fits64,word64,disjoint in *;try lia.
 Qed.
 
-Definition bridge:list line := [(101,3%nat,Copy32 14 0);(104,7%nat,LeaG 2 (Address 3 None 2240));
- (111,7%nat,LeaG 6 (Address 3 None 960));(118,3%nat,CopyG 7 4);
- (121,5%nat,CallRelative (PowAddress.address-(DecoderBytes.address+126)))].
+Definition bridge : list line := ltac:(InstructionRoute.decoded_lines text 101%nat 5%nat).
 Lemma bridge_bytes : linked text bridge.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. exact (proj1 (InstructionRoute.read_lines_linked text 5 101 bridge eq_refl)). Qed.
 Definition enter bias:=segment (base bias) text 5.
 Definition decoder_registers pol e s:=
  regs s 3%nat=scratch e+1024 /\ regs s 5%nat=common_top pol e-120 /\ regs s 12%nat=2.
@@ -68,11 +66,11 @@ Definition entry pol bias e p:=let st:=link_slot pol e in
  Z.testbit (regs(machine p) 14%nat) (Z.of_nat j)=Z.testbit (original_encoding true e j) 255) /\
  decoder_registers pol e (machine p).
 
-Theorem from_setup pol bias e p : Return.placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_setup pol bias e p : LoadedImage.environment pol bias e ->
  finished true pol bias e p -> exists q,enter bias p=Some q /\ entry pol bias e q /\
  preserved (fun x=>~span (link_slot pol e) 8 x) (mem(machine p)) (mem(machine q)).
 Proof.
- intros P I [At [Acc [SP [DI [Raw [Env C]]]]]];destruct Env as [BX BP SI N Back Data Key].
+ intros Site [At [Acc [SP [DI [Raw [Env C]]]]]];pose proof Site as [P I];destruct Env as [BX BP SI N Back Data Key].
  set (s:=machine p) in *;set (st:=link_slot pol e) in *;set (o:=base bias) in *.
  destruct(scratch_ok _ P) as [[L H] _];destruct(stack_ok _ P) as [[SL SH] _].
  pose proof(depth pol e) as Depth;fold st in Depth.
@@ -91,8 +89,7 @@ Proof.
    cbn [step cpu_state cf loc app effective set set_regs regs put Nat.eqb];rewrite A,B,Top,SP;match goal with |- context[word (o+?delta)-o]=>change (word(o+delta)=power bias) in Target;rewrite Target end;reflexivity. }
  assert (Safe:confined (writable e) [w]) by
    (constructor;[intros x X;change (st<=x<st+8) in X;left;unfold span;lia|constructor]).
- destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text _ 101 _ _ Acc At Map Sep R Safe) as [Next Paid].
+ destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available I (decode_in pol)) Acc At R Safe) as [Next Paid].
  assert (Link:read_word (mem child) st=return_pc bias).
  { change (read_word (store_word (mem s) (word(regs s 4%nat-8)) (return_pc bias)) st=return_pc bias).
    rewrite Top;apply read_word_exact;[exact (DecoderProduct.address_fits pol bias e I DecoderKernel.Carry 126 ltac:(vm_compute;split;discriminate || reflexivity))|
@@ -119,12 +116,12 @@ Definition observe bias p bank:=bind (observe_pair bias p bank) (fun r=>
  option_map (Trace r) (enter bias (in_decoder (signature_r r)))).
 Definition post pol bias e r:=paired pol bias e (setup_points r) /\ entry pol bias e (exponent_entry r) /\
  Pow2Memory.valid_placement (locations pol bias e) size.
-Theorem from_decoder pol bias e p bank : Return.placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e p bank : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> BatchDecode.entry pol bias e p -> exists r,observe bias p bank=Some r /\ post pol bias e r.
 Proof.
- intros P I Al Start;destruct(PairedSetup.from_decoder _ _ _ _ bank P I Al Start) as [r [Setup Points]].
- destruct(from_setup _ _ _ _ P I (proj2(proj2 Points))) as [q [Call [Args _]]].
+ intros Site Al Start;destruct(PairedSetup.from_decoder _ _ _ _ bank Site Al Start) as [r [Setup Points]].
+ destruct(from_setup _ _ _ _ Site (proj2(proj2 Points))) as [q [Call [Args _]]].
  exists (Trace r q);split;[unfold observe;rewrite Setup;cbn [bind];now rewrite Call|
- exact (conj Points (conj Args (placement_ok _ _ _ P I)))].
+ exact (conj Points (conj Args (placement_ok _ _ _ Site)))].
 Qed.
 End Iteration.

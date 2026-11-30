@@ -1,12 +1,9 @@
 mod support;
 
 use curve25519::ed_sigs::VerificationKeyBytes;
-use ed25519_simd::{RuntimeVerifier, VerifyInput, VerifyPolicy};
+use ed25519_simd::{Verifier, VerifyInput};
 use rand::{RngCore, SeedableRng, rngs::StdRng};
-use support::{
-    Case, signing_key_from_index, solana_ed25519_verify_dalek, solana_ed25519_verify_zebra,
-    verify_batch,
-};
+use support::{Case, signing_key_from_index, simd0376_reference, verify_batch};
 
 #[test]
 fn block_sorted_batch_shapes_match_solana_ed25519() {
@@ -47,57 +44,38 @@ fn block_sorted_batch_shapes_match_solana_ed25519() {
         }
 
         let inputs: Vec<VerifyInput<'_>> = cases.iter().map(Case::input).collect();
-        for policy in [VerifyPolicy::Zip215, VerifyPolicy::Dalek] {
-            let expected: Vec<bool> = inputs
-                .iter()
-                .map(|input| match policy {
-                    VerifyPolicy::Zip215 => solana_ed25519_verify_zebra(
-                        input.public_key,
-                        input.signature,
-                        input.message,
-                    ),
-                    VerifyPolicy::Dalek => solana_ed25519_verify_dalek(
-                        input.public_key,
-                        input.signature,
-                        input.message,
-                    ),
-                })
-                .collect();
+        let expected: Vec<bool> = inputs
+            .iter()
+            .map(|input| simd0376_reference(input.public_key, input.signature, input.message))
+            .collect();
 
-            assert_eq!(
-                verify_batch(policy, &inputs),
-                expected,
-                "{name}, {policy:?}"
-            );
-        }
+        assert_eq!(verify_batch(&inputs), expected, "{name}");
     }
 }
 
 #[test]
 fn each_lane_failure_is_isolated_across_small_batches() {
-    for policy in [VerifyPolicy::Zip215, VerifyPolicy::Dalek] {
-        let mut verifier = RuntimeVerifier::with_policy(policy);
-        let empty: [VerifyInput<'_>; 0] = [];
-        let mut empty_out: [bool; 0] = [];
-        verifier.verify_batch(&empty, &mut empty_out);
+    let mut verifier = Verifier::new();
+    let empty: [VerifyInput<'_>; 0] = [];
+    let mut empty_out: [bool; 0] = [];
+    verifier.verify_batch(&empty, &mut empty_out);
 
-        for size in 1..=32 {
-            let base = valid_cases(size);
-            for bad_lane in 0..size {
-                let mut cases = base.clone();
-                cases[bad_lane].signature[40] ^= 1;
-                let inputs: Vec<VerifyInput<'_>> = cases.iter().map(Case::input).collect();
-                let mut out = vec![false; size];
+    for size in 1..=32 {
+        let base = valid_cases(size);
+        for bad_lane in 0..size {
+            let mut cases = base.clone();
+            cases[bad_lane].signature[40] ^= 1;
+            let inputs: Vec<VerifyInput<'_>> = cases.iter().map(Case::input).collect();
+            let mut out = vec![false; size];
 
-                verifier.verify_batch(&inputs, &mut out);
+            verifier.verify_batch(&inputs, &mut out);
 
-                for (lane, &accepted) in out.iter().enumerate() {
-                    assert_eq!(
-                        accepted,
-                        lane != bad_lane,
-                        "{policy:?} size={size} bad_lane={bad_lane} lane={lane}"
-                    );
-                }
+            for (lane, &accepted) in out.iter().enumerate() {
+                assert_eq!(
+                    accepted,
+                    lane != bad_lane,
+                    "size={size} bad_lane={bad_lane} lane={lane}"
+                );
             }
         }
     }
@@ -139,22 +117,45 @@ fn reused_verifier_rechecks_keys_and_scalars_in_every_lane() {
         }
     }
 
-    for policy in [VerifyPolicy::Zip215, VerifyPolicy::Dalek] {
-        let mut verifier = RuntimeVerifier::with_policy(policy);
-        let mut out = [false; 8];
+    let mut verifier = Verifier::new();
+    let mut out = [false; 8];
+    verifier.verify_batch(&inputs, &mut out);
+    assert_eq!(out, [true; 8]);
+    verifier.verify_batch(&rejected, &mut out);
+    assert_eq!(out, [false; 8]);
+    verifier.verify_batch(&inputs, &mut out);
+    assert_eq!(out, [true; 8]);
+}
+
+#[test]
+fn rejected_lane_preserves_neighboring_challenge_lengths() {
+    let key = signing_key_from_index(0x512);
+    let long = [0x5a; 4096];
+    let signed = VerifyInput {
+        public_key: VerificationKeyBytes::from(&key).into(),
+        signature: key.sign(&long).to_bytes(),
+        message: &long,
+    };
+    let empty_signature = key.sign(b"").to_bytes();
+    let mut verifier = Verifier::new();
+    for rejected in 0..8 {
+        let mut inputs = [signed; 8];
+        inputs[rejected].signature[32..].fill(0xff);
+        let neighbor = (rejected + 1) % 8;
+        // This signature would pass if the rejected lane's zero length
+        // were applied to its eligible neighbor.
+        inputs[neighbor].signature = empty_signature;
+        let mut out = [true; 8];
         verifier.verify_batch(&inputs, &mut out);
-        assert_eq!(out, [true; 8]);
-        verifier.verify_batch(&rejected, &mut out);
-        assert_eq!(out, [false; 8]);
-        verifier.verify_batch(&inputs, &mut out);
-        assert_eq!(out, [true; 8]);
+        assert_eq!(
+            out,
+            core::array::from_fn(|i| i != rejected && i != neighbor)
+        );
     }
 }
 
 #[test]
-fn zip215_scatter_across_sorted_chunks_and_a_tail() {
-    use ed25519_simd::Zip215Verifier;
-
+fn scatter_across_sorted_chunks_and_a_tail() {
     // Give each group of eight a distinct SHA-512 block count.
     let mut cases = Vec::new();
     for i in 0..27 {
@@ -163,9 +164,7 @@ fn zip215_scatter_across_sorted_chunks_and_a_tail() {
         let mut public_key = <[u8; 32]>::from(VerificationKeyBytes::from(&key));
         let mut signature = key.sign(&message).to_bytes();
         if matches!(i, 1 | 2 | 9 | 11 | 17 | 19 | 24 | 25) {
-            // ZIP-215 accepts both signs of x=0 and y=p+1 for the identity.
-            // With A=identity the equation still holds if an invalid S below
-            // is replaced by zero digits. Only the input-valid mask rejects it.
+            // Both encodings represent the identity under permissive decoding.
             public_key = [0; 32];
             public_key[0] = 1;
             signature = [0; 64];
@@ -192,17 +191,15 @@ fn zip215_scatter_across_sorted_chunks_and_a_tail() {
     let inputs: Vec<_> = (0..27).map(|i| cases[(i * 8) % 27].input()).collect();
     let expected: Vec<_> = inputs
         .iter()
-        .map(|v| solana_ed25519_verify_zebra(v.public_key, v.signature, v.message))
+        .map(|v| simd0376_reference(v.public_key, v.signature, v.message))
         .collect();
     let mut out: Vec<_> = expected.iter().map(|v| !v).collect();
-    Zip215Verifier::new().verify_batch(&inputs, &mut out);
+    Verifier::new().verify_batch(&inputs, &mut out);
     assert_eq!(out, expected);
 }
 
 #[test]
-fn zip215_preserves_cofactored_acceptance() {
-    use ed25519_simd::Zip215Verifier;
-
+fn rejects_identity_keys_across_chunks() {
     let mut cases = valid_cases(67);
     let mut identity = [0; 32];
     identity[0] = 1;
@@ -210,117 +207,33 @@ fn zip215_preserves_cofactored_acceptance() {
     base[0] = 0x58;
     let mut negative_base = base;
     negative_base[31] |= 0x80;
-    // With A = identity the candidate is [S]B regardless of the digest.
-    // B and -B have the same encoded y, but only the positive sign satisfies
-    // the equation for S=1. For S=0 the order-four point y=0 is ZIP-215 valid.
-    for (i, r, s, accepts) in [
-        (8, negative_base, 1, false),
-        (16, [0; 32], 0, true),
-        (39, base, 1, true),
-        (48, negative_base, 1, false),
-        (62, [0; 32], 0, true),
-        (63, negative_base, 1, false),
-        (66, negative_base, 1, false),
+    // Reject the identity even where the cofactored equation holds.
+    for (i, r, s) in [
+        (8, negative_base, 1),
+        (16, [0; 32], 0),
+        (39, base, 1),
+        (48, negative_base, 1),
+        (62, [0; 32], 0),
+        (63, negative_base, 1),
+        (66, negative_base, 1),
     ] {
         let case = &mut cases[i];
         case.public_key = identity;
         case.signature = [0; 64];
         case.signature[..32].copy_from_slice(&r);
         case.signature[32] = s;
-        assert_eq!(
-            solana_ed25519_verify_zebra(identity, case.signature, &case.message),
-            accepts
-        );
+        assert!(!simd0376_reference(identity, case.signature, &case.message));
     }
 
-    let mut verifier = Zip215Verifier::new();
+    let mut verifier = Verifier::new();
     let inputs: Vec<_> = cases.iter().map(Case::input).collect();
     let expected: Vec<_> = inputs
         .iter()
-        .map(|v| solana_ed25519_verify_zebra(v.public_key, v.signature, v.message))
+        .map(|v| simd0376_reference(v.public_key, v.signature, v.message))
         .collect();
     for n in [8, 16, 24, 32, 56, 63, 64, 67] {
         let mut out: Vec<_> = expected[..n].iter().map(|v| !v).collect();
         verifier.verify_batch(&inputs[..n], &mut out);
         assert_eq!(out, expected[..n], "batch of {n}");
-    }
-}
-
-#[test]
-fn dalek_reused_verifier_matches_strict_verification() {
-    use ed25519_simd::DalekVerifier;
-
-    let mut cases = valid_cases(73);
-    for (i, case) in cases.iter_mut().enumerate() {
-        match i % 11 {
-            1 => case.signature[31] ^= 0x80, // opposite X, same Y
-            3 => case.signature[32..].fill(0xff),
-            5 => {
-                case.signature[..32].fill(0xff); // noncanonical y=p+1
-                case.signature[0] = 0xee;
-            }
-            7 => {
-                case.signature[..32].fill(0); // negative zero at y=1
-                case.signature[0] = 1;
-                case.signature[31] = 0x80;
-            }
-            9 => case.signature[40] ^= 1,
-            _ => {}
-        }
-    }
-    let mut verifier = DalekVerifier::new();
-    let inputs: Vec<_> = cases.iter().map(Case::input).collect();
-    let expected: Vec<_> = inputs
-        .iter()
-        .map(|v| solana_ed25519_verify_dalek(v.public_key, v.signature, v.message))
-        .collect();
-
-    for n in [73, 0, 1, 15, 24, 31, 40, 47, 56, 63, 64, 65, 73] {
-        let mut out: Vec<_> = expected[..n].iter().map(|ok| !ok).collect();
-        verifier.verify_batch(&inputs[..n], &mut out);
-        assert_eq!(out, expected[..n], "count {n}");
-    }
-}
-
-#[test]
-fn dalek_rejected_chunks_and_padded_tails_match_strict_verification() {
-    use ed25519_simd::DalekVerifier;
-
-    let mut cases = valid_cases(32);
-    for (i, case) in cases.iter_mut().enumerate() {
-        let (r, s) = case.signature.split_at_mut(32);
-        match i / 8 {
-            // The eligible S mask and decodable R mask are disjoint.
-            0 if i % 2 == 0 => s.fill(0xff),
-            0 => {
-                r.fill(0);
-                r[0] = 2; // No Edwards point with this Y.
-            }
-            1 => {
-                r.fill(0xff);
-                r[0] = 0xee; // y = p+1, both signs
-                r[31] = if i % 2 == 0 { 0x7f } else { 0xff };
-            }
-            2 => {
-                r.fill(0);
-                r[0] = 1; // Identity, including negative zero.
-                r[31] = (i % 2) as u8 * 0x80;
-            }
-            _ if i != 31 => r.fill(0), // Order four, next to one valid lane.
-            _ => {}
-        }
-    }
-    let inputs: Vec<_> = cases.iter().map(Case::input).collect();
-    let expected: Vec<_> = inputs
-        .iter()
-        .map(|v| solana_ed25519_verify_dalek(v.public_key, v.signature, v.message))
-        .collect();
-    assert_eq!(expected.iter().filter(|ok| **ok).count(), 1);
-    assert!(expected[31]);
-    let mut verifier = DalekVerifier::new();
-    for n in [1, 7, 8, 11, 16, 19, 24, 25, 31, 32] {
-        let mut out: Vec<_> = expected[..n].iter().map(|ok| !ok).collect();
-        verifier.verify_batch(&inputs[..n], &mut out);
-        assert_eq!(out, expected[..n], "decoded batch of {n}");
     }
 }

@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import abi.RegisterSpill execution.WordSemantics execution.LinkedCalls execution.LinkedRun execution.ScalarWords
- execution.VectorProcedure memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require Import core.theory.RegisterSpill sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarWords.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require Image.
 From Ed25519Simd.KeyTable Require TableIdentity TableMultiple TableProduct.
 From Ed25519Simd.KeyTable Require Import CallLayout.
@@ -16,12 +17,12 @@ Record result (root:cpu) bias e p q:Prop:=Result {
  parent:preserved (CallLayout.keep e) (Frame.saved (sp e) p) (mem(machine q))
 }.
 
-Theorem checked (root:cpu) bias e p b : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e p b : CallLayout.environment root bias e ->
  NativeEntry.entered root (writable e) (CallLayout.base bias) (sp e) (point_ptr e) (table_ptr e) p b -> exists q,execute bias b=Some q /\ result root bias e p q.
 Proof.
- intros P I B.
- destruct(TableIdentity.checked _ _ _ _ _ P I B) as [c [Identity C]].
- destruct(TableMultiple.first _ _ _ _ _ _ P I B C) as [d [First D]].
+ intros Site B;pose proof (site_placement Site) as P.
+ destruct(TableIdentity.checked _ _ _ _ _ Site B) as [c [Identity C]].
+ destruct(TableMultiple.first _ _ _ _ _ _ Site B C) as [d [First D]].
  assert (Input:preserved (span (CallLayout.point_ptr e) 1280) (mem(machine p)) (mem(machine d))).
  { rewrite (TableMultiple.flat _ _ _ _ _ _ D).
    intros x X;rewrite (TableIdentity.surrounding _ _ _ _ _ C).

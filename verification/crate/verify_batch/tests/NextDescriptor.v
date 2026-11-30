@@ -1,8 +1,8 @@
 (* Execute the damaged ADD in the linked first staging block. In a nine-row
    batch the next RBX names row seven, whose index has already been used. *)
 From Coq Require Import List ZArith.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes execution.MappedFetch
- memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.MappedFetch
+ sym.regions.ByteMemory sym.regions.FlatMemory.
 From Ed25519Simd.VerifyBatch Require Import Image ZipBytes.
 Local Open Scope Z_scope.
 

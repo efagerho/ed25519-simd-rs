@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Blocks execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Double4 Require Import Program Double4ABI Double4Memory Double4Spec Round KernelInterface Preparation Finish Execution RoundArithmetic.
@@ -40,7 +40,7 @@ Proof.
  apply arithmetic_path_correct;[exact W|exact J|apply input_lanes;assumption].
 Qed.
 Theorem double4_returns_correct initial pad : valid_double4_entry initial pad ->
- exists final, returns double4_program abi_layout initial final /\ stack_restored initial final /\
+ exists final, returns double4_program abi_layout initial final /\ RegionResult.restores_rsp initial final /\
  double4_spec(words_at(memory(snd initial))point)(words_at(memory(snd final))point).
 Proof.
  destruct initial as[c d];intros[Pad[[incoming[bp[BP Init]]]Words]].
@@ -51,7 +51,7 @@ Proof.
  exists(last,effects double4_program expected_path d);split.
  - apply(path_returns _ _ _ _ _ _ P).
  - split.
-   + unfold stack_restored,SysV.restores_rsp;cbn [fst];rewrite SP.
+   + unfold RegionResult.restores_rsp,RegionResult.restores_rsp;cbn [fst];rewrite SP.
      change(Some(Ptr(scratch,1296+pad))=Some(Ptr(scratch,(1288+pad)+8))).
      f_equal;f_equal;f_equal;lia.
    + apply arithmetic_contract;exact Words.

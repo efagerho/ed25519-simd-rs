@@ -1,8 +1,9 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.LinkedCalls execution.LinkedRun execution.WordBounds
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.QwordBlock
- memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
-From Machine Require execution.PredicateBlock execution.MaskedWords execution.MaskTransfer.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import QwordBlock.
+From Machine Require Import sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
+From Machine Require sym.masks.PredicateBlock sym.masks.MaskedWords sym.masks.MaskTransfer.
 From Curve25519 Require Import Radix51 Radix51Digits.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare.
 From Ed25519Simd.Decode Require DecoderKernel.
@@ -90,8 +91,8 @@ Proof.
  destruct(images first) as [Q [Enc Len]].
  destruct(QwordBlock.execute o _ _ _ s (LinkedRun.carry p) Q) as [v [Run [G [M [F Vec]]]]].
  assert (End:QwordBlock.after (start first) conjunction=compares first) by (destruct first;vm_compute;reflexivity).
- rewrite End in Run;destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text 3 _ _ _ Acc PC Map Sep Run (Forall_nil _)) as [A Paid].
+ rewrite End in Run;destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map _].
+ destruct(CursorSegment.advance o text 3 (LoadedImage.symbol_available Image (decode_in pol)) Acc PC Run (Forall_nil _)) as [A Paid].
  set (mid:=LinkedRun.finish o p (State (Running (compares first)) v (LinkedRun.carry p),[])) in *.
  assert (Start:ip mid=o+compares first) by reflexivity.
  assert (Slice:mapped (mem(machine mid)) (ip mid) (fragment first)).
@@ -99,7 +100,10 @@ Proof.
    replace (compares first) with (Z.of_nat(Z.to_nat(compares first))) at 1 by (destruct first;reflexivity).
    apply MaskTransfer.subimage with (text:=text);[exact Map|rewrite Len;change (length text) with 2984%nat;destruct first;cbn [compares stop];lia|].
    rewrite Len;reflexivity. }
- pose proof(PredicateBlock.mapped_block _ _ _ _ _ _ _ Start Enc Slice (eval first o v bank)) as K.
+ pose proof(PredicateBlock.mapped_block _ _ _ _ _ _ _ Start Enc Slice (eval first o v bank)
+   ltac:(rewrite Start,Len;eapply fits64_slice;[exact (proj1(symbols _ _ _ _ Image _ _ (decode_in pol)))|
+     destruct first;cbn [compares];lia|change (Z.of_nat(length DecoderFrame.code)) with 2984;
+     destruct first;vm_compute;discriminate || reflexivity])) as K.
  assert (Last:word(ip mid+Z.of_nat(length(fragment first)))=o+stop first).
  { rewrite Start,Len,Z2Nat.id by (destruct first;cbn;lia).
    replace (o+compares first+(stop first-compares first)) with (o+stop first) by ring;apply word_fits.

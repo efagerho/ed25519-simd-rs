@@ -1,7 +1,7 @@
 From Coq Require Import ZArith List Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace memory.FlatMemory execution.WordBounds memory.ByteMemory.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.WordBounds sym.regions.ByteMemory.
 From Ed25519Simd.Double4 Require Import Double4ABI Double4Memory Double4Bytes Double4Spec.
-From Ed25519Simd.Double4 Require Audit Program.
+From Ed25519Simd.Double4 Require Native Program.
 Import ListNotations. Open Scope Z_scope.
 
 (* Witness every supported stack alignment with actual bytes and maximal
@@ -38,17 +38,24 @@ Example wrong_caller_return_is_rejected :
  ~ concrete_entry test_placement 8192 0 (test_regs 0) (fun _ _ => 0) (fun _ => 0).
 Proof. intro E; pose proof (entry_return_word _ _ _ _ _ _ E) as H; discriminate. Qed.
 
-Example concrete_return_and_initialization symbol_bytes loc pad regs vectors flag before :
- Audit.double4_contract symbol_bytes ->
- concrete_entry loc (Z.of_nat (length symbol_bytes)) pad regs vectors before ->
+Example concrete_return_and_initialization size loc pad regs vectors flag before :
+ concrete_entry loc size pad regs vectors before ->
  let initial := entry_from_bytes loc pad regs vectors flag before in
  exists final, returns Program.double4_program abi_layout initial final /\
    output_initialized Program.double4_program initial final.
 Proof.
- intros Cert Entry initial.
- pose proof (Audit.run_concrete Cert loc pad regs vectors flag before Entry) as Run.
+ intros Entry initial.
+ pose proof (Native.region_result size loc pad regs vectors flag before Entry) as Run.
  destruct Run as [_ Run].
  destruct Run as [final [after Result]]. exists final; split.
- - exact (SysV.did_return Result).
- - exact (proj1 (SysV.allowed_access Result)).
+ - exact (RegionResult.did_return Result).
+ - exact (proj1 (RegionResult.allowed_access Result)).
 Qed.
+
+(* All four frame alignments end at the last byte of the original return
+   word, even though the region layout describes its entire 64-byte cell. *)
+Example return_slot_read_boundary pad : permitted_padding pad ->
+ let read:=RegionAccess.G.readable (PointCore.permissions test_placement pad [] []) in
+ RegionAccess.G.span_ok read (entry_rsp test_placement pad) 8=true /\
+ RegionAccess.G.span_ok read (entry_rsp test_placement pad+1) 8=false.
+Proof. intros [<-|[<-|[<-|[<-|[]]]]];vm_compute;split;reflexivity. Qed.

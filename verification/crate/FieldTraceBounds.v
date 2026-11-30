@@ -1,11 +1,12 @@
+From Machine.core Require Bits.
 From ProofArithmetic Require Import Ranges.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import FieldPolynomial.
 From Ed25519Simd Require Import FieldSymbolic.
-From Machine Require Import execution.Lane.
+From Machine Require Import sym.regions.Lane.
 Import ListNotations. Open Scope Z_scope.
 Definition bexec (loads:nat->Z->bounds) s dst op := match op with
  | Load b d=>loads b d
@@ -27,12 +28,12 @@ Proof.
  - intros b off H;apply M;unfold loads_of in *;cbn [flat_map snd];apply in_or_app;now right.
  - intro i;unfold put;destruct(Nat.eqb d i);[|apply R].
    change(bounded(bexec loads s d op)(bits load r d op)).
-   destruct op;cbn [bexec rhs Machine.symbolic.Expressions.rhs legal_rhs] in *;
+   destruct op;cbn [bexec rhs KernelExpressions.rhs legal_rhs] in *;
      try(erewrite rhs_ok by (eassumption || reflexivity);apply range_eval_sound;assumption).
    + apply M;now left.
    + change (bounded
        (range_eval (madd_inputs (s d) (s a) (loads base disp)) (madd_expr high (V 0) (V 1) (V 2)))
-       (IFMA.madd52 high (r d) (r a) (load base disp))).
+       (Bits.madd52 high (r d) (r a) (load base disp))).
      rewrite madd_value;apply range_eval_sound;[|destruct high;reflexivity].
      intro k;unfold madd_inputs;destruct(Nat.eqb k 0),(Nat.eqb k 1);auto.
      apply M;now left.

@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import isa.IndexedLoad execution.IndexedLoads execution.Packed execution.LinkedCalls.
+From Machine Require Import sym.assembly.IndexedLoad sym.packing.IndexedLoads sym.packing.Packed sym.cursors.LinkedCalls.
 Import ListNotations. Local Open Scope nat_scope.
 
 Inductive operand := Odd | Base | Even.

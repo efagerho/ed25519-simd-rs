@@ -2,8 +2,8 @@
    forty source qwords carries a distinct tag. Only the shuffle immediate
    changed, so all stores still fit and the preparation call still executes. *)
 From Coq Require Import List ZArith Bool.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes execution.MappedFetch
- memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.MappedFetch
+ sym.regions.ByteMemory sym.regions.FlatMemory.
 From Ed25519Simd.VerifyBatch Require Import Image ZipBytes.
 Import ListNotations. Local Open Scope Z_scope.
 

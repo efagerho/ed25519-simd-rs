@@ -75,7 +75,7 @@ def point_program(elf, dest, names, module):
         code = notation + "[\n  " + ";\n  ".join(ops) + "\n]" if ops else "[]"
         parts.append(f"{section} {start-base} {code} {ending}")
     (dest / (module + ".v")).write_text(
-        "From Coq Require Import ZArith List.\nFrom Machine Require Import isa.IntelSyntax.\n"
+        "From Coq Require Import ZArith List.\nFrom Machine Require Import sym.assembly.IntelSyntax.\n"
         "Import ListNotations. Open Scope Z_scope.\nDefinition program := Eval vm_compute in assemble [\n"
         + ";\n".join(parts) + "].\n")
     return symbols

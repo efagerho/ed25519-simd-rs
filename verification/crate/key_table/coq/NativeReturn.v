@@ -1,13 +1,12 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls
- execution.LinkedRun execution.ScalarBytes execution.InstructionRoute execution.CursorSegment execution.MappedFetch abi.RegisterSpill memory.ByteMemory memory.FlatMemory abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
+ sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.InstructionRoute sym.cursors.CursorSegment sym.cursors.MappedFetch core.theory.RegisterSpill sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.RegionResult.
 From Ed25519Simd.KeyTable Require Frame.
+From Ed25519Simd.KeyTable Require ObjectBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition path:list line:=[(1947,4%nat,Compare32 15 8);(1951,2%nat,Branch Equal (1982-1953));
- (1982,4%nat,LeaG 4 (Address 5 None (-40)));(1986,2%nat,RestoreG 15);(1988,2%nat,RestoreG 14);
- (1990,2%nat,RestoreG 13);(1992,2%nat,RestoreG 12);(1994,1%nat,RestoreG 3);(1995,1%nat,RestoreG 5);
- (1996,3%nat,ZeroUpper);(1999,1%nat,Ret)].
+Definition path:list line:=
+ ltac:(InstructionRoute.decoded_path ObjectBytes.symbol_bytes ([(1947,2);(1982,9)]%nat)).
 Definition execute base text:=segment base text 11.
 
 Lemma raw text o s c t rs back : linked text path -> regs s 15%nat=8 -> regs s 5%nat=t-8 -> 48<=t -> t+8<=2^64 ->
@@ -58,7 +57,7 @@ Proof.
    - apply preserved_read with (outside:=fun x=>sp<=x);[intros x X;apply outside_spill;now right|intros b B;change (0<=b<8) in B;lia]. }
  destruct(raw text base (machine last) (carry last) sp (regs(machine entry)) back Return Digit BP
    Low High Slot LinkFit Link) as [t [Run [Exit [Top [Mem Regs]]]]].
- destruct(CursorSegment.checked root allowed allowed base text 11 last 1947 _ _ Image (fun _ X=>X)
+ destruct(CursorSegment.checked Image (fun _ X=>X)
    State PC Run (Forall_nil _)) as [Step [Valid _]].
  eexists;split;[exact Step|]. split;[cbn [finish ip];unfold absolute;now rewrite Exit|].
  exact (conj Valid (conj Top (conj Regs Mem))).

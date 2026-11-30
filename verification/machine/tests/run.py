@@ -19,7 +19,7 @@ from xed import backend as xed
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PROBE_INPUTS = {"control": "input_rcx", "flags": "input_rcx", "mixed": "seeds", "prologue": "seeds", "aligned": "seeds",
-                "mask": "seeds", "masked_words": "seeds", "filter": "seeds", "packed": "seeds", "indexed": "seeds"}
+                "mask": "seeds", "masked_words": "seeds", "filter": "seeds", "packed": "seeds", "indexed": "seeds", "tail": "counts"}
 
 
 def jsonl(path):
@@ -112,8 +112,8 @@ def mismatch(path, info, case, stage, prediction, encoded, expected, observed):
 def check_probe(name, args, work, model, info):
     from native.backend import execute_probe
 
-    if name == "packed" and "avx512bw" not in cpu_info().get("flags", "").split():
-        raise ValueError("packed byte probe requires AVX-512BW")
+    if name in ("packed", "tail") and "avx512bw" not in cpu_info().get("flags", "").split():
+        raise ValueError(f"{name} probe requires AVX-512BW")
     key = f"{name}_probe"
     field = PROBE_INPUTS[name]
     recorded = args.record.get(key, {})
@@ -155,7 +155,7 @@ def run(args, work):
     harness = [p for p in HERE.rglob("*") if p.is_file() and p.suffix in (".py", ".c", ".S", ".sh")]
     harness.append(ROOT.parent / "proof_build.py")
     info = {"schema_version": 2, "backend": args.backend,
-            "model_sha256": source_digest(ROOT, [ROOT / "_CoqProject", *ROOT.rglob("*.v")]),
+            "model_sha256": source_digest(ROOT, [*ROOT.rglob("_CoqProject"), *ROOT.rglob("*.v")]),
             "harness_sha256": source_digest(ROOT.parent, harness),
             "campaign_seeds": sorted({c["campaign_seed"] for c in cases if "campaign_seed" in c}),
             "export_seeds": sorted({c["export_seed"] for c in cases if "export_seed" in c}),
@@ -199,6 +199,7 @@ def run(args, work):
 
     if check_xed:
         info["xed_library_sha256"] = hashlib.sha256((args.xed_kit / "lib/libxed.a").read_bytes()).hexdigest()
+        info["core_xed_cases"] = xed.check_core(model, args.xed_kit, work)
         decoded = xed.decode(args.xed_kit, work, encodings)
         for case, prediction, encoded, observed in zip(cases, predictions, encodings, decoded):
             wanted = xed.expected(case["instruction"], len(encoded))

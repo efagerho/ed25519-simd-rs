@@ -539,10 +539,6 @@ impl WideFe {
             }
         }
     }
-    // Broadcast the shared scalar/SIMD constants from `field.rs`.
-    pub(super) fn sqrt_m1() -> Self {
-        Self::constant(crate::field::SQRT_M1_LIMBS)
-    }
     pub(super) fn two_d() -> Self {
         Self::constant(crate::field::TWO_D_LIMBS)
     }

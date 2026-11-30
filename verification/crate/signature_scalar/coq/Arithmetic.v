@@ -1,6 +1,6 @@
+From Machine.core Require Bits.
 From ProofArithmetic Require Import Radix.
 From Coq Require Import ZArith List Lia.
-From Machine Require Import isa.X86 isa.Arithmetic.
 From Curve25519 Require Import Scalar SignedRadix16.
 From Ed25519Simd Require Import Radix16Output.
 From Ed25519Simd.SignatureScalar Require Import Inputs.
@@ -25,9 +25,9 @@ Proof.
 Qed.
 
 Definition B := 0x8888888888888888.
-Definition biased a := vpaddq a B.
+Definition biased a := Bits.vpaddq a B.
 Definition adjust a previous input :=
- if previous <? input then vpaddq (biased a) 1 else biased a.
+ if previous <? input then Bits.vpaddq (biased a) 1 else biased a.
 Definition carry out a := Z.b2z (out <? a).
 Lemma add_word a k : 0<=a<Q -> 0<=k<=1 ->
  let w:=(a+B+k) mod Q in 0<=w<Q /\ a+B+k=w+Q*carry w a.
@@ -41,11 +41,11 @@ Proof.
    rewrite (proj2 (Z.ltb_lt _ _)) by (unfold B,Q in *;lia);cbn [Z.b2z];ring.
 Qed.
 Lemma biased_mod a : biased a=(a+B+0) mod Q.
-Proof. unfold biased,vpaddq,low64,Q;rewrite Z.land_ones,Z.add_0_r by lia;reflexivity. Qed.
+Proof. unfold biased,Bits.vpaddq,Bits.low64,Q;rewrite Z.land_ones,Z.add_0_r by lia;reflexivity. Qed.
 Lemma adjust_mod a p x : adjust a p x=(a+B+carry p x) mod Q.
 Proof.
  unfold adjust,carry;rewrite biased_mod;destruct (p<?x);[|reflexivity].
- unfold vpaddq,low64,Q;rewrite Z.land_ones,Z.add_mod_idemp_l,Z.add_0_r by lia;reflexivity.
+ unfold Bits.vpaddq,Bits.low64,Q;rewrite Z.land_ones,Z.add_mod_idemp_l,Z.add_0_r by lia;reflexivity.
 Qed.
 Definition output_word a b c d i :=
  let w:=biased a in let x:=adjust b w a in let y:=adjust c x b in

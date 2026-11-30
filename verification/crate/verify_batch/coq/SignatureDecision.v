@@ -1,7 +1,7 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.MemoryGeometry memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry sym.regions.FlatMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Return BatchDecode KeySquare.
-From Ed25519Simd.VerifyBatch Require PairReturn KeyReturn SignedRoot RootCandidate Selection RootTest RootDecision
+From Ed25519Simd.VerifyBatch Require PairReturn KeyReturn RootTest RootDecision
  RootAccept FinishTrace FinishProduct SetupValues SetupTail PowerInputs PowerWrites ExtendedPoint.
 Local Open Scope Z_scope.
 
@@ -34,14 +34,13 @@ Theorem inputs pol bias e t : placement e -> PairReturn.post pol bias e t -> exi
 Proof.
  intros P T.
  pose proof(PairReturn.key_result _ _ _ _ T) as Key.
- pose proof(Selection.test_result _ _ _ _ (RootCandidate.selection _ _ _ _ (SignedRoot.raw _ _ _ _
-   (KeyReturn.signed_result _ _ _ _ Key)))) as First.
- set (r:=Selection.test(RootCandidate.decision(SignedRoot.candidate(KeyReturn.signed(PairReturn.key t))))) in *.
+ pose proof(KeyReturn.test_result _ _ _ _ Key) as First.
+ set (r:=KeyReturn.comparison(PairReturn.key t)) in *.
  set (a:=RootTest.finish_entry r) in *;set (b:=PairReturn.sig_entry t).
  set (q:=FinishTrace.test(PairReturn.signature t)).
  assert (Stayed:preserved (RootTest.operand_bytes true pol e) (mem(machine a)) (mem(machine b))).
  { intros x X;destruct(disjoint_inputs _ _ _ P X) as [Other [Stack _]].
-   unfold b;rewrite (PairReturn.call_memory _ _ _ _ T x Stack);exact (KeyReturn.frame _ _ _ _ Key x Other). }
+   unfold b;rewrite (PairReturn.call_memory _ _ _ _ T x Stack);exact (FinishTrace.frame _ _ _ _ _ _ (KeyReturn.finish_result _ _ _ _ Key) x Other). }
  set (prepared:=PowerWrites.before_power(RootTest.power r)).
  pose proof(FinishTrace.test_result _ _ _ _ _ _ (PairReturn.signature_result _ _ _ _ T)) as Last;fold b q in Last.
  exists(SetupTail.after_square(PowerInputs.half prepared true));split.

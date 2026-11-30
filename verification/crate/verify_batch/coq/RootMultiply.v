@@ -1,9 +1,9 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Curve25519 Require Radix51Digits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordBounds execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.VectorProcedure
- memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.Decode Require Decode Kernels Power HelperBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare NativeScale.
 From Ed25519Simd.Decode Require DecoderKernel.
@@ -15,7 +15,7 @@ Definition broadcast i:=let pc:=0xa23+10*Z.of_nat i in
  (pc,10%nat,BroadcastRip (5+i) (DecoderFrame.helper+literal i-(DecoderFrame.origin+pc+10))).
 Definition prefix:=map broadcast (seq 0 5)++[(0xa55,2%nat,Jump (0xa79-0xa57))].
 Lemma code:linked text prefix.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition rhs (s:cpu) j n:=if ((5<=?n)&&(n<?10))%nat then Radix51Digits.sqrt_limbs (n-5)%nat else vectors s j n.
 Definition product s t:=forall j i,vectors t j i=Instructions.run no_read (Kernels.product NativeProduct.kernel) (rhs s j) i.
 Definition body bias:=then_run (segment (base bias) text 6) (DecoderProduct.product bias).
@@ -46,14 +46,13 @@ Proof.
     exact (Read 3%nat ltac:(lia))|exact (Read 4%nat ltac:(lia))]|]);reflexivity.
 Qed.
 
-Lemma inside pol bias e : placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma inside pol bias e : LoadedImage.environment pol bias e ->
  guarded e (writable e) (DecoderProduct.area e) (base bias+0xa23) (base bias+0xadd) 16
    (fun _=>True) product (body bias).
 Proof.
- intros P I p _ PC Acc Space;set (o:=base bias) in *.
+ intros Site p _ PC Acc Space;pose proof Site as [P I];set (o:=base bias) in *.
  destruct(preload _ _ _ _ I Acc) as [v [Run [G [M V]]]].
- destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text 6 0xa23 _ _ Acc PC Map Sep Run (Forall_nil _)) as [Start Paid].
+ destruct (CursorSegment.advance o text 6 (LoadedImage.symbol_available I (decode_in pol)) Acc PC Run (Forall_nil _)) as [Start Paid].
  set (mid:=LinkedRun.finish o p (State (Running 0xa79) v (LinkedRun.carry p),[])) in *.
  destruct(DecoderProduct.check_product _ _ _ P I mid eq_refl Paid
    ltac:(change (room (DecoderProduct.area e) 16 v);unfold room;rewrite G;exact Space))
@@ -66,11 +65,11 @@ Proof.
  - intros j i;rewrite (Out j);apply Instructions.run_ext;[reflexivity|exact (V j)].
 Qed.
 
-Theorem called pol bias e : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem called pol bias e : LoadedImage.environment pol bias e ->
  guarded e (writable e) (DecoderProduct.area e) (base bias+1119) (base bias+1124) 24
   (fun _=>True) product (execute bias).
 Proof.
- intros P I;set (o:=base bias).
+ intros Site;pose proof Site as [P I];set (o:=base bias).
  apply (invoke_effect _ _ _ o text 1119 (0xa23-1124) o text 0xadd 16 (fun _=>True) product product).
  - intros s t V;exact V.
  - apply DecoderProduct.stack,P.
@@ -84,7 +83,7 @@ Proof.
  - replace (o+(1119+5)+(0xa23-1124)) with (o+0xa23) by ring.
    exact (DecoderProduct.address_fits _ _ _ I DecoderKernel.Carry 0xa23 ltac:(change (0<=0xa23<2984);lia)).
  - exact (DecoderProduct.address_fits _ _ _ I DecoderKernel.Carry 1124 ltac:(change (0<=1124<2984);lia)).
- - replace (o+(1119+5)+(0xa23-1124)) with (o+0xa23) by ring;exact (inside _ _ _ P I).
+ - replace (o+(1119+5)+(0xa23-1124)) with (o+0xa23) by ring;exact (inside _ _ _ Site).
 Qed.
 
 Lemma words bias : NativeWords.words(execute bias).

@@ -1,8 +1,9 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.WordBounds execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute
- execution.AlignedRows execution.VectorProcedure memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import AlignedRows.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Curve25519 Require Import Field Radix51 Radix51Digits DecompressionRadix51.
 From Ed25519Simd.Decode Require Import Scale.
 From Ed25519Simd.Decode Require Power Decode Kernels.
@@ -42,7 +43,7 @@ Lemma spill off delta p q :
  preserved (fun x=>~(a+delta<=x<a+delta+320)) (mem(machine p)) (mem(machine q)).
 Proof.
  intros Route D Dal S W Next.
- destruct(FieldStores.execute signature pol bias e off delta p P Image Route D Dal
+ destruct(FieldStores.execute signature pol bias e off delta p (LoadedImage.Environment P Image) Route D Dal
    (position _ _ _ _ _ _ S) (paid _ _ _ _ _ _ S) W (dest _ _ _ _ _ _ S)) as [out [Exec Proof]].
  unfold step_at in Next;rewrite Exec in Next;injection Next as <-.
  exact (conj (FieldStores.stored _ _ _ _ _ _ _ Proof) (FieldStores.outside _ _ _ _ _ _ _ Proof)).
@@ -75,7 +76,7 @@ Proof.
  intros S W End;destruct(trace_tail _ _ _ _ P Image _ S) as [final [Tail [_ Path]]].
  rewrite End in Tail;injection Tail as <-.
  destruct Path as [aa b c d f g h Scale A B F G Carry CE Save Load LM LR Ptr Arg PM PR Mul ME Store RM].
- destruct(at_scale signature pol bias e p P Image S W) as [scaled [To [Data ScaleMem]]].
+ destruct(at_scale signature pol bias e p (LoadedImage.Environment P Image) S W) as [scaled [To [Data ScaleMem]]].
  rewrite Scale in To;injection To as <-.
  pose proof(segment_wf _ _ _ _ _ W Scale) as WA.
  assert (WB:well_formed(machine b)).
@@ -143,7 +144,7 @@ Theorem setup_fields p bank r : (bias+DecoderFrame.origin) mod 64=0 -> setup sig
  well_formed(machine p) -> input_setup bias p bank=Some r ->
  fields (after_square r) (in_decoder r) /\ preserved (setup_untouched signature pol e) (mem(machine p)) (mem(machine(in_decoder r))).
 Proof.
- intros Al S W;destruct(KeySquare.from_setup signature pol bias e p bank P Image Al S) as [sq [k [Run [Value Keep]]]].
+ intros Al S W;destruct(KeySquare.from_setup signature pol bias e p bank (LoadedImage.Environment P Image) Al S) as [sq [k [Run [Value Keep]]]].
  unfold input_setup;rewrite Run;cbn [bind];destruct(finish_setup bias sq) as [q|] eqn:T;[|discriminate].
  intro Eq;injection Eq as <-;destruct(returned_fields sq q Value (NativeWords.setup_square_words _ _ _ _ _ W Run) T) as [Out More].
  split;[exact Out|intros x X;cbn [in_decoder];now rewrite More,Keep by exact X].

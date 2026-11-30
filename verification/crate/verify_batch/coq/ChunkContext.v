@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls abi.SysV memory.ByteMemory memory.FlatMemory.
-From Ed25519Simd.VerifyBatch Require Import Return StageEntry.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.RegionResult sym.regions.ByteMemory sym.regions.FlatMemory.
+From Ed25519Simd.VerifyBatch Require Import Return CallerSpills.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Local Open Scope Z_scope.
 

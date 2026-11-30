@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.WordSemantics execution.LinkedCalls execution.LinkedRun memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory sym.regions.FlatMemory.
 From Ed25519Simd.KeyTable Require Frame.
 From Ed25519Simd.VerifyBatch Require Import Policy Return.
 From Ed25519Simd.VerifyBatch Require TableEntry.

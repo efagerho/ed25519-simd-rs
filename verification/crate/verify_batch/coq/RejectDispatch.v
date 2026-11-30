@@ -1,21 +1,23 @@
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.cursors.Related sym.cursors.FetchSim.
+From Machine Require sym.cursors.CursorProgram.
+From Machine.core.theory Require Access.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.WordSemantics execution.WordBounds
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute execution.LinkedRun execution.ScalarByteMemory execution.PreservedRegister
- memory.ByteMemory memory.FlatMemory memory.WriteTrace memory.MemoryGeometry.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.LinkedRun sym.cursors.ScalarByteMemory sym.cursors.PreservedRegister
+ sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace sym.regions.MemoryGeometry.
 From Ed25519Simd.Zip215 Require ScatterBytes ScatterTrace ScatterReturn.
 From Ed25519Simd.VerifyBatch Require Import Policy Image Rows Return LoadedImage Prologue BatchScalar PrepareUnwind.
-From Ed25519Simd.VerifyBatch Require RejectOutputs Scattered.
+From Ed25519Simd.VerifyBatch Require RejectOutputs Scattered ScatterAccess RejectArgumentAccess.
 From Ed25519Simd.VerifyBatch Require ChunkContext.
-From Machine Require Import abi.SysV.
+From Machine Require Import sym.regions.RegionResult.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition scatter := Zip215.ScatterBytes.address.
 Definition path pc : list line :=
- [(385,2%nat,Test32 0);(387,6%nat,Branch ScalarBytes.Equal (541-393));
-  (541,12%nat,StoreImmediate (Address 4 None 856) 0);(553,8%nat,LeaG 7 (Address 4 None 856));
-  (561,3%nat,CopyG 6 14);(564,3%nat,CopyG 2 13);(567,2%nat,Zero32 0);
-  (569,5%nat,CallRelative (scatter-(pc+574)))].
-Definition bound pc text := linked text (path pc).
+ (ltac:(InstructionRoute.decoded_path Image.local_code ([(385,2);(541,5)]%nat)) : list line) ++
+ [(569,5%nat,CallRelative (scatter-(pc+574)))].
+Definition bound pc text := linked text (path pc) /\ RejectArgumentAccess.bound pc text.
 Definition pending top x := top-8<=x<top \/ top+856<=x<top+864.
 
 Lemma dispatch bias pc text s c top : bound pc text -> regs s 0%nat mod 2^32=0 -> regs s 4%nat=top ->
@@ -28,10 +30,10 @@ Lemma dispatch bias pc text s c top : bound pc text -> regs s 0%nat mod 2^32=0 -
  regs(cpu_state last) 7%nat=top+856 /\ regs(cpu_state last) 0%nat=0 /\ regs(cpu_state last) 5%nat=regs s 5%nat /\
  forall g,In g sysv_saved -> regs(cpu_state last) g=regs s g.
 Proof.
- intros Bound Zero SP Lo Hi Dest;do 2 eexists;split.
- - apply (checked _ _ _ Bound);cbn [path follow loc cpu_state cf step option_map eval_condition with_zf flag];
+ intros [Bound _] Zero SP Lo Hi Dest;do 2 eexists;split.
+ - apply (checked _ _ _ Bound);cbn [path app follow loc cpu_state cf step option_map eval_condition with_zf flag];
      rewrite Zero;reflexivity.
- - cbn [path follow loc cpu_state cf step option_map eval_condition with_zf flag];rewrite ?Zero.
+ - cbn [path app follow loc cpu_state cf step option_map eval_condition with_zf flag];rewrite ?Zero.
    cbn [loc cpu_state regs mem with_zf with_words set set_regs effective push push_words put Nat.eqb app].
    rewrite SP. repeat match goal with |-context[word ?a]=>rewrite (word_fits a ltac:(unfold word64 in *;lia)) end.
    split;[f_equal;replace (bias+pc+(569+Z.of_nat 5+(scatter-(pc+574)))) with (bias+scatter) by ring;
@@ -46,6 +48,13 @@ Qed.
 Definition scatter_stores bias pc text p :=
  bind (LinkedRun.segment (bias+pc) text 8 p)
       (returning (bias+scatter) (length Zip215.ScatterBytes.symbol_bytes) 88).
+Definition permissions bias pc text e := Access.join (RejectArgumentAccess.permissions (bias+pc) text)
+ (ScatterAccess.permissions (bias+scatter) (Rows.frame e+856) (Rows.frame e-8)).
+Definition guarded bias pc text e p q := forall dst ks c,Image.matches pc dst text ->
+ CursorProgram.at_cursor e (writable e) p ks c -> exists n u,
+ Machine.core.Access.run (permissions bias pc text e) (store_policy e) n c=Some u /\
+ CursorProgram.at_cursor e (writable e) q ks u.
+
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
@@ -53,7 +62,7 @@ Definition continued bias pc e q := ip q=bias+pc+offset Continue /\
  regs(machine q) 4%nat=Rows.frame e /\ accounted e (writable e) q /\ regs(machine q) 12%nat=BatchWindow.next_count e.
 
 Theorem resume pol bias pc text e p :
- bound pc text -> placement e -> loaded pol bias (mem e) (writable e) ->
+ bound pc text -> LoadedImage.environment pol bias e ->
  fits64 (bias+pc) (Z.of_nat(length text)) -> offset Continue<Z.of_nat(length text) ->
  mapped (mem e) (bias+pc) text ->
  (forall x,bias+pc<=x<bias+pc+Z.of_nat(length text)->~writable e x) ->
@@ -62,9 +71,9 @@ Theorem resume pol bias pc text e p :
  regs(machine p) 12%nat=BatchWindow.next_count e -> regs(machine p) 0%nat mod 2^32=0 ->
  (0<BatchWindow.remaining e)%nat -> Scatter.indices e -> BatchWindow.metadata e (mem(machine p)) -> BatchWindow.saved_caller e (machine p) -> byte_memory(mem(machine p)) ->
  ChunkContext.bindings e (machine p) ->
- exists q,scatter_stores bias pc text p=Some q /\ continued bias pc e q /\ RejectOutputs.outputs e (machine q) /\ BatchWindow.saved_caller e (machine q) /\ byte_memory(mem(machine q)) /\ ChunkContext.bindings e (machine q).
+ exists q,scatter_stores bias pc text p=Some q /\ guarded bias pc text e p q /\ continued bias pc e q /\ RejectOutputs.outputs e (machine q) /\ BatchWindow.saved_caller e (machine q) /\ byte_memory(mem(machine q)) /\ ChunkContext.bindings e (machine q).
 Proof.
- intros Code Place Image Range Length Bytes Apart Prev IP SP [Count Out] Left Zero Live Indices Meta [Spills BP] Octets Bindings.
+ intros Code Site Range Length Bytes Apart Prev IP SP [Count Out] Left Zero Live Indices Meta [Spills BP] Octets Bindings;pose proof Site as [Place Image].
  change 574 with (offset Continue) in *.
  assert (R:word64(bias+pc+574) /\ word64(bias+pc+385)) by
    (change (574<Z.of_nat(length text)) in Length;unfold fits64,word64 in *;lia).
@@ -76,7 +85,7 @@ Proof.
  assert (W:confined (writable e) w) by (eapply Forall_impl;[|exact Safe];intros z K x X;left;
      specialize(K x X);unfold pending,Rows.frame,sp,span in *;lia).
  change (ip p=word(bias+pc+385)) in IP;rewrite (word_fits _ (proj2 R)) in IP.
- destruct (at_segment _ _ _ _ _ _ 385 _ _ Prev IP (image_after _ _ _ _ _ Prev Bytes Apart) Apart Step W) as [Dispatch Paid].
+ destruct (CursorSegment.advance _ _ _ (conj Bytes Apart) Prev IP Step W) as [Dispatch Paid].
  set (s0:=LinkedRun.finish (bias+pc) p (s,w)) in *.
  assert (At:ip s0=bias+scatter) by (unfold s0;cbn [LinkedRun.finish ip];unfold absolute;rewrite Target;ring).
  destruct(mapped_now _ _ _ Image _ _ _ Paid (LoadedImage.scatter _)) as [Map Separate].
@@ -92,13 +101,21 @@ Proof.
  assert (B:byte_memory(mem(machine s0))).
  { apply (ScalarByteMemory.run_bytes 8 (bias+pc) (length text) (State(Running 385)(machine p)(carry p)) s w);
    [exact Octets|exact (run_lift _ _ _ _ _ _ _ Step W (image_after _ _ _ _ _ Prev Bytes Apart) Apart)]. }
- destruct(Scattered.checked pol bias e s0 _ Place Image Paid At Stack Back RegD RegN B) as [q [Returned End]].
+ destruct(Scattered.checked pol bias e s0 _ Site Paid At Stack Back RegD RegN B) as [q [Returned End]].
  assert (MetaChild:BatchWindow.metadata e (mem(machine s0))).
  { eapply IndexStores.metadata_preserved;[|exact Meta];intros x X;change (mem(cpu_state s) x=mem(machine p) x).
    rewrite (steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ Step));apply (WriteTrace.frame _ _ Safe);unfold pending;lia. }
  destruct(RejectOutputs.published (bias+scatter) e s0 q Place Live Indices At MetaPtr RegD RegN Cleared MetaChild Map Const Returned)
    as [ScatterFrame Result].
  exists q;split;[unfold scatter_stores;rewrite Dispatch;exact Returned|split].
+ { intros dst ks c Shape Cur.
+   pose proof (RejectArgumentAccess.dispatch _ _ _ _ _ _ (carry p) Shape (proj2 Code) Range Apart Zero) as Check.
+   destruct (CursorProgram.checked_counted _ _ _ _ _ _ _ _ _ _ _ Check (conj Bytes Apart) IP Step W ks c Cur)
+     as (u & Head & AtChild).
+   destruct (ScatterAccess.returned _ _ _ _ _ _ _ Site AtChild (Scattered.writes _ _ _ _ End)
+     At MetaPtr Stack Returned) as (k & v & _ & Tail & EndAt).
+   exists (8+k)%nat,v;split;[exact (Access.run_join _ _ _ _ _ _ _ _ Head Tail)|exact EndAt]. }
+ split.
  - unfold continued;rewrite (Scattered.target _ _ _ _ End),ScalarRefinement.word_idempotent,(word_fits _ (proj1 R)).
    split;[reflexivity|split;[exact (Scattered.stack _ _ _ _ End)|split;[exact (Scattered.writes _ _ _ _ End)|]]].
    rewrite (Scattered.saved _ _ _ _ End 12%nat) by (simpl;tauto);exact (eq_trans CarryLeft Left).

@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia Strings.String Numbers.DecimalString.
-From Machine Require Import isa.Instructions isa.ProgramLayout.
+From Machine Require Import sym.assembly.Instructions sym.assembly.ProgramLayout.
 From Machine Require tests.CallerForms.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -7,6 +7,8 @@ Local Open Scope list_scope.
 
 (* Rows carry an instruction occurrence and its offset in the symbol. Width
    comes directly from the instruction encoder when advancing or printing. *)
+Local Definition decimal n := NilZero.string_of_uint (Nat.to_uint n).
+
 Definition row := (Z * instruction)%type.
 Fixpoint fragment_rows pc (code : list instruction) : list row :=
  match code with
@@ -75,7 +77,7 @@ Qed.
 Example mixed_block_offsets :
  let i := (0%nat, Copy 1) in
  let p := Program [[i]] [] in
- map fst (body_rows p 10 [ZeroUpper; VectorCode 0; DecEcx; VectorCode 0]) = [13;21].
+ map fst (body_rows p 10 [ZeroUpper; VectorCode 0; Dec32 State.RCX; VectorCode 0]) = [13;21].
 Proof. reflexivity. Qed.
 
 Local Open Scope string_scope.

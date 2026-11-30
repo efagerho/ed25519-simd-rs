@@ -1,5 +1,5 @@
 From Coq Require Import ZArith List.
-From Machine Require Import execution.LinkedCalls.
+From Machine Require Import sym.cursors.LinkedCalls.
 From Ed25519Simd.CachedAdd Require CachedAddABI.
 From Ed25519Simd.LadderStep Require Export PointMode.
 Import ListNotations. Local Open Scope Z_scope.

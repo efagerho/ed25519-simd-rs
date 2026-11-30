@@ -1,23 +1,17 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.WordSemantics
- execution.WordBounds execution.ScalarBytes execution.MappedFetch execution.InstructionRoute
- memory.ByteMemory memory.WriteTrace.
-From Ed25519Simd.PrepareChunk Require CommonBytes StrictBytes.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics
+ sym.regions.WordBounds sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ sym.regions.ByteMemory core.theory.WriteTrace.
+From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.VerifyBatch Require Import PrepareNative.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition common_reject : list line :=
- [(65,2%nat,Test32 0);(67,6%nat,Branch Equal 187);(260,4%nat,Add64 4 64);
-  (264,2%nat,RestoreG 15);(266,2%nat,RestoreG 14);(268,2%nat,RestoreG 13);
-  (270,2%nat,RestoreG 12);(272,1%nat,RestoreG 3);(273,1%nat,ScalarBytes.Ret)].
-Definition decoded_reject : list line := (258,2%nat,Zero32 0)::skipn 2 common_reject.
-Definition strict_reject : list line :=
- [(9,2%nat,Test32 0);(11,2%nat,Branch Equal 22);(35,1%nat,RestoreG 3);(36,1%nat,ScalarBytes.Ret)].
+Definition common_reject : list line := ltac:(InstructionRoute.decoded_path CommonBytes.symbol_bytes ([(65,2);(260,7)]%nat)).
+Definition decoded_reject : list line := ltac:(InstructionRoute.decoded_lines CommonBytes.symbol_bytes 258%nat 8%nat).
 
 Lemma common_bytes : linked CommonBytes.symbol_bytes common_reject.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
-Lemma strict_bytes : linked StrictBytes.symbol_bytes strict_reject.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition returned top (s:cpu) last :=
  loc last=Returned (word (read_word (mem s) top)) /\ regs (cpu_state last) 4%nat=top+8 /\
@@ -63,25 +57,19 @@ Proof.
  all: f_equal;ring.
 Qed.
 
-Lemma strict_returns slide s c top : 8<=top -> top+8<2^64 ->
- regs s 4%nat=top-8 -> regs s 0%nat mod 2^32=0 ->
- exists last,run 4 (ScalarBytes.fetch (slide+strict) StrictBytes.symbol_bytes) (at_pc 9 s c)=Some(last,[]) /\
- returned top s last /\ regs (cpu_state last) 13%nat=regs s 13%nat /\
- regs (cpu_state last) 14%nat=regs s 14%nat /\ regs(cpu_state last) 12%nat=regs s 12%nat /\ regs(cpu_state last) 3%nat=read_word(mem s)(top-8).
-Proof. intros L H SP Zero. unwind strict_bytes strict_reject SP Zero. Qed.
 
-From Machine Require Import execution.LinkedRun execution.PreservedRegister memory.FlatMemory memory.MemoryGeometry.
-From Machine Require execution.ScalarRefinement.
+From Machine Require Import sym.cursors.LinkedRun sym.cursors.PreservedRegister sym.regions.FlatMemory sym.regions.MemoryGeometry.
+From Machine Require sym.cursors.ScalarRefinement.
 From Ed25519Simd.VerifyBatch Require Import Policy Rows Image Return LoadedImage BatchScalar.
+From Ed25519Simd.VerifyBatch Require UnwindAccess.
+From Machine Require sym.cursors.CursorProgram.
+From Machine.core.theory Require Access.
 
-Definition leave_strict pol bias (p:cursor) := match pol with
- | Zip215=>Some p | Dalek=>segment (bias+PrepareNative.strict) StrictBytes.symbol_bytes 4 p end.
 Definition unwind_length (decoded:bool):=if decoded then 8%nat else 9%nat.
 Definition unwind_offset (decoded:bool):=if decoded then 258 else 65.
 Definition return_value (decoded:bool) s:=if decoded then 0 else regs s 0%nat.
-Definition unwind_at decoded pol bias p :=
- bind (segment (bias+PrepareNative.common) CommonBytes.symbol_bytes (unwind_length decoded) p) (leave_strict pol bias).
-Definition unwind:=unwind_at false.
+Definition unwind_at decoded bias :=
+ segment (bias+PrepareNative.common) CommonBytes.symbol_bytes (unwind_length decoded).
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
@@ -91,16 +79,18 @@ Definition prepared_result entry e p q v := ip q=word(entry+offset Prepared) /\
  regs(machine q) 12%nat=BatchWindow.next_count e /\ regs(machine q) 5%nat=regs(machine p) 5%nat /\
  regs(machine q) 15%nat=Return.scratch e /\ BatchWindow.next_descriptor e (regs(machine q) 3%nat).
 
-Definition prepared_again entry e p q:=prepared_result entry e p q (regs(machine p) 0%nat).
+Definition guarded pol bias e p q := forall ks c,CursorProgram.at_cursor e (writable e) p ks c -> exists n u,
+ Machine.core.Access.run (UnwindAccess.access pol bias e) (store_policy e) n c=Some u /\
+ CursorProgram.at_cursor e (writable e) q ks u.
 
 Theorem rejected_at decoded pol bias entry e p :
- Return.placement e -> loaded pol bias (mem e) (writable e) -> ip p=bias+PrepareNative.common+unwind_offset decoded ->
+ LoadedImage.environment pol bias e -> ip p=bias+PrepareNative.common+unwind_offset decoded ->
  regs(machine p) 4%nat=common_top pol e-104 -> accounted e (writable e) p ->
  return_slots pol bias entry e (mem(machine p)) -> saved_outputs pol e (mem(machine p)) ->
  return_value decoded (machine p) mod 2^32=0 ->
- exists q,unwind_at decoded pol bias p=Some q /\ prepared_result entry e p q (return_value decoded (machine p)).
+ exists q,unwind_at decoded bias p=Some q /\ guarded pol bias e p q /\ prepared_result entry e p q (return_value decoded (machine p)).
 Proof.
- intros Place Image IP SP Acc [Root Shim] [Count [Out [Left [Scratch [_ Future]]]]] Zero.
+ intros Site IP SP Acc Root [Count [Out [Left [Scratch Future]]]] Zero;pose proof Site as [Place Image].
  destruct (stack_ok _ Place) as [[Low High] _].
  set (top:=common_top pol e) in *.
  assert (Limits:112<=top /\ top+8<2^64) by
@@ -117,8 +107,7 @@ Proof.
    - destruct(common_returns bias (machine p) (carry p) top (proj1 Limits) (proj2 Limits) SP Zero)
        as [t [Run [[PC [Stack [AX M]]] Saved]]];exists t;exact (conj Run (conj PC (conj Stack (conj AX (conj M Saved))))). }
  destruct RunCase as [last [Run [Ret [Stack [Eax [Flat [C [O [R12 [R15 RBX]]]]]]]]]].
- destruct (mapped_now _ _ _ Image _ _ _ Acc (in_common _)) as [Map Sep].
- destruct (at_segment _ _ _ _ _ _ (unwind_offset decoded) _ _ Acc IP Map Sep Run (Forall_nil _)) as [Next Paid].
+ destruct (CursorSegment.advance _ _ _ (LoadedImage.symbol_available Image (in_common _)) Acc IP Run (Forall_nil _)) as [Next Paid].
  set (q:=LinkedRun.finish (bias+PrepareNative.common) p (last,[])) in *.
  assert (PC:ip q=word (read_word (mem(machine p)) top)).
  { unfold q;cbn [LinkedRun.finish ip];unfold absolute;rewrite Ret;reflexivity. }
@@ -127,49 +116,21 @@ Proof.
    (split;[exact (eq_trans C Count)|exact (eq_trans O Out)]).
  pose proof(PreservedRegister.run_keeps_at 5 _ CommonBytes.symbol_bytes ltac:(vm_compute;reflexivity) (unwind_length decoded) (unwind_offset decoded) _ _ _ _ ltac:(destruct decoded;vm_compute;reflexivity) Run) as BP.
  assert (ScratchReg:regs(machine q) 15%nat=Return.scratch e) by exact(eq_trans R15 Scratch).
+ assert (Checked:forall ks c,CursorProgram.at_cursor e (writable e) p ks c -> exists u,
+   Machine.core.Access.run (UnwindAccess.common_perm bias pol e) (store_policy e) (unwind_length decoded) c=Some u /\
+   CursorProgram.at_cursor e (writable e) q ks u).
+ { exact (CursorProgram.checked_counted _ _ _ _ _ _ _ _ _ _ _
+     (UnwindAccess.common pol bias e Site decoded _ _ SP Zero)
+     (LoadedImage.symbol_available Image (in_common pol)) IP Run (Forall_nil _)). }
  unfold unwind_at;rewrite Next;cbn [bind]. fold q. destruct pol.
- - exists q;split;[reflexivity|]. unfold prepared_result;split;[|split].
+ - exists q;split;[reflexivity|split].
+   { intros ks c At;exists (unwind_length decoded);exact (Checked _ _ At). }
+   unfold prepared_result;split;[|split].
 
    + unfold top,common_top in PC;rewrite Z.sub_0_r,Root,ScalarRefinement.word_idempotent in PC;exact PC.
    + change (regs(cpu_state last) 4%nat=Rows.frame e);rewrite Stack;unfold top,common_top;ring.
    + split;[exact Eax|split;[exact Flat|split;[exact Log|split;[exact Outputs|split;[exact(eq_trans R12 Left)|split;[exact BP|split;[exact ScratchReg|]]]]]]].
-     change (BatchWindow.next_descriptor e (regs(cpu_state last) 3%nat));rewrite RBX;apply Future;reflexivity.
- - assert (Strict:ip q=bias+PrepareNative.strict+9).
-   { unfold top in PC;rewrite PC,(proj1 Shim),ScalarRefinement.word_idempotent;apply word_fits.
-     destruct(proj1(symbols _ _ _ _ Image _ _ in_strict)) as [L U].
-     change (Z.of_nat(length StrictBytes.symbol_bytes)) with 37 in U;unfold word64;lia. }
-   set (outer:=Rows.frame e-8).
-   destruct(strict_returns bias (machine q) (carry q) outer ltac:(unfold outer,Rows.frame,sp in *;lia)
-     ltac:(unfold outer,Rows.frame,sp in *;lia)
-     ltac:(change (regs(cpu_state last) 4%nat=outer-8);rewrite Stack;unfold outer,top,common_top;ring)
-     ltac:(change (regs(cpu_state last) 0%nat mod 2^32=0);now rewrite Eax)) as [endst [End [[Back [Top [AX M]]] [N [D [L12 BX]]]]]].
-   destruct(mapped_now _ _ _ Image _ _ _ Paid in_strict) as [Mapped Apart].
-   destruct(at_segment _ _ _ _ _ _ 9 _ _ Paid Strict Mapped Apart End (Forall_nil _)) as [After _].
-   exists (LinkedRun.finish (bias+PrepareNative.strict) q (endst,[]));split;[exact After|].
-   unfold prepared_result;cbn [LinkedRun.finish ip machine log];unfold absolute;rewrite Back.
-   change (mem(machine q)=mem(machine p)) in Flat;unfold outer;rewrite Flat,Root,ScalarRefinement.word_idempotent.
-   assert (R15keep:regs(cpu_state endst) 15%nat=regs(machine q) 15%nat) by
-     exact (PreservedRegister.run_keeps_at 15 _ StrictBytes.symbol_bytes ltac:(vm_compute;reflexivity) 4 9 _ _ _ _ ltac:(vm_compute;reflexivity) End).
-   repeat apply conj;try reflexivity.
-   + rewrite Top;unfold outer;ring.
-   + rewrite AX;exact Eax.
-   + now rewrite M.
-   + now rewrite app_nil_r,Log.
-   + rewrite N;exact(proj1 Outputs).
-   + rewrite D;exact(proj2 Outputs).
-   + rewrite L12;exact(eq_trans R12 Left).
-   + exact (eq_trans (PreservedRegister.run_keeps 5 _ StrictBytes.symbol_bytes _ _ _ _ ltac:(vm_compute;reflexivity) End) BP).
-   + exact(eq_trans R15keep ScratchReg).
-   + rewrite BX,Flat;unfold outer;replace (Rows.frame e-8-8) with (Rows.frame e-16) by ring;exact(proj2 Shim).
+     change (BatchWindow.next_descriptor e (regs(cpu_state last) 3%nat));rewrite RBX;exact Future.
 Qed.
 
-
-Theorem rejected pol bias entry e p :
- Return.placement e -> loaded pol bias (mem e) (writable e) ->
- BatchScalar.post pol bias entry e p -> regs(machine p) 0%nat mod 2^32=0 ->
- exists q,unwind pol bias p=Some q /\ prepared_again entry e p q.
-Proof.
- intros P Image [PC [SP [Acc [Links [G _]]]]] Zero.
- exact (rejected_at false _ _ _ _ _ P Image PC SP Acc Links G Zero).
-Qed.
 End Iteration.

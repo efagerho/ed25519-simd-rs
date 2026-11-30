@@ -1,19 +1,20 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require TableAddLayout TableMultiple.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 Import ListNotations. Local Open Scope Z_scope.
-Definition tail:list line:=[(1974,3%nat,Inc32 15);(1977,5%nat,Jump (110-1982))].
+Definition tail : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(CallLayout.text) 1974%nat 2%nat).
 Lemma image:linked CallLayout.text tail.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition execute bias:=segment (CallLayout.base bias) CallLayout.text 4.
 
-Theorem checked (root:cpu) bias e n p : placement e -> loaded root bias e -> 1<=n<8 ->
+Theorem checked (root:cpu) bias e n p : CallLayout.environment root bias e -> 1<=n<8 ->
  ip p=TableAddLayout.back bias -> accounted root (writable e) p -> well_formed(machine p) -> TableMultiple.pointers e n (machine p) ->
  exists q,execute bias p=Some q /\ TableMultiple.positioned root bias e (n+1) p q.
 Proof.
- intros P I N PC Acc W Ptr;set (s:=machine p) in *;set (o:=CallLayout.base bias).
+ intros [P I] N PC Acc W Ptr;set (s:=machine p) in *;set (o:=CallLayout.base bias).
  set (u:=with_zf (set s 15 (n+1)) false).
  assert (Loop:run 2 (ScalarBytes.fetch o CallLayout.text) (State(Running 1974) s (LinkedRun.carry p))=
     Some(State(Running 110) u (LinkedRun.carry p),[])).
@@ -28,12 +29,12 @@ Proof.
  destruct(TableMultiple.shifted o u (LinkedRun.carry p) a b A B Up Down
    (TableMultiple.positive _ _ _ Ptr) (TableMultiple.negative _ _ _ Ptr)) as [t [c [Move [G [M V]]]]].
  pose proof(run_append _ _ _ _ _ Loop _ _ _ Move) as Run.
- destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
- destruct(at_segment _ _ p o CallLayout.text 4 1974 _ _ Acc PC Map Sep Run (Forall_nil _)) as [Next Paid].
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (conj Acc W) PC Run (Forall_nil _)) as [Next [[Paid NextWords] _]].
  eexists;split;[exact Next|constructor].
  - reflexivity.
  - exact Paid.
- - exact (segment_wf _ _ _ _ _ W Next).
+ - exact NextWords.
  - change (TableMultiple.pointers e (n+1) t);destruct Ptr;constructor;rewrite G;cbn [u with_zf set set_regs regs put Nat.eqb];try assumption.
    + unfold a,TableMultiple.pos;ring.
    + unfold b,TableMultiple.neg;ring.

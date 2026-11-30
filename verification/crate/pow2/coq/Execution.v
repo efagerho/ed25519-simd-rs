@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions execution.Dependencies.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.Dependencies.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Pow2 Require Import Pow2Caller Linked Program Pow2Spec.
@@ -256,7 +256,7 @@ Qed.
 Theorem pow2_returns_correct initial a b :
  valid_pow2_entry initial a b ->
  exists final, returns pow2_program abi_layout initial final /\
-   stack_restored initial final /\
+   RegionResult.restores_rsp initial final /\
    pow2_spec a b (output_words initial final).
 Proof.
  destruct initial as [c s]. intros [[incoming Init] E]. cbn [fst] in Init; subst c.
@@ -266,6 +266,6 @@ Proof.
  cbn [observe_path] in Check. injection Check as PC SP Ops. subst es.
  exists (last,effects pow2_program expected_path s). split.
  - apply (path_returns _ _ _ _ _ _ T).
- - split; [unfold stack_restored, SysV.restores_rsp; cbn [fst]; rewrite SP; reflexivity|]. eapply spec_ext; [|apply linked_pow2_correct].
+ - split; [unfold RegionResult.restores_rsp; cbn [fst]; rewrite SP; reflexivity|]. eapply spec_ext; [|apply linked_pow2_correct].
    intros k K. apply (output_agrees s a b E k K).
 Qed.

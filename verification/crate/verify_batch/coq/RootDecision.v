@@ -1,7 +1,7 @@
 From Curve25519.group Require Import DecompressionDigits.
 From Curve25519.group Require Import PointDecoding.
 From Coq Require Import ZArith Bool Lia Ring.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
 From Curve25519 Require Import Field Radix51.
 From Curve25519.group Require Import PrimeField Affine Decompression RootCriterion.
 From Curve25519 Require Import Radix51Digits DecompressionRadix51.

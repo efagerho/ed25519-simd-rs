@@ -1,16 +1,15 @@
 From Ed25519Simd Require Import PointResults.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds execution.WordSemantics
- memory.FlatMemory memory.ByteMemory memory.MemoryGeometry abi.CallFrame.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry sym.cursors.LinkedCalls.
 From Ed25519Simd.FullLadder Require Import Program Operands Execution.
 From Ed25519Simd.LadderStep Require Import Callees.
-From Ed25519Simd.LadderStep Require Audit Object.
+From Ed25519Simd.LadderStep Require Audit ScheduleProof.
 From Ed25519Simd.Double4 Require Double4Memory Double4Spec.
 From Ed25519Simd.CachedAdd Require CachedAddMemory CachedAddSpec CachedAddABI.
 From Ed25519Simd Require Import Wide51.
 Import ListNotations. Local Open Scope Z_scope.
 Module LA := Ed25519Simd.LadderStep.Audit.
-Module LO := Ed25519Simd.LadderStep.Object.
 Definition bits := CachedAddABI.flag_word.
 Definition child_pc e := match e with DoubleFour=>L.double4_pc | Cached f a _=>add_target L.cached_pc f a
  | Ladder _=>L.wrapper_pc | _=>LinkedBytes.stage_pc end.
@@ -43,7 +42,7 @@ Definition child_run slide base e entry ip out :=
 Record arena slide pt base : Prop := {
  ladder_placement : LA.placement_ok slide (base-1344) 16 pt base;
  direct_code : forall e, e=DoubleFour \/ (exists f a row,e=Cached f a row) ->
-   WordBounds.word64 (slide+continuation e) /\
+   BitWords.word64 (slide+continuation e) /\
    ~(slide+child_image e<=slide+continuation e<slide+child_image e+
      match e with DoubleFour=>dsize|_=>asize end)
 }.
@@ -52,29 +51,29 @@ Record arena slide pt base : Prop := {
    Only the argument registers and pushed return word enter these checks. *)
 Lemma direct_double_layout slide pt base s : arena slide pt base ->
  regs s 7%nat=pt -> regs s 4%nat=base-8 -> read_word (mem s) (base-8)=slide+continuation DoubleFour ->
- Double4Memory.valid_placement (call_loc (base-1344) (slide+L.double4_pc) s) dsize 48.
+ Double4Memory.valid_placement (double_loc (base-1344) (slide+L.double4_pc) s) dsize 48.
 Proof.
  intros [Place Direct] Pt SP Ret;destruct Place as [_ SA PA CA SF PF CF PS CS CP Code].
  destruct(Direct DoubleFour (or_introl eq_refl)) as [RW Away].
  destruct(Code _ _ (or_intror(or_introl eq_refl))) as [Fit [PD [_ SD]]].
- unfold Double4Memory.valid_placement,PointFrame.point_placement,call_loc,layout_at;
+ unfold Double4Memory.valid_placement,PointFrame.point_placement,double_loc,point_location,layout_at;
  cbn [origin code_base caller_pc PointFrame.point PointFrame.scratch];rewrite Pt,SP,Ret.
- repeat apply conj;try assumption;try (unfold fits64,disjoint,WordBounds.word64 in *;lia);
+ repeat apply conj;try assumption;try (unfold fits64,disjoint,BitWords.word64 in *;lia);
  cbv [PointFrame.permitted_padding In];auto.
 Qed.
 Lemma direct_add_layout slide pt base s f a row : arena slide pt base ->
  regs s 7%nat=pt -> regs s 4%nat=base-8 -> regs s 6%nat=base+64*Z.of_nat row ->
  read_word (mem s) (base-8)=slide+continuation (Cached f a row) ->
  64*Z.of_nat row+CachedAddABI.cache_length a<=3520 ->
- CachedAddMemory.valid_placement a (call_loc (base-1344) (slide+L.cached_pc) s) asize 48.
+ CachedAddMemory.valid_placement a (add_loc (base-1344) (slide+L.cached_pc) s) asize 48.
 Proof.
  intros [Place Direct] Pt SP Src Ret Len;destruct Place as [_ SA PA CA SF PF CF PS CS CP Code].
  destruct(Direct (Cached f a row) ltac:(right;eauto)) as [RW Away].
  destruct(Code _ _ (or_intror(or_intror(or_introl eq_refl)))) as [Fit [PD [CD SD]]].
  assert (Al:(base+64*Z.of_nat row) mod 64=0) by (rewrite Z.mul_comm,Z.mod_add by lia;exact CA).
- unfold CachedAddMemory.valid_placement,PointFrame.point_placement,call_loc,layout_at;
+ unfold CachedAddMemory.valid_placement,PointFrame.point_placement,add_loc,point_location,layout_at;
  cbn [origin code_base caller_pc PointFrame.point PointFrame.scratch CachedAddABI.cached];rewrite Pt,Src,SP,Ret.
- repeat apply conj;try assumption;try (unfold fits64,disjoint,WordBounds.word64 in *;lia);
+ repeat apply conj;try assumption;try (unfold fits64,disjoint,BitWords.word64 in *;lia);
  cbv [PointFrame.permitted_padding In];auto.
 Qed.
 
@@ -115,9 +114,9 @@ Proof.
  pose proof(ladder_placement _ _ _ Arena) as Place.
  pose proof Place as Layout.
  destruct Layout as [Pad SA PA CA SF PF CF PS CS CP Code].
- assert (End:WordBounds.word64(base-8+8)) by (unfold fits64,WordBounds.word64 in *;lia).
+ assert (End:BitWords.word64(base-8+8)) by (unfold fits64,BitWords.word64 in *;lia).
  assert (Unique: L.double4_pc<>L.cached_pc) by (vm_compute;discriminate).
- Local Ltac geometry := unfold fits64,disjoint,WordBounds.word64 in *;lia.
+ Local Ltac geometry := unfold fits64,disjoint,BitWords.word64 in *;lia.
  assert (FU: functional (dispatch (slide+L.double4_pc) (slide+L.cached_pc) (base-1344) 48)) by (apply dispatch_unique;lia).
  Local Ltac finish_direct FU R := split;[exact R|];split;[|intros ip other H;
    exact (FU _ _ _ _ _ _ H R)].
@@ -125,7 +124,7 @@ Proof.
  - pose proof(direct_double_layout slide pt base entry Arena eq_refl eq_refl Ret) as Loc.
    destruct(mode_double_call (slide+L.double4_pc) (slide+L.cached_pc) (base-1344) 48 entry WF
     ltac:(change (base-8=base-1344+1288+48);lia) End Loc) as [out [R [_ Spec]]].
-   change (caller_pc(call_loc _ _ entry)) with (read_word m (base-8)) in R;rewrite Ret in R.
+   change (caller_pc(double_loc _ _ entry)) with (read_word m (base-8)) in R;rewrite Ret in R.
    exists out;finish_direct FU R;exact Spec.
  - destruct P as [B [C Len]].
    assert (Size:64*Z.of_nat row+CachedAddABI.cache_length a<=3520)
@@ -139,7 +138,7 @@ Proof.
    assert (Args:mode_args f a entry) by (unfold mode_args,entry,child_regs;destruct(defer_add f a);auto;split;reflexivity).
    destruct(mode_add_call (slide+L.double4_pc) (slide+L.cached_pc) (base-1344) 48 entry f a D WF
     ltac:(rewrite SP0;lia) ltac:(now rewrite SP0) Args Loc) as [out [R [_ Spec]]].
-   change (caller_pc(call_loc _ _ entry)) with (read_word m (regs entry 4%nat)) in R;rewrite SP0,Ret in R.
+   change (caller_pc(add_loc _ _ entry)) with (read_word m (regs entry 4%nat)) in R;rewrite SP0,Ret in R.
    replace (add_target (slide+L.cached_pc) f a) with (slide+child_pc (Cached f a row)) in R by (unfold child_pc,add_target;ring).
    unfold point_words in Spec;rewrite Pt,Cache in Spec.
    exists out;finish_direct FU R;eapply addition_spec_ext;unfold agrees_words;[intros;reflexivity| |intros;reflexivity|exact Spec].
@@ -149,7 +148,7 @@ Proof.
      cache_bounds a (buffer_words m (base+64*Z.of_nat row))).
    { intros a row H i j I J;unfold cell;rewrite offset_words;apply H;assumption. }
    pose proof (Cache _ _ Base) as Base';pose proof (Cache _ _ E) as E'.
-   destruct(LA.run_ladder LO.assembled_ladder_step_correct slide (base-1344) 16 pt base f entry Place WF
+   destruct(LA.run_ladder Ed25519Simd.LadderStep.ScheduleProof.component_checks slide (base-1344) 16 pt base f entry Place WF
      ltac:(change (base-8=base-1344+1320+16);lia) eq_refl eq_refl eq_refl B O Base' E') as [out R].
    change (read_word (mem entry) (regs entry 4%nat)) with (read_word m (base-8)) in R;rewrite Ret in R.
    exists out;split;[exact(LA.returned R)|];split;[|apply (LA.unique_return _ _ _ _ _ _ _ _ _ R)].

@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith.
-From Machine Require Import execution.Packed.
+From Machine Require Import sym.packing.Packed.
 From Ed25519Simd Require Import Radix16Output.
 Import ListNotations.
 Local Open Scope nat_scope.

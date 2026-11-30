@@ -32,7 +32,7 @@ def vector_block(rows, start, end):
     return "[" + ";\n".join(result) + "]"
 
 
-NATIVE_MODULES = ("DecoderKernel", "FieldLiterals", "NativeProduct")
+NATIVE_MODULES = ("DecoderKernel", "FieldLiterals", "NativeProduct", "ProductAccess")
 
 
 def extract(binary, dest):
@@ -56,7 +56,7 @@ def extract(binary, dest):
         defs.append(vector_block(rows, base + start, base + end))
     (dest / "Program.v").write_text(
         "From Coq Require Import List ZArith.\n"
-        "From Machine Require Import isa.Instructions.\n"
+        "From Machine Require Import sym.assembly.Instructions.\n"
         "From Ed25519Simd.Decode Require Import Kernels.\n"
         "Import ListNotations.\nDefinition code := Kernels\n" + "\n".join(defs) + ".\n")
     return metadata

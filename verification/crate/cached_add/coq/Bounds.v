@@ -1,6 +1,6 @@
 From ProofArithmetic Require Import Ranges.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import FieldPolynomial.
@@ -38,7 +38,7 @@ Lemma prefix_segment j full affine n m s : (n<=m)%nat ->
  prefix_state j full affine m s=
  lane_effects j(skipn n(firstn m(expected_path full affine)))(prefix_state j full affine n s).
 Proof.
- intro N;unfold prefix_state,lane_effects,Machine.execution.Lane.lane_effects.
+ intro N;unfold prefix_state,lane_effects,Machine.sym.regions.Lane.lane_effects.
  rewrite <-(firstn_skipn n(firstn m(expected_path full affine))) at 1.
  rewrite firstn_firstn,Nat.min_l by exact N;apply fold_left_app.
 Qed.

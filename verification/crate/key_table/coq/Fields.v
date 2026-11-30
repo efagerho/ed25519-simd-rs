@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Bool Lia Ring.
 From Coqprime.elliptic Require GZnZ.
 From ProofArithmetic Require Import Interval.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
 From Curve25519 Require Import Field Radix51.
 From Curve25519.group Require Import PrimeField.
 From Ed25519Simd Require Import FieldKernel FieldSymbolic.

@@ -1,13 +1,13 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace memory.FlatMemory execution.ExecutionProperties execution.WordBounds memory.Alignment.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.ExecutionProperties sym.regions.WordBounds core.theory.Alignment.
 From Ed25519Simd.CachedAdd Require Import Program CachedAddABI CachedAddMemory Control.
-From Machine Require Import memory.MemoryCoverage memory.ByteExecution.
+From Machine Require Import sym.regions.MemoryCoverage sym.regions.ByteExecution.
 Import ListNotations. Open Scope Z_scope.
 Section Mode.
 Variable full affine:bool.
 Lemma mapped_vector pad a : mapped affine pad(VectorCell a) -> vector_in scratch 1280 a \/ vector_in point 1280 a \/ vector_in cached(cache_length affine)a.
 Proof.
- destruct a as[r n];unfold mapped,vector_ok,access,abi_layout,point_layout,vector_in;cbn [fst snd].
+ destruct a as[r n];unfold mapped,point_mapped,vector_ok,access,abi_layout,point_layout,vector_in;cbn [fst snd].
  rewrite andb_true_iff;intros[A P];apply Z.eqb_eq in A.
  pose proof(Z.div_mod n 64 ltac:(lia)).
  destruct(Nat.eqb r scratch)eqn:S.
@@ -30,7 +30,7 @@ Proof.
  destruct w as[w|w],s as[s|s];cbn [allowed_write] in W.
  - apply mapped_vector in S;destruct W as[O|A];destruct S as[T|[U|V]];
    try(eapply same_region_vectors;eassumption);right;eapply different_regions;try eassumption;unfold disjoint in *;lia.
- - cbn [mapped private_slots] in S.
+ - cbn [mapped point_mapped private_slots] in S.
    destruct S as[[<- | [<- | [<- | []]]]| ->];destruct W as[A|A];right;destruct w as[r d];
    unfold vector_in in A;cbn [fst snd] in A;destruct A as[-> [L[U _]]];
    unfold cell_address,address_of,saved_slot,caller_slot,disjoint in *;cbn [fst snd width] in *;lia.
@@ -38,15 +38,13 @@ Proof.
    destruct W as[<- | [<- | [<- | []]]];destruct S as[A|[A|A]];right;destruct s as[r d];
    unfold vector_in in A;cbn [fst snd] in A;destruct A as[-> [L[U _]]];
    unfold cell_address,address_of,saved_slot,caller_slot,disjoint in *;cbn [fst snd width] in *;lia.
- - cbn [mapped private_slots] in S;cbn [private_slots] in W.
+ - cbn [mapped point_mapped private_slots] in S;cbn [private_slots] in W.
    destruct W as[<- | [<- | [<- | []]]];destruct S as[[<- | [<- | [<- | []]]]| ->];
    first[left;reflexivity|right;unfold cell_address,address_of,saved_slot,caller_slot,disjoint;cbn [fst snd width];lia].
 Qed.
-Definition observe_frame pad(result:control*list event) := let '(c,es):=result in
- (map(Blocks.gpr c)saved_registers,forallb(write_ok pad)es && check_stack[(caller_slot pad,Caller)]es).
 Lemma frame_checked incoming pad bp : permitted_padding pad ->word64 bp ->
  option_map(observe_frame pad)(record_path 200 add_cached_program (abi_layout affine)(initial_control incoming pad bp full affine))=
- Some(map(Blocks.gpr(initial_control incoming pad bp full affine))saved_registers,true).
+ Some(map(Blocks.gpr(initial_control incoming pad bp full affine))SysV.sysv_saved,true).
 Proof.
  intros Pad BP;destruct full,affine;destruct Pad as[<- | [<- | [<- | [<- | []]]]];
  lazy -[stack_word];
@@ -83,7 +81,7 @@ Proof.
 Qed.
 Theorem cached_add_frame_correct size initial pad final :
  valid_cached_add_entry initial pad full affine ->returns add_cached_program (abi_layout affine) initial final ->
- registers_preserved initial final /\ memory_safe affine add_cached_program size pad initial final /\
+ RegionResult.preserves_sysv initial final /\ memory_safe affine add_cached_program size pad initial final /\
  output_initialized affine add_cached_program initial final.
 Proof.
  destruct initial as[c d];intros[Pad[[incoming[bp[BP Init]]]_]]Returns;cbn [fst] in Init;subst c.
@@ -96,7 +94,7 @@ Proof.
  destruct(record_path_sound _ _ _ _ _ _ R)as[P _].
  pose proof(path_returns _ _ _ _ _ _ P d)as Ends.
  pose proof(return_unique _ _ _ _ _ Returns Ends)as ->.
- split;[unfold registers_preserved,SysV.preserves_sysv;cbn [fst];apply ext_in_map;exact Regs|]. split.
+ split;[unfold RegionResult.preserves_sysv,RegionResult.preserves_sysv;cbn [fst];apply ext_in_map;exact Regs|]. split.
  - exists 200%nat,es;split;[exact R|];split;[exact W|];split;[exact B|];now apply trace_frame.
  - exists 200%nat,es;split;[exact R|].
    pose proof(control_path_checked incoming pad bp full affine Pad)as Path;rewrite P in Path.

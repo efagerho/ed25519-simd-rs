@@ -1,20 +1,25 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordSemantics execution.WordBounds
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.WriteTrace.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Image Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require RejectExecution Scattered ScoreTail.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition jump:list line:=[(539,2%nat,ScalarBytes.Jump (574-541))].
+Definition jump:list line:=
+ ltac:(InstructionRoute.decoded_lines Image.local_code 539%nat 1%nat).
 Lemma image pc dst text : matches pc dst text -> linked text jump.
 Proof. intros [<- Fits];constructor;[split;[lia|reflexivity]|constructor]. Qed.
+Lemma jump_step pc dst text o s c : matches pc dst text ->
+ run 1 (ScalarBytes.fetch o text) (State (Running 539) s c)=Some(State (Running 574) s c,[]).
+Proof. intro Shape;apply (InstructionRoute.checked _ _ _ (image _ _ _ Shape));reflexivity. Qed.
 Definition execute origin text p:=bind (segment origin text 1 p) (fun cont=>
  option_map (RejectExecution.classify cont) (RejectFinish.leave origin text cont)).
 
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem checked_with (values:FlatMemory.bytes->Prop) bias pc dst text e p :
+Theorem checked_with (values:ByteRanges.bytes->Prop) bias pc dst text e p :
  matches pc dst text -> RejectFinish.bound text -> placement e ->
  mapped (mem e) (bias+pc) text -> (forall x,bias+pc<=x<bias+pc+Z.of_nat(length text) -> ~writable e x) ->
  ip p=bias+pc+539 -> regs(machine p) 4%nat=Rows.frame e -> accounted e (writable e) p ->
@@ -24,13 +29,11 @@ Theorem checked_with (values:FlatMemory.bytes->Prop) bias pc dst text e p :
 Proof.
  intros Image Exit P Map Sep At Stack Paid Left Saved Bindings Output Bytes.
  set (o:=bias+pc) in *.
- assert (Step:run 1 (ScalarBytes.fetch o text) (State(Running 539)(machine p)(carry p))=
-   Some(State(Running 574)(machine p)(carry p),[])).
- { apply (InstructionRoute.checked _ _ _ (image _ _ _ Image));reflexivity. }
- destruct(at_segment _ _ p o text 1 539 _ _ Paid At (image_after _ _ _ _ _ Paid Map Sep) Sep Step (Forall_nil _)) as [Jump Acc].
+ pose proof (jump_step _ _ _ o (machine p) (carry p) Image) as Step.
+ destruct(CursorSegment.advance o text 1 (conj Map Sep) Paid At Step (Forall_nil _)) as [Jump Acc].
  set (cont:=LinkedRun.finish o p (State(Running 574)(machine p)(carry p),[])) in *.
  assert (Continued:RejectDispatch.continued bias pc e cont) by (exact (conj eq_refl (conj Stack (conj Acc Left)))).
- destruct(RejectFinish.next _ _ _ _ _ Exit P Map Sep Continued (conj (BatchWindow.raw_saved _ _ (proj1 Saved)) (proj2 Saved))) as [q [Done Post]].
+ destruct(RejectFinish.next _ _ _ _ _ Exit P (conj Map Sep) Continued (conj (BatchWindow.raw_saved _ _ (proj1 Saved)) (proj2 Saved))) as [q [Done Post]].
  exists(RejectExecution.classify cont q);split;[unfold execute;rewrite Jump;change (option_map (RejectExecution.classify cont) (RejectFinish.leave (bias+pc) text cont)=Some(RejectExecution.classify cont q));now rewrite Done|].
  exact (RejectExecution.classified_with values o e cont q P Left Saved Bindings Post Output Bytes).
 Qed.

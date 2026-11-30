@@ -1,8 +1,9 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordBounds execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.AlignedRows execution.VectorProcedure
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import AlignedRows.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd.Decode Require Import Kernels Power.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare NativeScale.
@@ -14,13 +15,13 @@ Definition load bias:=segment (base bias) text 5.
 Definition call bias:=wrapped (base bias) text (base bias) text (DecoderProduct.native bias DecoderKernel.Square).
 Definition evaluate bias:=then_run (load bias) (call bias).
 Lemma loads_bound : linked text (AlignedRows.route false 901 0 6 0 5).
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
-Lemma called pol bias e : placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma called pol bias e : LoadedImage.environment pol bias e ->
  contract e (writable e) (DecoderProduct.area e) (base bias+935) (base bias+940) 8
  (DecoderKernel.body DecoderKernel.Square) (call bias).
 Proof.
- intros P I;set (o:=base bias);apply (invoke _ _ _ o text 935 (0x59b-940) o text 0x7b1 0).
+ intros Site;pose proof Site as [P I];set (o:=base bias);apply (invoke _ _ _ o text 935 (0x59b-940) o text 0x7b1 0).
  - apply DecoderProduct.stack,P.
  - lia.
  - exact (DecoderProduct.placed pol bias e I DecoderKernel.Square).
@@ -63,10 +64,10 @@ Definition post sig pol bias e p q:=let slot:=link_slot pol e in
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem from_entry sig pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_entry sig pol bias e p : LoadedImage.environment pol bias e ->
  DecoderFinish.entry sig pol bias e p -> exists q,evaluate bias p=Some q /\ post sig pol bias e p q.
 Proof.
- intros P I [PC [Acc [W [SP [DI [SI [Link [Env [Signs C]]]]]]]]].
+ intros Site [PC [Acc [W [SP [DI [SI [Link [Env [Signs C]]]]]]]]];pose proof Site as [P I].
  set (a:=link_slot pol e+8+DecoderFinish.power_offset sig) in *;set (s:=machine p) in *;set (o:=base bias) in *.
  pose proof(depth pol e) as Depth;destruct(Return.stack_ok _ P) as [[L H] _].
  assert (Fit:fits64 a 320) by (unfold a,DecoderFinish.power_offset,fits64;destruct sig;lia).
@@ -76,10 +77,9 @@ Proof.
    destruct sig;cbn [DecoderFinish.power_offset];[exists(x/64-5)|exists(x/64-10)];lia. }
  destruct(AlignedRows.loads o _ 5 901 0 6 0 a s (LinkedRun.carry p) loads_bound ltac:(lia) Al Fit)
    as [v [R [G [M [_ [Rows Other]]]]]].
- destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map Away].
- destruct(at_segment _ _ _ o text 5 901 _ _ Acc PC Map Away R (Forall_nil _)) as [Load Paid].
+ destruct (CursorSegment.advance o text 5 (LoadedImage.symbol_available I (decode_in pol)) Acc PC R (Forall_nil _)) as [Load Paid].
  set (mid:=LinkedRun.finish o p (ScalarBytes.State (ScalarBytes.Running 935) v (LinkedRun.carry p),[])) in *.
- destruct(called pol bias e P I mid eq_refl Paid ltac:(change (sp e-16384+8<=regs v 4%nat<=sp e);rewrite G,SP;lia))
+ destruct(called pol bias e Site mid eq_refl Paid ltac:(change (sp e-16384+8<=regs v 4%nat<=sp e);rewrite G,SP;lia))
    as [q [Call [At Done Reg Keep Project]]].
  assert (WF:well_formed(machine q)) by
   (eapply (NativeWords.call _ _ _ _ _ (NativeWords.block _ _ _));[|exact Call];eapply segment_wf;[exact W|exact Load]).

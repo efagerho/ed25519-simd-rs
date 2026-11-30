@@ -1,5 +1,8 @@
+From Ed25519Simd.KeyTable Require BuilderBlocks FieldPass PackingAccess.
 From Coq Require Import ZArith List Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.VectorProcedure memory.FlatMemory memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require Image Fields.
 From Ed25519Simd.KeyTable Require TableSignedWords TableNextDigit TableAdd TableColumns TableCoordinates TableStage.
 From Ed25519Simd.KeyTable Require Import CallLayout.
@@ -33,12 +36,12 @@ Proof.
  intros P M x X;apply M;pose proof(CallLayout.point_stack _ P) as Apart;pose proof(CallLayout.depth e P) as Depth;
  unfold span,disjoint in *;lia.
 Qed.
-Theorem checked (root:cpu) bias e digit before p ks : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e digit before p ks : CallLayout.environment root bias e ->
  (bias+DecoderBytes.address) mod 64=0 -> 1<=digit<=8 -> TableMultiple.positioned root bias e digit before p ->
- exists q bank,execute bias p ks=Some(q,bank) /\ post root bias e digit p q.
+ exists q bank,execute bias p ks=Some(q,bank) /\ post root bias e digit p q /\ BuilderBlocks.checked root bias e p ks q bank.
 Proof.
- intros P I Al N Init;destruct(TableProduct.checked _ _ _ _ _ _ P I Init) as [a [Product A]].
- destruct(TableCoordinates.checked _ _ _ _ _ P I (TableProduct.address _ _ _ _ _ _ A) (TableProduct.writes _ _ _ _ _ _ A)
+ intros Site Al N Init;pose proof (site_placement Site) as P;pose proof (site_images Site) as I;destruct(TableProduct.checked _ _ _ _ _ _ Site Init) as [a [Product A]].
+ destruct(TableCoordinates.checked _ _ _ _ _ Site (TableProduct.address _ _ _ _ _ _ A) (TableProduct.writes _ _ _ _ _ _ A)
   (TableProduct.words _ _ _ _ _ _ A) (TableProduct.arguments _ _ _ _ _ _ A) (TableProduct.constants _ _ _ _ _ _ A))
   as [b [Fields [PC [Acc [W [G [M Col]]]]]]].
  assert (PB:TableMultiple.pointers e digit (machine b)) by (destruct(TableProduct.arguments _ _ _ _ _ _ A);constructor;now rewrite G).
@@ -50,7 +53,7 @@ Proof.
      + rewrite (TableCoordinates.difference _ _ _ Col j i J L);now apply TableCoordinates.point_value.
      + rewrite (TableCoordinates.sum _ _ _ Col j i J L);now apply TableCoordinates.point_value.
      + rewrite (TableCoordinates.twice _ _ _ Col j i J L);now apply TableCoordinates.point_value. }
- destruct(TableStage.checked _ _ _ digit b P I ltac:(lia) PC Acc W (TableMultiple.multiple _ _ _ PB) (TableMultiple.count _ _ _ PB)
+ destruct(TableStage.checked _ _ _ digit b Site ltac:(lia) PC Acc W (TableMultiple.multiple _ _ _ PB) (TableMultiple.count _ _ _ PB)
     (TableMultiple.stack _ _ _ PB)) as [c [Stage C]].
  destruct(TableTranspose.checked root bias e c I (TableStage.address _ _ _ _ _ _ C) (TableStage.writes _ _ _ _ _ _ C)
    (TableStage.words _ _ _ _ _ _ C)) as [d [Trans [DPC D]]].
@@ -59,9 +62,19 @@ Proof.
  assert (Ptr:TableMultiple.pointers e digit (machine m)).
  { destruct PB;constructor;rewrite (TablePackLiterals.registers _ _ _ _ _ _ K);cbn [Instructions.put Nat.eqb];
    rewrite (TableTranspose.registers _ _ _ _ D),(TableStage.registers _ _ _ _ _ _ C);assumption. }
- destruct(TablePacking.checked root bias e digit m bank P I ltac:(lia) (TablePackLiterals.address _ _ _ _ _ _ K) (TablePackLiterals.writes _ _ _ _ _ _ K)
+ destruct(TablePacking.checked root bias e digit m bank Site ltac:(lia) (TablePackLiterals.address _ _ _ _ _ _ K) (TablePackLiterals.writes _ _ _ _ _ _ K)
    (TablePackLiterals.machine_words _ _ _ _ _ _ K) Ptr) as [q [Pack Q]].
- exists q,bank;split;[unfold execute;rewrite Product;cbn [bind];rewrite Fields;cbn [bind];rewrite Stage;cbn [bind];rewrite Trans;cbn [bind];rewrite Mask;exact Pack|constructor].
+ exists q,bank;split;[unfold execute;rewrite Product;cbn [bind];rewrite Fields;cbn [bind];rewrite Stage;cbn [bind];rewrite Trans;cbn [bind];rewrite Mask;exact Pack|split].
+ 2:{ intros pol Permit RO;set (ptr:=TableMultiple.arguments _ _ _ _ _ _ Init).
+     eapply BuilderBlocks.compose.
+     - eapply (FieldPass.checked _ _ _ Site p ks b);[exact (TableMultiple.address _ _ _ _ _ _ Init)|
+         exact (TableMultiple.source _ _ _ ptr)|exact (TableMultiple.stack _ _ _ ptr)|
+         unfold FieldPass.fields,VectorProcedure.then_run;rewrite Product;exact Fields|exact Permit|exact RO].
+     - eapply BuilderBlocks.compose;[exact (TableStage.guarded _ _ _ _ _ _ C ks pol Permit RO)|].
+       eapply BuilderBlocks.compose;[exact (PackingAccess.transpose _ _ _ Site _ ks _ (TableStage.address _ _ _ _ _ _ C) Trans pol Permit RO)|].
+       eapply BuilderBlocks.compose;[exact (PackingAccess.literals _ _ _ Site _ _ _ _ DPC Mask pol Permit RO)|].
+       exact (TablePacking.guarded _ _ _ _ _ _ _ Q pol Permit RO). }
+ constructor.
  - exact (TablePacking.address _ _ _ _ _ _ _ Q).
  - exact (TablePacking.writes _ _ _ _ _ _ _ Q).
  - exact (TablePacking.words _ _ _ _ _ _ _ Q).

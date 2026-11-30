@@ -1,23 +1,14 @@
-From Coq Require Import List ZArith.
-From Machine Require Import execution.Blocks execution.LayoutProofs execution.ScalarRefinement.
-From Ed25519Simd.Scalar Require Import Program ScalarABI ScalarSpec ScalarMemory ScalarBytes.
-From Ed25519Simd.Scalar Require Audit Logical FrameProof ObjectBytes Control.
+From Coq Require Import ZArith List.
+From Machine Require sym.regions.RegionRun.
+From Ed25519Simd.Scalar Require Import Program.
+From Ed25519Simd.Scalar Require Audit Native ObjectBytes.
+
 Definition object_bytes := ObjectBytes.symbol_bytes.
-Lemma logical_execution size initial : valid_scalar_entry initial ->exists final,
- returns scalar_program abi_layout initial final /\stack_restored initial final /\
- registers_preserved initial final /\memory_safe scalar_program size initial final /\
- output_initialized scalar_program initial final /\
- scalar_spec(words_at(memory(snd initial))input)(words_at(memory(snd final))output).
-Proof.
- intro Entry;destruct(Logical.scalar_returns_correct _ Entry)as[final[R[SP Spec]]].
- destruct(FrameProof.scalar_frame_correct size _ _ Entry R)as[Regs[Mem Init]].
- exists final;split;[exact R|];split;[exact SP|];split;[exact Regs|];split;[exact Mem|];split;assumption.
-Qed.
+
 Theorem assembled_scalar_correct : Audit.scalar_contract object_bytes.
 Proof.
  constructor.
  - vm_compute; reflexivity.
- - exact Control.block_layout_checked.
- - apply concrete_contract_from_logical,logical_execution.
+ - apply Native.certified; [split;vm_compute;reflexivity|vm_compute;reflexivity|apply Native.region_result].
 Qed.
 Print Assumptions assembled_scalar_correct.

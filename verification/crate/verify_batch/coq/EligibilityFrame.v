@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.MemoryGeometry memory.FlatMemory memory.ByteMemory memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
-From Ed25519Simd.VerifyBatch Require BatchDecode DecoderSpills DecoderReturn EligibleLanes StageEntry IndexStores.
+From Ed25519Simd.VerifyBatch Require BatchDecode DecoderSpills DecoderReturn EligibleLanes IndexStores.
 Local Open Scope Z_scope.
 
 (* The eligibility store writes one byte between the prepared pointers and

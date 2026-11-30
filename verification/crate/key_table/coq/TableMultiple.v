@@ -1,16 +1,18 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls
- execution.LinkedRun execution.ScalarBytes execution.ScalarWords execution.InstructionRoute execution.MappedFetch
- memory.ByteMemory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
+ sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.InstructionRoute sym.cursors.MappedFetch
+ sym.regions.ByteMemory core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require TableIdentity.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.KeyTable Require NativeEntry.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition begin_digit:list line:=[(104,6%nat,Imm32 15 1)].
-Definition move:list line:=[(110,7%nat,Add64 13 160);(117,7%nat,Sub64 14 160)].
+Definition begin_digit : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(CallLayout.text) 104%nat 1%nat).
+Definition move : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(CallLayout.text) 110%nat 2%nat).
 Lemma image:linked CallLayout.text begin_digit /\ linked CallLayout.text move.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition pos e d:=TableIdentity.first e+160*d.
 Definition neg e d:=TableIdentity.first e-160*d.
@@ -46,11 +48,11 @@ Record positioned (root:cpu) bias e digit p q : Prop:=Positioned {
  vectors_after:vectors(machine q)=vectors(machine p);
  journal:log q=log p
 }.
-Theorem first (root:cpu) bias e entry callee p : placement e -> loaded root bias e ->
+Theorem first (root:cpu) bias e entry callee p : CallLayout.environment root bias e ->
  NativeEntry.entered root (writable e) (CallLayout.base bias) (sp e) (point_ptr e) (table_ptr e) entry callee -> TableIdentity.filled root bias e callee p ->
  exists q,start bias p=Some q /\ positioned root bias e 1 p q.
 Proof.
- intros P I Frame Identity;set (s:=machine p);set (o:=CallLayout.base bias).
+ intros [P I] Frame Identity;set (s:=machine p);set (o:=CallLayout.base bias).
  pose proof(NativeEntry.arguments _ _ _ _ _ _ _ _ Frame) as Args.
  pose proof(TableIdentity.registers _ _ _ _ _ Identity) as Static;fold s in Static.
  assert (R13:regs s 13%nat=TableIdentity.first e) by (rewrite Static by discriminate;exact (NativeEntry.positive _ _ _ _ Args)).
@@ -63,12 +65,13 @@ Proof.
  destruct(shifted o b (LinkedRun.carry p) a a Fit Fit (Bound 160 ltac:(lia)) (Bound (-160) ltac:(lia)) R13 R14)
   as [t [c [Move [G [M V]]]]].
  pose proof(run_append _ _ _ _ _ Begin _ _ _ Move) as Run.
- pose proof(TableIdentity.writes _ _ _ _ _ Identity) as Acc;destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
- destruct(at_segment _ _ p o CallLayout.text 3 104 _ _ Acc (TableIdentity.address _ _ _ _ _ Identity) Map Sep Run (Forall_nil _)) as [Next Paid].
+ pose proof(TableIdentity.writes _ _ _ _ _ Identity) as Acc.
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (conj Acc (TableIdentity.words _ _ _ _ _ Identity)) (TableIdentity.address _ _ _ _ _ Identity) Run (Forall_nil _)) as [Next [[Paid NextWords] _]].
  eexists;split;[exact Next|constructor].
  - reflexivity.
  - exact Paid.
- - exact (segment_wf _ _ _ _ _ (TableIdentity.words _ _ _ _ _ Identity) Next).
+ - exact NextWords.
  - change (pointers e 1 t);constructor;rewrite G;cbn [b set set_regs regs put Nat.eqb].
    + exact (TableIdentity.stack_base _ _ _ _ _ Identity).
    + rewrite Static by discriminate;exact (NativeEntry.source _ _ _ _ Args).

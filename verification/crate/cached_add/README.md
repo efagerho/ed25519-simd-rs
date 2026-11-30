@@ -31,6 +31,13 @@ Object.assembled_cached_add_correct : Audit.cached_add_contract ObjectBytes.symb
    the concrete entries for both flags and each permitted stack alignment.
    [Memory contract](coq/CachedAddMemory.v) · [Shared point frame](../PointFrame.v) · [Entry witnesses](coq/EntryTests.v)
 
+The public theorem's `core_return` field runs from the ABI entry through
+RET under `Access.run`. The fetch permission covers the linked addition symbol. Data reads are confined to the accumulator, the staged operand at the selected affine or projective size, and the placed stack frame through the caller’s return word. It reads the inputs from entry memory and checks
+the output in returned memory. The store policy covers the output and the
+private stack frame at every instruction. RIP returns to the original
+stack word, RSP advances by eight, and the SysV saved registers retain
+their entry values. [Core contract](coq/Audit.v) · [Execution proof](../../machine/sym/regions/RegionRun.v)
+
 Apply the [crate audit procedure](../README.md#what-to-audit) to this symbol.
 
 ## Contract

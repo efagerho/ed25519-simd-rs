@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun abi.SysV memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.RegionResult sym.regions.FlatMemory sym.regions.ByteMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require EligibilityFrame PrepareOutputs.
 Local Open Scope Z_scope.

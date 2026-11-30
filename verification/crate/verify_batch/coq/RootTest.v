@@ -1,7 +1,7 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Curve25519.group Require Decompression.
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.LocatedReturn memory.ByteMemory memory.FlatMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.RegionCursor sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Pow2 Require Pow2Spec Pow2Memory.
@@ -104,6 +104,17 @@ Record trace:=Trace { power:PowerWrites.checkpoints; finish_entry:cursor; at_tes
 Definition observe pol bias e p bank:=bind (PowerWrites.observe pol bias e p bank) (fun r=>
  bind (DecoderFinish.enter bias (resumed(PowerWrites.after_power r))) (fun begin=>
  option_map (Trace r begin) (FinishProduct.finish bias begin))).
+
+Lemma observed_steps pol bias e p bank t : observe pol bias e p bank=Some t ->
+ PowerWrites.observe pol bias e p bank=Some (power t) /\
+ DecoderFinish.enter bias (resumed(PowerWrites.after_power(power t)))=Some (finish_entry t) /\
+ FinishProduct.finish bias (finish_entry t)=Some (at_test t).
+Proof.
+ unfold observe;destruct (PowerWrites.observe _ _ _ _ _) as [r|] eqn:R;[|discriminate];cbn [bind].
+ destruct (DecoderFinish.enter _ _) as [q|] eqn:E;[|discriminate];cbn [bind].
+ destruct (FinishProduct.finish _ _) eqn:F;intros [= <-];cbn;auto.
+Qed.
+
 Record post pol bias e t : Prop:=Post {
  power_result:PowerWrites.post pol bias e (power t);
  finish_arguments:DecoderFinish.entry false pol bias e (finish_entry t);
@@ -115,20 +126,20 @@ Record post pol bias e t : Prop:=Post {
    (SetupTail.after_square(PowerInputs.half (PowerWrites.before_power(power t)) sig)) (at_test t)
 }.
 
-Theorem from_decoder pol bias e p bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e p bank : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> BatchDecode.entry pol bias e p -> well_formed(machine p) ->
  exists t,observe pol bias e p bank=Some t /\ post pol bias e t.
 Proof.
- intros P I Al E W;destruct(PowerWrites.from_decoder _ _ _ _ bank P I Al E W) as [r [Run Out]].
+ intros Site Al E W;pose proof (LoadedImage.site_placement Site) as P;destruct(PowerWrites.from_decoder _ _ _ _ bank Site Al E W) as [r [Run Out]].
  assert (Link:DecoderPower.observe bias p bank=Some(PowerWrites.before_power r)).
  { unfold PowerWrites.observe in Run;destruct(DecoderPower.observe bias p bank) as [args|] eqn:A;[|discriminate].
    cbn [bind] in Run;destruct(PowerWrites.execute _ _ _ _) as [last|];[|discriminate];injection Run as <-;reflexivity. }
  destruct Out as [D [R Powers]].
  destruct(DecoderResume.after_return _ _ _ _ _ P (proj1(proj2 D)) (NativeWords.pow2_entry_words _ _ _ _ W Link) R) as [Ready After].
- destruct(DecoderFinish.from_power _ _ _ _ P I Ready) as [a [Start [Arguments [Enter Signs]]]].
- destruct(FinishProduct.from_entry false _ _ _ _ P I Arguments) as [q [Body Post]].
+ destruct(DecoderFinish.from_power _ _ _ _ Site Ready) as [a [Start [Arguments [Enter Signs]]]].
+ destruct(FinishProduct.from_entry false _ _ _ _ Site Arguments) as [q [Body Post]].
  exists (Trace r a q);split;[unfold observe;rewrite Run;cbn [bind];rewrite Start;cbn [bind];now rewrite Body|].
- pose proof(PowerInputs.from_decoder _ _ _ _ _ _ P I Al E W Link) as Inputs.
+ pose proof(PowerInputs.from_decoder _ _ _ _ _ _ Site Al E W Link) as Inputs.
  constructor;[exact (conj D (conj R Powers))|exact Arguments|exact Post| | |exact Signs|].
  - eapply at_comparison;[eapply from_bytes;[exact P|exact D|exact Inputs|exact Powers|exact After|exact Enter]|exact Post].
  - intro sig;eapply from_bytes;[exact P|exact D|exact Inputs|exact Powers|exact After|exact Enter].
@@ -149,6 +160,4 @@ Proof.
     repeat split;rewrite Same by lia;assumption].
 Qed.
 
-Lemma accounted_at_test pol bias e t : post pol bias e t -> accounted e (writable e) (at_test t).
-Proof. intro H;exact (proj1(proj2(root_product _ _ _ _ H))). Qed.
 End Iteration.

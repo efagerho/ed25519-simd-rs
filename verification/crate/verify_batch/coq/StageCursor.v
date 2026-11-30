@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.ScalarRefinement isa.Instructions execution.LinkedCalls execution.WordBounds execution.WordSemantics execution.ScalarBytes
- execution.MappedFetch execution.FrameInstructions memory.MemoryGeometry.
-From Ed25519Simd.VerifyBatch Require Import Image Rows Return EntryWrites DescriptorStores StageWrites.
+From Machine Require Import sym.cursors.ScalarRefinement sym.assembly.Instructions sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.ScalarBytes
+ sym.cursors.MappedFetch sym.cursors.FrameInstructions sym.regions.MemoryGeometry.
+From Ed25519Simd.VerifyBatch Require Import Image Rows Return DescriptorStores StageWrites.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition before_add:=inputs++publish++indices.

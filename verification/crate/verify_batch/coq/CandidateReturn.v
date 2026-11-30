@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordBounds execution.ScalarWords execution.StoreHistory
- abi.SysV memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.cursors.ScalarWords sym.cursors.StoreHistory
+ sym.regions.RegionResult sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
+From Ed25519Simd.routes Require FramePointer.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require CandidateFrame LadderProduct.
 Local Open Scope Z_scope.
@@ -17,13 +17,13 @@ Record result e candidate q:Prop:=Result {
  words:well_formed(machine q); log_ok:accounted e (writable e) q
 }.
 
-Theorem checked pol bias e candidate digest mid ladder stop:placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked pol bias e candidate digest mid ladder stop:LoadedImage.environment pol bias e ->
  CandidateEntry.entry pol bias e candidate -> CandidateDigest.entry pol bias e candidate digest ->
  ReducedDigest.returned pol bias e digest mid -> LadderEntry.entry pol bias e mid ladder ->
  LadderProduct.meaning pol bias e ladder stop -> accounted e (writable e) stop ->
  exists q,execute pol bias stop=Some q /\ result e candidate q /\ mem(machine q)=mem(machine stop).
 Proof.
- intros P I Entry D R L Q Paid;set (t:=CandidateDigest.top e).
+ intros Site Entry D R L Q Paid;pose proof Site as [P I];set (t:=CandidateDigest.top e).
  set(ret:=read_word (mem(machine candidate)) t);pose proof(CandidateEntry.words _ _ _ _ Entry) as CW.
  destruct(stack_ok _ P) as [[Lo Hi] _];pose proof(Z.mod_pos_bound (ScoreFrame.top e-48) 64 ltac:(lia)) as Pad.
  assert (Fit:536<t /\ t+8<2^64) by (unfold t,CandidateDigest.top,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top,Rows.frame,sp in *;lia).

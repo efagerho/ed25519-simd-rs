@@ -1,7 +1,8 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.ScalarWords execution.MappedFetch
- execution.WordBounds execution.InstructionRoute memory.WriteTrace memory.ByteMemory.
-From Machine Require abi.FramePointer.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch
+ sym.regions.WordBounds sym.cursors.InstructionRoute core.theory.WriteTrace sym.regions.ByteMemory.
+From Ed25519Simd.routes Require FramePointer.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require ScoreCall.
 Local Open Scope Z_scope.
@@ -22,20 +23,19 @@ Record ready pol bias e p q:Prop:=Ready {
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem checked pol bias pc0 e h r p : placement e -> loaded pol bias (mem e) (writable e) -> ScoreCall.entered pol bias pc0 e h r p ->
+Theorem checked pol bias pc0 e h r p : LoadedImage.environment pol bias e -> ScoreCall.entered pol bias pc0 e h r p ->
  exists q,enter pol bias p=Some q /\ ready pol bias e p q.
 Proof.
- intros P I A;destruct(image pol) as [Code Align];set (o:=bias+ScoreSetup.callee pol);set (t:=top e).
+ intros Site A;pose proof Site as [P I];destruct(image pol) as [Code Align];set (o:=bias+ScoreSetup.callee pol);set (t:=top e).
  destruct(stack_ok _ P) as [[L H] _];assert (Fit:1392<=t<2^64) by (unfold t,top,Rows.frame,sp in *;lia).
  pose proof(proj1(ScoreCall.args _ _ _ _ _ _ _ A)) as SP.
  destruct(FramePointer.save _ o (machine p) (carry p) t Code SP ltac:(lia)) as [a [R [AS [BP G]]]].
  destruct(FramePointer.allocate _ o a (carry p) t 1280 Align AS ltac:(lia) ltac:(lia)) as [b [c [B [S [M K]]]]].
  pose proof(run_append _ _ _ _ _ R _ _ _ B) as Run;rewrite app_nil_r in Run.
  pose proof(ScoreCall.writes _ _ _ _ _ _ _ A) as Acc.
- destruct(mapped_now _ _ _ I _ _ _ Acc (ScoreSetup.image pol)) as [Map Sep].
  assert (Safe:confined (writable e) (FramePointer.stores o t (regs(machine p)))).
  { eapply Forall_impl;[|apply FramePointer.confined];intros w F x X;left;specialize(F x X);unfold t,top,span,Rows.frame,sp in *;lia. }
- destruct(at_segment _ _ p o _ 9 0 _ _ Acc ltac:(rewrite Z.add_0_r;exact (ScoreCall.target _ _ _ _ _ _ _ A)) Map Sep Run Safe) as [Next Paid].
+ destruct(CursorSegment.advance o _ 9 (off:=0) (p:=p) (LoadedImage.symbol_available I (ScoreSetup.image pol)) Acc ltac:(rewrite Z.add_0_r;exact (ScoreCall.target _ _ _ _ _ _ _ A)) Run Safe) as [Next Paid].
  eexists;split;[exact Next|constructor].
  - reflexivity.
  - exact Paid.

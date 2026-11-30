@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Blocks execution.LinkedCalls execution.LinkedRun execution.LocatedReturn
- execution.KnownRegisters execution.WordSemantics execution.WordBounds memory.MemoryTrace memory.ByteMemory memory.BlockWrites memory.FlatMemory memory.WriteTrace abi.SysV.
+From Machine Require Import sym.regions.Blocks sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.RegionCursor
+ sym.regions.KnownRegisters sym.cursors.WordSemantics sym.regions.WordBounds sym.regions.MemoryTrace sym.regions.ByteMemory sym.regions.BlockWrites sym.regions.FlatMemory core.theory.WriteTrace sym.regions.RegionResult.
 From Ed25519Simd.CachedAdd Require Import CachedAddABI CachedAddMemory CachedAddSpec CachedAddBytes.
 From Ed25519Simd.CachedAdd Require Program FrameProof Audit Object.
 From Ed25519Simd.KeyTable Require TableAddCall.
@@ -10,8 +10,9 @@ Import ListNotations. Local Open Scope Z_scope.
 Definition program:=Program.add_cached_program.
 Definition initial bias e p:=let s:=machine p in
  entry_from_bytes true true (TableAddLayout.layout bias e) TableAddLayout.pad (regs s) (vectors s) (flag s) (mem s).
-Definition execute bias e p:=option_map resumed (LocatedReturn.execute program (abi_layout true)
- (TableAddLayout.layout bias e) 200 (initial bias e p) p).
+Definition call bias e p:=RegionCursor.summarize program (abi_layout true)
+ (TableAddLayout.layout bias e) 200 (initial bias e p) p.
+Definition execute bias e p:=option_map resumed (call bias e p).
 Record post (root:cpu) bias e p q:Prop:=Post {
  address:ip q=TableAddLayout.back bias;
  writes:accounted root (writable e) q;
@@ -35,32 +36,33 @@ Proof.
 Qed.
 Local Opaque CachedAdd.Program.add_cached_program.
 
-Theorem checked (root:cpu) bias e a p : placement e -> loaded root bias e ->
- TableAddCall.entry root bias e a p -> exists q,execute bias e p=Some q /\ post root bias e p q.
+Theorem checked_call (root:cpu) bias e a p : CallLayout.environment root bias e ->
+ TableAddCall.entry root bias e a p -> exists r,call bias e p=Some r /\
+   returns program (abi_layout true) (initial bias e p) (final_state r) /\
+   byte_result true program (TableAddLayout.layout bias e) TableAddLayout.pad
+     (initial bias e p) (final_state r) (mem(machine p)) (mem(machine(resumed r))) /\
+   post root bias e p (resumed r).
 Proof.
- intros P I E;set (loc:=TableAddLayout.layout bias e);set (s:=machine p);set (st:=initial bias e p).
+ intros [P I] E;set (loc:=TableAddLayout.layout bias e);set (s:=machine p);set (st:=initial bias e p).
  pose proof(TableAddCall.arguments _ _ _ _ _ E) as Args;fold loc s in Args.
  pose proof(TableAddCall.words _ _ _ _ _ E) as W;pose proof(TableAddCall.writes _ _ _ _ _ E) as Acc.
- destruct(CachedAdd.Audit.run_concrete CachedAdd.Object.assembled_cached_add_correct true true loc TableAddLayout.pad (regs s) (vectors s) (flag s) (mem s) Args)
+ destruct(CachedAdd.Native.region_result TableAddLayout.size true true loc TableAddLayout.pad (regs s) (vectors s) (flag s) (mem s) Args)
    as [Aligned [last [after Cert]]];fold st in Cert.
  pose proof(byte_guarantee Cert) as Frame.
  pose proof(concrete_entry_representable true true loc TableAddLayout.size TableAddLayout.pad (regs s) (vectors s) (flag s) (mem s) Args) as Rep.
  assert (Known:known_registers(fst st)).
- { intros r U;pose proof(proj2(proj2(proj2 Rep)) r) as K;change (CachedAddBytes.scalar_value loc (gpr (fst st) r)=Some(regs s r)) in K;
+ { intros r U;pose proof(proj2(proj2(proj2 Rep)) r) as K;change (FlatMemory.resolve_scalar loc (gpr (fst st) r)=Some(regs s r)) in K;
    now rewrite U in K. }
  destruct(lift_return _ _ _ _ _ _ _ _ _ Known (did_return Cert) Frame) as [_ [WF Preserve]].
- assert (Image:MappedFetch.mapped (mem s) (code_base loc) (ProgramLayout.image program)).
- { change (MappedFetch.mapped (mem s) (bias+TableAddLayout.origin) (ProgramLayout.image Program.add_cached_program)).
-   rewrite (CachedAdd.Audit.code_matches CachedAdd.Object.assembled_cached_add_correct);exact (proj1(mapped_now _ _ _ I _ _ _ Acc TableAddLayout.image)). }
- destruct(LocatedReturn.checked program (abi_layout true) loc 200 _ _ st last p after
-    (TableAddCall.address _ _ _ _ _ E) Image (path _ _ _ W) (did_return Cert) Frame) as [ws [Run [Inner Memory]]].
+ destruct(RegionCursor.checked program (abi_layout true) loc 200 _ _ st last p after
+    (path _ _ _ W) (did_return Cert) Frame) as [ws [Run [Inner Memory]]].
  assert (Safe:confined (writable e) ws).
  { eapply Forall_impl;[|exact Inner];intros w OK x X;specialize(OK x X).
    change (CallLayout.point_ptr e<=x<CallLayout.point_ptr e+1280 \/ CallLayout.stage e-1344-16<=x<PointFrame.entry_rsp loc TableAddLayout.pad) in OK.
    unfold loc in OK;rewrite TableAddLayout.entry_sp in OK;pose proof(CallLayout.depth e P).
    apply (permits _ P);destruct OK as [A|B];[right;left;exact A|left;unfold span;lia]. }
  set (v:=export_state loc last after);set (q:=Cursor (caller_pc loc) v None (log p++ws)).
- exists q;split;[unfold execute;fold loc st;rewrite Run;reflexivity|constructor].
+ exists (Result last q);split;[exact Run|split;[exact (did_return Cert)|split;[exact Frame|constructor]]].
  - reflexivity.
  - apply append_accounted;[exact Acc|exact Safe|intro x;exact (f_equal (fun m=>m x) Memory)].
  - exact WF.
@@ -68,8 +70,15 @@ Proof.
    change (LinkedCalls.decode loc (gpr(fst last) 4%nat)=CallLayout.stage e);rewrite S.
    change (word(CallLayout.stage e-1344+1344)=CallLayout.stage e).
    rewrite Z.sub_add;apply word_fits;destruct(stack_fit _ P) as [L H];pose proof(CallLayout.depth e P);unfold word64;lia.
- - intros r K;change (LinkedCalls.decode loc (gpr(fst last) r)=regs s r);rewrite (SysV.saved_registers Cert r K).
+ - intros r K;change (LinkedCalls.decode loc (gpr(fst last) r)=regs s r);rewrite (RegionResult.saved_registers Cert r K).
    destruct K as [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]];apply word_fits,W.
  - exact Preserve.
  - exact (computed_output Cert).
+Qed.
+
+Theorem checked (root:cpu) bias e a p : CallLayout.environment root bias e ->
+ TableAddCall.entry root bias e a p -> exists q,execute bias e p=Some q /\ post root bias e p q.
+Proof.
+ intros Site E;destruct (checked_call _ _ _ _ _ Site E) as [r [Call [_ [_ Post]]]].
+ exists (resumed r);split;[unfold execute;now rewrite Call|exact Post].
 Qed.

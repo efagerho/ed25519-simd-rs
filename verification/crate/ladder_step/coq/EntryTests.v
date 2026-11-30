@@ -3,26 +3,26 @@ From Curve25519 Require Import Field Edwards.
 From Curve25519.group Require Import PrimeField Representation.
 From Curve25519.group Require Affine.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions memory.FlatMemory memory.ByteMemory execution.LinkedCalls memory.MemoryGeometry execution.WordBounds.
+From Machine Require Import sym.assembly.Instructions sym.regions.FlatMemory sym.regions.ByteMemory sym.cursors.LinkedCalls sym.regions.MemoryGeometry sym.regions.WordBounds.
 From Ed25519Simd.Double4 Require Double4ABI Double4Spec.
 From Ed25519Simd.CachedAdd Require CachedAddABI.
-From Ed25519Simd.LadderStep Require Import LinkedBytes Callees Schedule Audit Object.
+From Ed25519Simd.LadderStep Require Import LinkedBytes Callees Schedule Audit ScheduleProof.
 Import ListNotations. Open Scope Z_scope.
 
-(* Instantiate the public theorem for both T modes and every stack
+(* Instantiate the linked schedule for both T modes and every stack
    alignment. Place the linked image away from the data regardless of its
    original link address. *)
-Local Definition slide := 2^36-wrapper_pc.
-Local Definition scratch := 2^40.
-Local Definition point := 2^41.
-Local Definition cache := 2^42.
+Definition slide := 2^36-wrapper_pc.
+Definition scratch := 2^40.
+Definition point := 2^41.
+Definition cache := 2^42.
 Local Definition entry pad full := CPU
  (fun r => match r with
   | 2%nat => CachedAddABI.flag_word full | 4%nat => scratch+1320+pad
   | 6%nat => cache | 7%nat => point | _ => 2^64-1 end)
  (fun _ _=>2^64-1) None (fun _=>0).
 
-Local Lemma placed pad : PointFrame.permitted_padding pad -> placement_ok slide scratch pad point cache.
+Lemma placed pad : PointFrame.permitted_padding pad -> placement_ok slide scratch pad point cache.
 Proof.
  intros P;constructor;try exact P;try reflexivity.
  all: try (intros pc size [E|[E|[E|[]]]];inversion E;subst;clear E).
@@ -33,7 +33,7 @@ Example all_entry_modes_execute pad full : PointFrame.permitted_padding pad ->
  exists ip out, runs (dispatch (slide+double4_pc)(slide+cached_pc) scratch pad)
                      slide wrapper_pc program (entry pad full) ip out.
 Proof.
- intro Pad;pose proof (run_ladder assembled_ladder_step_correct) as Run.
+ intro Pad;pose proof (run_ladder ScheduleProof.component_checks) as Run.
  assert (W:well_formed (entry pad full)).
  { assert(0<=pad<=48) by (destruct Pad as[<-|[<-|[<-|[<-|[]]]]];lia).
    split;[|split];try (intros;unfold word64,scratch;cbn [entry vectors];lia).

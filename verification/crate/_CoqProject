@@ -4,8 +4,23 @@
 -Q ../machine Machine
 Wide51.v
 PointResults.v
+KernelExpressions.v
 FieldSymbolic.v
 FieldTraceBounds.v
 PointFrame.v
 FieldKernel.v
 Radix16Output.v
+routes/FramePointer.v
+routes/FrameRestore.v
+routes/FrameSlots.v
+routes/AlignedRows.v
+routes/RipBroadcasts.v
+routes/PermutationBlock.v
+routes/VectorOutputs.v
+routes/VectorSpills.v
+routes/QwordBlock.v
+routes/PackedStores.v
+routes/VectorWindow.v
+routes/VectorProcedure.v
+routes/ProcedureWords.v
+PointCore.v

@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.ScalarWords
- execution.MappedFetch execution.InstructionRoute execution.PermutationBlock memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import PermutationBlock.
+From Machine Require Import core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require Pack.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 Import ListNotations. Local Open Scope Z_scope.
@@ -9,7 +10,8 @@ Definition moves op:=match op with
  | Pack.Unpack hi d a b=>[PermutationBlock.Unpack hi d a b]
  | Pack.Shuffle d a b imm=>[PermutationBlock.Shuffle d a b imm] | _=>[] end.
 Definition code:=flat_map moves (Pack.transpose false).
-Definition exit:list line:=[(1076,2%nat,Jump (1168-1078))].
+Definition exit : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(CallLayout.text) 1076%nat 1%nat).
 Lemma image:linked CallLayout.text (route 756 code) /\ PermutationBlock.after 756 code=1076 /\ linked CallLayout.text exit.
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 
@@ -50,15 +52,15 @@ Proof.
  assert (Jump:run 1 (ScalarBytes.fetch o CallLayout.text) (State(Running 1076) t c)=Some(State(Running 1168) t c,[]))
    by (apply (InstructionRoute.checked _ _ _ Exit);reflexivity).
  pose proof(run_append _ _ _ _ _ R _ _ _ Jump) as Run.
- destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
- destruct(at_segment _ _ p o CallLayout.text _ 756 _ _ Acc PC Map Sep Run (Forall_nil _)) as [Next Paid].
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (conj Acc W) PC Run (Forall_nil _)) as [Next [[Paid NextWords] _]].
  assert (Supply:forall r j,live t r j=let '(b,k):=indexes r j in live s b k).
  { intros r j;rewrite V.
    pose proof(related (fun pair value=>value=live s (fst pair) (snd pair)) code (fun r j=>(r,j)) (live s)
         ltac:(intros;reflexivity) r j) as H;fold indexes in H;destruct(indexes r j);exact H. }
  eexists;split;[exact Next|split;[reflexivity|constructor]].
  - exact Paid.
- - exact (segment_wf _ _ _ _ _ W Next).
+ - exact NextWords.
  - exact G.
  - exact M.
  - intros second key limb K N;change (live t (reg second key) limb=live s (reg second limb) key);now rewrite Supply,layout.

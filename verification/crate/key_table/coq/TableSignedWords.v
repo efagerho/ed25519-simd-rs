@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory.
-From Machine Require execution.PackedStores.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
+From Ed25519Simd.routes Require PackedStores.
 From Ed25519Simd.KeyTable Require Execution Pack Rows.
 From Ed25519Simd.KeyTable Require Import TablePackValues TablePackMemory.
 From Ed25519Simd.KeyTable Require TablePacking.

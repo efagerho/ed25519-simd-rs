@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds memory.ByteMemory
- memory.FlatMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.regions.ByteMemory
+ sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Curve25519 Require Import Scalar.
 From Ed25519Simd.SignatureScalar Require Import Audit ObjectBytes OrderBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -44,3 +44,11 @@ Proof.
                (split;[apply Z.leb_le|apply Z.ltb_lt];lia).
              f_equal;ring.
 Qed.
+
+(* The end of an unaligned scalar lies immediately before an unreadable
+   byte. A shifted 32-byte load would touch it. *)
+Example scalar_read_boundary :
+ let permitted:=Guard.readable (access (entry 0) (slide+ObjectBytes.address) ObjectBytes.symbol_bytes ro) in
+ Guard.span_ok permitted key 32=true /\ Guard.span_ok permitted (key+1) 32=false /\
+ Guard.span_ok permitted 0x20001 1=false.
+Proof. vm_compute;repeat split;reflexivity. Qed.

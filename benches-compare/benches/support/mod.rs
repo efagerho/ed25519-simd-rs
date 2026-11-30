@@ -5,33 +5,33 @@ mod scenarios;
 pub(crate) use scenarios::*;
 
 macro_rules! benchmark_main {
-    ($policy:ty, $comparisons:literal) => {
+    ($comparisons:literal) => {
         fn distinct_keys_len1(c: &mut criterion::Criterion) {
-            $crate::support::cold_distinct_keys_len1::<$policy, $comparisons>(c);
+            $crate::support::cold_distinct_keys_len1::<$comparisons>(c);
         }
         fn distinct_keys_len1024(c: &mut criterion::Criterion) {
-            $crate::support::cold_distinct_keys_len1024::<$policy, $comparisons>(c);
+            $crate::support::cold_distinct_keys_len1024::<$comparisons>(c);
         }
         fn distinct_keys_mixed_len(c: &mut criterion::Criterion) {
-            $crate::support::cold_distinct_keys_mixed_len::<$policy, $comparisons>(c);
+            $crate::support::cold_distinct_keys_mixed_len::<$comparisons>(c);
         }
         fn ragged_batches(c: &mut criterion::Criterion) {
-            $crate::support::cold_ragged_batches::<$policy>(c);
+            $crate::support::cold_ragged_batches(c);
         }
         fn malformed_25(c: &mut criterion::Criterion) {
-            $crate::support::cold_malformed_25::<$policy, $comparisons>(c);
+            $crate::support::cold_malformed_25::<$comparisons>(c);
         }
         fn malformed_50(c: &mut criterion::Criterion) {
-            $crate::support::cold_malformed_50::<$policy, $comparisons>(c);
+            $crate::support::cold_malformed_50::<$comparisons>(c);
         }
         fn well_formed_invalid_25(c: &mut criterion::Criterion) {
-            $crate::support::cold_well_formed_invalid_25::<$policy, $comparisons>(c);
+            $crate::support::cold_well_formed_invalid_25::<$comparisons>(c);
         }
         fn well_formed_invalid_50(c: &mut criterion::Criterion) {
-            $crate::support::cold_well_formed_invalid_50::<$policy, $comparisons>(c);
+            $crate::support::cold_well_formed_invalid_50::<$comparisons>(c);
         }
         fn hot_keys_4(c: &mut criterion::Criterion) {
-            $crate::support::cold_hot_keys_4::<$policy>(c);
+            $crate::support::cold_hot_keys_4(c);
         }
 
         criterion::criterion_group!(

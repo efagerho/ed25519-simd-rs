@@ -1,16 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.ScalarBytes
- execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.WordBounds execution.WordSemantics
- execution.StoreHistory memory.MemoryGeometry memory.FlatMemory memory.ByteMemory memory.WriteTrace abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes
+ sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.cursors.StoreHistory sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace sym.regions.RegionResult.
 From Ed25519Simd.FullLadder Require Import LinkedBytes Program Operands Audit FirstStage LoopFrame.
 From Ed25519Simd.FullLadder Require LoopSlots.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition path:list line:=[(828,3%nat,CopyG 7 4);(831,3%nat,CopyG 6 12);(834,3%nat,CopyG 2 13);
- (837,3%nat,CopyG 1 14);(840,4%nat,Load64 8 (Address 5 None (-48)));(844,4%nat,LeaG 9 (Address 15 None (-1)));
- (848,5%nat,CallRelative (stage_pc-(entry_pc+853)))].
+Definition path : list line :=
+ ltac:(InstructionRoute.decoded_call constr:(symbol_bytes) 828%nat 7%nat constr:(stage_pc-(entry_pc+853))).
 Lemma linked_path:linked symbol_bytes path.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition enter slide:=segment (slide+entry_pc) symbol_bytes 7.
 Definition push_store slide s:=qword (word(slide+entry_pc+848)) (base_of s-8) (slide+entry_pc+853).
 Definition slot s x:=base_of s-8<=x<base_of s.

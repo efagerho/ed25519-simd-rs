@@ -1,9 +1,9 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds execution.WordSemantics
- execution.ScalarBytes execution.MappedFetch execution.LinkedRun memory.ByteMemory memory.FlatMemory
- memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.LinkedRun sym.regions.ByteMemory sym.regions.FlatMemory
+ sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.Zip215 Require ScatterBytes.
-From Ed25519Simd.VerifyBatch Require Import Policy Rows Return StageEntry Scatter.
+From Ed25519Simd.VerifyBatch Require Import Policy Rows Return StagedRows Scatter.
 From Ed25519Simd.VerifyBatch Require ScatterZeros ChunkStaging ChunkRows.
 Local Open Scope Z_scope.
 

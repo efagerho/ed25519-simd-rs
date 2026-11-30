@@ -14,7 +14,7 @@ from evidence import write_evidence
 from proof_build import check_object, compile_libraries, component_flags, write_symbol_bytes
 
 SYMBOL = "ed25519_simd_prepare_signature_scalars"
-MODULES = ("Program", "Audit", "Inputs", "Arithmetic", "Words", "Execution", "Object", "EntryTests")
+MODULES = ("Program", "Audit", "Inputs", "Arithmetic", "Words", "Execution", "Comparison", "CoreReturn", "Object", "EntryTests")
 
 
 def extract(binary, dest):

@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.MaskedResult memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.masks.MaskedResult sym.regions.ByteMemory.
 From Ed25519Simd.VerifyBatch Require Import ZipBytes.
 Import ListNotations. Local Open Scope Z_scope.
 

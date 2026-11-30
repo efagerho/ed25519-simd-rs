@@ -1,6 +1,6 @@
 From Curve25519 Require Import SignedRadix16.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Packed execution.LinkedCalls memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.packing.Packed sym.cursors.LinkedCalls sym.regions.FlatMemory sym.regions.ByteMemory.
 From Ed25519Simd.Scalar Require ObjectBytes.
 From Ed25519Simd.Radix16 Require Import LinkedBytes Program Audit MutantBytes.
 Import ListNotations. Local Open Scope Z_scope.

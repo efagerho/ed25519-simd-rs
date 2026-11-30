@@ -1,6 +1,6 @@
 From Coq Require Import List Bool ZArith Lia.
-From Machine Require Import execution.Blocks execution.ExecutionProperties execution.WordBounds execution.ScalarRefinement execution.LinkedCalls
- memory.MemoryTrace memory.VectorBuffer memory.ByteMemory memory.ByteExecution memory.FlatMemory abi.SysV.
+From Machine Require Import sym.regions.Blocks sym.regions.ExecutionProperties sym.regions.WordBounds sym.cursors.ScalarRefinement sym.cursors.LinkedCalls
+ sym.regions.MemoryTrace sym.regions.VectorBuffer sym.regions.ByteMemory sym.regions.ByteExecution sym.regions.FlatMemory sym.regions.RegionResult.
 From Ed25519Simd Require Import Wide51 PointFrame.
 From Curve25519 Require Import Radix51.
 From Ed25519Simd.CachedAdd Require CachedAddABI CachedAddBytes CachedAddSpec.
@@ -82,7 +82,7 @@ Proof.
    (o:=output (body k) (events k) (snd i)).
  - intros n N;symmetry;apply decoded_buffer.
  - intros n N;symmetry;apply decoded_buffer.
- - intros n N;destruct k as [b|m];[apply (Double4Bytes.output_bytes loc pad)|apply (CachedAddBytes.output_bytes (affine m) loc pad)];
+ - intros n N;destruct k as [b|m];eapply (PointFrame.point_output_bytes _ loc pad);
      [apply (proj1(proj2(proj2 Bytes)))|exact N|apply (proj1(proj2(proj2 Bytes)))|exact N].
  - destruct k;[apply doubling_correct|apply addition_correct];apply State.
 Qed.

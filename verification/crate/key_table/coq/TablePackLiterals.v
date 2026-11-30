@@ -1,16 +1,17 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions isa.QwordRegister execution.WordSemantics execution.WordBounds execution.LinkedCalls
- execution.LinkedRun execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.ByteMemory.
-From Machine Require execution.MaskTransfer execution.MaskedResult.
+From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
+ sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory.
+From Machine Require sym.masks.MaskTransfer sym.masks.MaskedResult.
 From Ed25519Simd.KeyTable Require Pack.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.Decode Require FieldLiterals.
+From Ed25519Simd.KeyTable Require ObjectBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition offset i:=0x800+64*Z.of_nat i.
 Definition words i:=match i with O=>Pack.index0 | S O=>Pack.index8 | _=>Pack.biases end.
-Definition code:list line:=[(1168,10%nat,QwordOp(AlignedRip 28 (0x800-1178)));
- (1178,10%nat,QwordOp(AlignedRip 29 (0x840-1188)));(1188,10%nat,QwordOp(AlignedRip 30 (0x880-1198)));(1198,5%nat,Imm32 0 124)].
+Definition code:list line:=
+ ltac:(InstructionRoute.decoded_lines ObjectBytes.symbol_bytes 1168%nat 4%nat).
 Definition move:=[MaskedResult.FromGpr 1 0].
 Definition bytes:list Z:=[0xc5;0xf8;0x92;0xc8].
 Lemma image:linked CallLayout.text code /\ MaskedResult.assemble 1203 move=Some bytes /\
@@ -40,7 +41,7 @@ Theorem checked (root:cpu) bias e p ks : loaded root bias e -> CallLayout.base b
  exists q bank,execute bias p ks=Some(q,bank) /\ result root bias e p q bank.
 Proof.
  intros I Align PC Acc W;set (o:=CallLayout.base bias) in *;set (s:=machine p) in *.
- destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
+ destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map _].
  destruct(proj1(symbols _ _ _ I _ _ builder_in)) as [L H];change (0<=o) in L;change (o+2280<=2^64) in H.
  assert (Fit:forall k,0<=k<2280 -> word64(o+k)) by (intros k K;unfold word64;lia).
  assert (Al:forall i,(i<3)%nat -> word(o+offset i) mod 64=0).
@@ -50,21 +51,25 @@ Proof.
  assert (Run:run 4 (ScalarBytes.fetch o CallLayout.text) (State(Running 1168) s (LinkedRun.carry p))=
    Some(State(Running 1203) v (LinkedRun.carry p),[])).
  { apply (InstructionRoute.checked _ _ _ (proj1 image));cbn [code follow loc cpu_state cf step qword_op vector_dest option_map mem].
-   replace (o+(1168+Z.of_nat 10)+(0x800-1178)) with (o+offset 0) by (unfold offset;ring);
-   replace (o+(1178+Z.of_nat 10)+(0x840-1188)) with (o+offset 1) by (unfold offset;ring);
-   replace (o+(1188+Z.of_nat 10)+(0x880-1198)) with (o+offset 2) by (unfold offset;ring).
-   rewrite (Al 0%nat ltac:(lia)),(Al 1%nat ltac:(lia)),(Al 2%nat ltac:(lia));reflexivity. }
- destruct(at_segment _ _ p o CallLayout.text 4 1168 _ _ Acc PC Map Sep Run (Forall_nil _)) as [Next Paid].
+   let align_row i:=(
+     match goal with |-context[Bits.w64 ?addr mod 64]=>
+       replace addr with (o+offset i) by (unfold offset;lia)
+     end;rewrite (Al i ltac:(lia))) in
+   align_row constr:(0%nat);align_row constr:(1%nat);align_row constr:(2%nat);reflexivity. }
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (conj Acc W) PC Run (Forall_nil _)) as [Next [[Paid NextWords] _]].
  set (mid:=LinkedRun.finish o p (State(Running 1203) v (LinkedRun.carry p),[])) in *.
  set (bank:=MaskedResult.set_mask ks 1 16 (fun j=>Z.testbit 124 (Z.of_nat j))).
  assert (Slice:mapped (mem v) (ip mid) bytes).
  { change (mapped (mem s) (o+Z.of_nat 1203) bytes);apply MaskTransfer.subimage with (text:=CallLayout.text);[exact Map|
    change (1203+4<=2280)%nat;lia|exact (proj2(proj2 image))]. }
- pose proof(MaskedResult.mapped_block o 1203 move mid ks bytes v bank eq_refl (proj1(proj2 image)) Slice eq_refl) as Mask.
+ pose proof(MaskedResult.mapped_block o 1203 move mid ks bytes v bank eq_refl (proj1(proj2 image)) Slice eq_refl
+   ltac:(change (MemoryGeometry.fits64 (o+1203) 4);pose proof (Fit 1203 ltac:(lia));
+     pose proof (Fit 1207 ltac:(lia));unfold MemoryGeometry.fits64,word64 in *;lia)) as Mask.
  eexists;exists bank;split;[unfold execute;fold o;rewrite Next;exact Mask|constructor].
  - change (word(o+1203+Z.of_nat 4)=o+1207);replace (o+1203+Z.of_nat 4) with (o+1207) by ring;apply word_fits,Fit;lia.
  - exact Paid.
- - exact (segment_wf _ _ _ _ _ W Next).
+ - exact NextWords.
  - reflexivity.
  - reflexivity.
  - intros i j N J;change (vectors v j (28+i)%nat=nth j (words i) 0).

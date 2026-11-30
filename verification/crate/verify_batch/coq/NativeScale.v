@@ -1,9 +1,10 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions isa.QwordRegister execution.WordSemantics execution.LinkedCalls
- execution.LinkedRun execution.WordBounds execution.ScalarBytes execution.ScalarWords execution.MappedFetch
- execution.InstructionRoute execution.VectorProcedure execution.VectorSpills
- memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
-From Machine Require execution.VectorWindow.
+From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Ed25519Simd.routes Require Import VectorSpills.
+From Machine Require Import sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
+From Ed25519Simd.routes Require VectorWindow.
 From Curve25519 Require Import Radix51.
 From Ed25519Simd.Decode Require Import Scale.
 From Curve25519 Require Import Radix51Digits.
@@ -13,8 +14,7 @@ From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderProduct.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition prefix:list line:=[(509,10%nat,BroadcastRip 25 (DecoderFrame.helper+0xe18-(DecoderFrame.origin+519)));
- (519,6%nat,QwordOp(Alu(26%nat,Add 25 25)));(525,10%nat,QwordOp(SubRip 5 0 (0xb80-535)))].
+Definition prefix:list line:=ltac:(InstructionRoute.decoded_lines text 509%nat 3%nat).
 Definition halves i:=let src:=if Nat.eqb i 0 then 5%nat else i in let hi:=(15+i)%nat in let lo:=(10+i)%nat in
  [Compute(hi,Xor hi hi);Compute(hi,Madd true src 26);Compute(lo,Mul src 25);Compute(lo,And lo 29)].
 Definition difference_row i:=let lo:=(10+i)%nat in
@@ -24,7 +24,7 @@ Definition actions:=flat_map halves (seq 0 5)++[Compute(10%nat,Madd false 19 28)
 Lemma bound : linked text prefix /\ linked text (VectorSpills.route 7 535 actions) /\ forallb (admissible 5) actions=true.
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 
-Definition feed (h:nat->Z):=put (put (put h 25 121666) 26 (Arithmetic.vpaddq 121666 121666)) 5 (Arithmetic.vpsubq (h 0%nat) 1).
+Definition feed (h:nat->Z):=put (put (put h 25 121666) 26 (Bits.vpaddq 121666 121666)) 5 (Bits.vpsubq (h 0%nat) 1).
 Lemma projection h old : (forall i,(i<4)%nat -> h (28+i)%nat=DecoderFrame.constant i) ->
  forall i,(i<5)%nat -> let out:=fold_left lane actions (View (feed h) old) in
  rows out i=Scale.scaled h i /\ registers out i=Scale.difference h i.
@@ -35,13 +35,13 @@ Proof.
  change (h 30%nat=(radix-19)*1024) in C30;change (h 31%nat=(radix-1)*1024) in C31.
  destruct i as [|[|[|[|[|i]]]]];try lia;
  cbv beta iota zeta delta [actions halves difference_row seq flat_map app fold_left lane registers rows
-   feed put Nat.eqb bits Scale.scaled Scale.difference Scale.low Scale.high Scale.scale_input Logic.vpxorq Nat.add];
+   feed put Nat.eqb bits Scale.scaled Scale.difference Scale.low Scale.high Scale.scale_input Nat.add];
  rewrite !Z.lxor_nilpotent,?C28,?C29,?C30,?C31;split;reflexivity.
 Qed.
 
 Definition read_literal:=FieldLiterals.read_literal.
 Definition prep s:=vector_dest (vector_dest (vector_dest s 25 (fun _=>121666)) 26
- (fun _=>Arithmetic.vpaddq 121666 121666)) 5 (fun j=>Arithmetic.vpsubq (vectors s j 0%nat) 1).
+ (fun _=>Bits.vpaddq 121666 121666)) 5 (fun j=>Bits.vpsubq (vectors s j 0%nat) 1).
 Lemma initial pol bias e p : loaded pol bias (mem e) (writable e) -> accounted e (writable e) p ->
  run 3 (ScalarBytes.fetch (base bias) text) (State (Running 509) (machine p) (LinkedRun.carry p))=
  Some(State (Running 535) (prep (machine p)) (LinkedRun.carry p),[]).
@@ -55,6 +55,9 @@ Proof.
     (proj1(symbols _ _ _ _ I _ _ (decode_in pol))) ltac:(lia) ltac:(vm_compute;discriminate || reflexivity) ltac:(vm_compute;reflexivity)) as One.
  apply (checked _ _ _ (proj1 bound));cbn [prefix follow loc cf cpu_state step qword_op option_map bits vector_dest vectors mem put Nat.eqb app].
  change (509+Z.of_nat 10) with 519;change (519+Z.of_nat 6) with 525;change (525+Z.of_nat 10) with 535.
+ match goal with |-context[word (base bias+519+?d)] =>
+   change d with (DecoderFrame.helper+0xe18-(DecoderFrame.origin+519)) end.
+ match goal with |-context[word (base bias+535+?d)] => change d with (0xb80-535) end.
  replace (base bias+519+(DecoderFrame.helper+0xe18-(DecoderFrame.origin+519))) with (bias+DecoderFrame.helper+0xe18) by (unfold base;ring).
  replace (base bias+535+(0xb80-535)) with (bias+DecoderFrame.origin+0xb80) by (unfold base;ring).
  rewrite Scale,One;reflexivity.
@@ -64,14 +67,14 @@ Definition row s ptr j i:=read_word (mem s) (ptr+64*Z.of_nat i+8*Z.of_nat j).
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem at_scale signature pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem at_scale signature pol bias e p : LoadedImage.environment pol bias e ->
  squared signature pol bias e p -> well_formed(machine p) ->
  exists q,step_at bias 43 p=Some q /\ (forall j i,(j<8)%nat -> (i<5)%nat ->
  row (machine q) (point e signature) j i=Scale.scaled (vectors(machine p) j) i /\
  vectors(machine q) j i=Scale.difference (vectors(machine p) j) i) /\
  preserved (fun x=>~(point e signature<=x<point e signature+320)) (mem(machine p)) (mem(machine q)).
 Proof.
- intros P M [PC [Acc [[DI [_ [_ [C Env]]]] Rest]]] W.
+ intros Site [PC [Acc [[DI [_ [_ [C Env]]]] Rest]]] W;pose proof Site as [P M].
  set (o:=base bias);set (a:=point e signature) in *;set (s:=machine p) in *.
  pose proof(initial _ _ _ _ M Acc) as Start;fold s o in Start.
  set (mid:=prep s) in *.
@@ -89,8 +92,7 @@ Proof.
  assert (Bound:confined (writable e) ws).
  { apply Forall_impl with (P:=permits (VectorWindow.interval a 0 320));[|exact Safe].
    intros w V x X;specialize(V x X);right;left;unfold VectorWindow.interval,span,a,point,point_offset in *;destruct signature;lia. }
- destruct(mapped_now _ _ _ M _ _ _ Acc (decode_in pol)) as [Map Away].
- destruct(at_segment _ _ _ o text 43 509 _ _ Acc PC Map Away All Bound) as [Next Paid].
+ destruct (CursorSegment.advance o text 43 (LoadedImage.symbol_available M (decode_in pol)) Acc PC All Bound) as [Next Paid].
  eexists;split;[exact Next|split].
  2:{ pose proof(steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ Run)) as Mem.
      change (mem t=WriteTrace.replay (mem s) ws) in Mem;intros x X;change (mem t x=mem s x);rewrite Mem.

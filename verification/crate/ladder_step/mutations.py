@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from audit import component_flags, read_symbol, write_symbol_bytes
+from audit import MODULES, component_flags, read_symbol, write_symbol_bytes
 
 
 def replace_once(value, old, new):
@@ -24,7 +24,8 @@ def run_case(directory, audit, name, raw, edit, expect):
         (work / dep).symlink_to(audit / dep)
     for dep in ["PointMode.vo", "Modes.vo", "Callees.vo", "Schedule.vo"]:
         (ladder / dep).symlink_to(audit / "LadderStep" / dep)
-    for mod in ["Audit", "Calls", "Execution", "Object"]:
+    modules = ["LinkedBytes", *(name for name in MODULES[MODULES.index("Audit"):] if name != "ScheduleProof")]
+    for mod in modules[1:]:
         source = (audit / "LadderStep" / (mod + ".v")).read_text()
         if mod == "Audit" and edit:
             source = replace_once(source, *edit)
@@ -36,11 +37,10 @@ def run_case(directory, audit, name, raw, edit, expect):
             if "_pc : Z :=" in line:
                 dest.write(line + "\n")
 
-    modules = ["LinkedBytes", "Audit", "Calls", "Execution", "Object"]
     if edit:
         # A wrong semantic result must be rejected even when the byte binding succeeds.
         (ladder / "Binding.v").write_text(
-            "From Machine Require Import execution.LinkedCalls. From Ed25519Simd.LadderStep Require Import Audit LinkedBytes.\n"
+            "From Machine Require Import sym.cursors.LinkedCalls. From Ed25519Simd.LadderStep Require Import Audit LinkedBytes.\n"
             "Example binds : assemble wrapper_pc program=Some symbol_bytes.\n"
             "Proof. vm_compute. reflexivity. Qed.\n")
         modules.insert(2, "Binding")
@@ -69,8 +69,8 @@ def test(elf, audit):
     cases = [
         ("original", raw, None, None),
         ("swap-odd-and-base-in-group-result", raw,
-         ("ladder_sum P Odd Base Even", "ladder_sum P Base Odd Even"), "Object"),
-        ("redirect-first-call", raw[:14] + call(add_pc) + raw[19:], None, "Object"),
+         ("ladder_sum P Odd Base Even", "ladder_sum P Base Odd Even"), "History"),
+        ("redirect-first-call", raw[:14] + call(add_pc) + raw[19:], None, "CoreRun"),
         ("omit-base-t", replace_once(raw, bytes.fromhex("ba01000000b901000000"),
                                      bytes.fromhex("ba00000000b901000000")),
          ("++ affine_setup ++", "++ [Immediate RDX 0; Immediate RCX 1] ++"), "Execution"),

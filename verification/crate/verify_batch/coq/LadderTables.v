@@ -1,6 +1,6 @@
 From Curve25519.group Require Import PointDecoding.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.WriteTrace memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun core.theory.WriteTrace sym.regions.FlatMemory sym.regions.ByteMemory.
 From Curve25519.group Require Import Affine PrimeField Decompression.
 From Ed25519Simd.FullLadder Require Import Operands.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage.
@@ -21,6 +21,18 @@ Section Iteration.
 Context `{iteration:BatchWindow.t}.
 Definition key e j:=decoded (BatchDecode.original_encoding false e j).
 
+Lemma key_pointer pol bias e p t j : LadderEntry.entry pol bias e p t -> (j<8)%nat ->
+ let a:=FullLadder.Operands.SA.key_table (machine t) j in
+ a=regs e 8%nat \/ a=scratch e+PrepareChunk.Caller.table_offset j.
+Proof.
+ intros Entry J a;unfold a,FullLadder.Operands.SA.key_table.
+ destruct(LadderEntry.arguments _ _ _ _ _ Entry) as [_ [_ [Ptr _]]];rewrite Ptr.
+ destruct(ScoreBuffers.selected _ _ (LadderEntry.operands _ _ _ _ _ Entry) j J) as [Local Fallback].
+ destruct (choice (BatchDecode.original_encoding false e j)) as [Valid|[Bad _]].
+ - right;apply Local,(proj2(RootDecision.signed_encoding false e j));eexists;exact Valid.
+ - left;apply Fallback;intro Dec;destruct(proj1(RootDecision.signed_encoding false e j) Dec) as [P D];exact (Bad _ D).
+Qed.
+
 Lemma static_now pol bias e t addr len : loaded pol bias (mem e) (writable e) -> accounted e (writable e) t ->
  In (addr,len) static_tables -> forall a,bias+addr<=a -> a+8<=bias+addr+len ->
  read_word (mem(machine t)) a=read_word (mem e) a.
@@ -30,7 +42,7 @@ Proof.
  - intros k K;change (0<=k<8) in K;unfold extent;lia.
 Qed.
 
-Theorem supplied pol bias e p t : loaded pol bias (mem e) (writable e) -> Tables.mapped e bias -> Candidate.constants e ->
+Theorem supplied pol bias e p t : loaded pol bias (mem e) (writable e) -> Tables.mapped e bias -> Tables.constants e ->
  LadderEntry.entry pol bias e p t -> valid_tables (machine t) generator (key e).
 Proof.
  intros I Map [Base Id] E.
@@ -45,7 +57,7 @@ Proof.
      read_word (mem e) (regs e 9%nat+120*(136+digit)+8*Z.of_nat i)).
    { intros i K;apply (static_now _ _ _ _ BaseTable.address (273*120) I Paid);[left;reflexivity| |];rewrite Bptr;unfold legal_index in D;lia. }
    split;[intros i K;rewrite Read by exact K;apply Base,K|].
-   erewrite Candidate.row_ext;[exact (proj2 Base)|exact Read].
+   erewrite Wide51.scalar_cache_ext;[exact (proj2 Base)|exact Read].
  - rewrite Ptr;pose proof(ScoreBuffers.selected _ _ Data j J) as [Local Original].
    set (w:=BatchDecode.original_encoding false e j);destruct(choice w) as [A|[Bad Fallback]].
    + rewrite (Local (proj2(RootDecision.signed_encoding false e j) (ex_intro _ _ A))).
@@ -58,6 +70,6 @@ Proof.
      { intros i K;apply (static_now _ _ _ _ IdentityTable.address 2720 I Paid);[right;left;reflexivity| |];
        rewrite Iptr;unfold legal_index in D;lia. }
      split;[intros i K;rewrite Read by exact K;apply Id,K|].
-     erewrite Candidate.row_ext;[exact (proj2 Id)|exact Read].
+     erewrite Wide51.scalar_cache_ext;[exact (proj2 Id)|exact Read].
 Qed.
 End Iteration.

@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.WordSemantics execution.WordBounds
- execution.ScalarBytes execution.ScalarByteMemory execution.PreservedRegister execution.MappedFetch
- memory.FlatMemory memory.MemoryGeometry memory.ByteMemory memory.WriteTrace abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.ScalarBytes sym.cursors.ScalarByteMemory sym.cursors.PreservedRegister sym.cursors.MappedFetch
+ sym.regions.FlatMemory sym.regions.MemoryGeometry sym.regions.ByteMemory core.theory.WriteTrace sym.regions.RegionResult.
 From Ed25519Simd.Zip215 Require ScatterBytes ScatterTrace ScatterReturn.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 Import ListNotations. Local Open Scope Z_scope.
@@ -32,13 +32,13 @@ Record result e p q back:Prop:=Result {
  writes:accounted e (writable e) q; bytes:byte_memory(mem(machine q));
  stores:exists ws,confined (region e) ws /\ log q=log p++ws /\ mem(machine q)=replay (mem(machine p)) ws
 }.
-Theorem checked pol bias e p back : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked pol bias e p back : LoadedImage.environment pol bias e ->
  accounted e (writable e) p -> ip p=bias+base -> regs(machine p) 4%nat=Rows.frame e-8 ->
  read_word(mem(machine p))(Rows.frame e-8)=back -> regs(machine p) 6%nat=output e ->
  regs(machine p) 2%nat=Z.of_nat(Scatter.count e) -> byte_memory(mem(machine p)) ->
  exists q,execute bias p=Some q /\ result e p q back.
 Proof.
- intros P I Prev At SP Back D N B;set (len:=Z.of_nat(Scatter.count e)) in *;set (top:=Rows.frame e-8) in *.
+ intros Site Prev At SP Back D N B;pose proof Site as [P I];set (len:=Z.of_nat(Scatter.count e)) in *;set (top:=Rows.frame e-8) in *.
  destruct(stack_ok _ P) as [[L H] _];assert(T:word64 top) by (unfold top,Rows.frame,sp,word64 in *;lia).
  assert (Len:word64 len) by (unfold len,Scatter.count;rewrite Z2Nat.id by apply (initial_cpu _ P);apply (initial_cpu _ P)).
  destruct(mapped_now _ _ _ I _ _ _ Prev (LoadedImage.scatter pol)) as [Map Sep].

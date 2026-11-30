@@ -1,9 +1,9 @@
 From Coq Require Import ZArith List Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace memory.FlatMemory execution.WordBounds memory.ByteMemory.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.WordBounds sym.regions.ByteMemory.
 From Ed25519Simd.Pow2 Require Import Pow2ABI Pow2Memory Pow2Bytes.
 From Curve25519 Require Field Radix51.
 From Ed25519Simd Require Wide51.
-From Ed25519Simd.Pow2 Require Audit Program Pow2Spec.
+From Ed25519Simd.Pow2 Require Native Program Pow2Spec.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -49,18 +49,17 @@ Example maximal_words_are_outside_the_field_input_bound :
  ~ (0 <= 2^64-1 < Radix51.split).
 Proof. unfold Radix51.split; vm_compute; intuition discriminate. Qed.
 
-Example concrete_return_and_initialization symbol_bytes loc regs vectors flag before :
- Audit.pow2_contract symbol_bytes ->
- concrete_entry loc (Z.of_nat (length symbol_bytes)) regs vectors before ->
+Example concrete_return_and_initialization size loc regs vectors flag before :
+ concrete_entry loc size regs vectors before ->
  let initial := entry_from_bytes loc regs vectors flag before in
  exists final, returns Program.pow2_program abi_layout initial final /\
    output_initialized Program.pow2_program initial final.
 Proof.
- intros Cert Entry initial.
- pose proof (Audit.run_concrete Cert loc regs vectors flag before Entry) as Run.
+ intros Entry initial.
+ pose proof (Native.region_result size loc regs vectors flag before Entry) as Run.
  destruct Run as [final [after Result]]. exists final; split.
- - exact (SysV.did_return Result).
- - exact (SysV.allowed_access Result).
+ - exact (RegionResult.did_return Result).
+ - exact (RegionResult.allowed_access Result).
 Qed.
 
 (* Permitting output stores is insufficient: omitting the tenth store leaves

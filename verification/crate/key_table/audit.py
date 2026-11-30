@@ -47,7 +47,7 @@ def replay(elf, work, dependencies):
         shutil.copyfile(decoder.HERE / "coq" / (name + ".v"), work / "Decode" / (name + ".v"))
     shutil.copytree(HERE / "coq", work / "KeyTable", dirs_exist_ok=True)
     build_project(work)
-    subprocess.run(["make", "-s", "-j4", "KeyTable/Object.vo"], cwd=work, check=True)
+    subprocess.run(["make", "-s", "-j4", "KeyTable/EntryTests.vo"], cwd=work, check=True)
     checks = check_object(work, FLAGS, "key_table")
     asm = listing.SOURCE.parent
     write_evidence(elf, work, "key_table", checks, [linked[0], *helpers, linked[1]],

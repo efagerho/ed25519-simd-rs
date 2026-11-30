@@ -2,11 +2,12 @@
    Advance one Edwards addition per row, starting at the lowest signed digit. *)
 From Coq Require Import List ZArith Bool Lia.
 From Coqprime.elliptic Require GZnZ.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory.
 From Ed25519Simd Require Import Wide51.
+From Ed25519Simd.FullLadder Require Import Operands.
 From Curve25519 Require Import Edwards.
 From Curve25519.group Require Import PrimeField Affine Representation SignedMultiple.
-From Ed25519Simd.VerifyBatch Require Import Policy Candidate BaseTable IdentityTable.
+From Ed25519Simd.VerifyBatch Require Import Policy BaseTable IdentityTable.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition width (aff:bool) := if aff then 15%nat else 20%nat.
@@ -54,6 +55,13 @@ Qed.
 
 Definition contents aff P rows :=
  Z.of_nat(length rows)=2*radius aff+1 /\ checked aff P (scale (-radius aff) P) rows=true.
+Definition static_table e a aff P := forall d,legal_index aff d ->
+ let row i:=read_word (mem e) (a+(if aff then 120*(136+d) else 160*(8+d))+8*Z.of_nat i) in
+ (forall i,(i<(if aff then 15 else 20))%nat -> 0<=row i<2^52) /\
+ represents_cache (scalar_cache aff row) (scale d P).
+Definition constants e := static_table e (regs e 9%nat) true generator /\
+                          static_table e (regs e 8%nat) false identity.
+
 Definition mapped_table e bias r pc aff rows :=
  regs e r=bias+pc /\ forall d, FullLadder.Operands.legal_index aff d ->
  forall i,(i<width aff)%nat ->
@@ -75,7 +83,7 @@ Proof.
  cbv zeta;set (f:=fun i=>read_word _ _) in *.
  assert (Eq:forall i,(i<width aff)%nat -> f i=nth i (nth k rows []) 0) by (apply M,D).
  split;[intros;rewrite Eq;apply Bound || assumption;assumption|].
- erewrite row_ext;[exact Reps|exact Eq].
+ erewrite scalar_cache_ext;[exact Reps|exact Eq].
 Qed.
 
 Definition verified := contents true generator BaseTable.rows /\ contents false identity IdentityTable.rows.

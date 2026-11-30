@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderFinish PairReturn KeyReturn FinishTrace ReturnedPoint
@@ -11,6 +11,27 @@ Definition execute bias:=segment (base bias) text 10.
 Record trace:=Trace { points:PairReturn.trace; returned:cursor }.
 Definition observe pol bias e p bank:=bind (PairReturn.observe pol bias e p bank) (fun r=>
  option_map (Trace r) (execute bias (PairReturn.returned r))).
+Definition result_masks t := FinishTrace.masks (PairReturn.signature (points t)).
+
+(* Expose the two applications of the same finish and their live masks. *)
+Lemma steps pol bias e d bank t : observe pol bias e d bank=Some t ->
+ let pair:=points t in let key:=PairReturn.key pair in
+ KeyReturn.observe pol bias e d bank=Some key /\
+ FinishTrace.execute bias (KeyReturn.start key) (PowerWrites.return_masks(KeyReturn.power key))=Some(KeyReturn.finished key) /\
+ SignatureFinish.enter bias (KeyReturn.returned key)=Some(PairReturn.sig_entry pair) /\
+ FinishTrace.execute bias (PairReturn.sig_entry pair) (FinishTrace.masks(KeyReturn.finished key))=Some(PairReturn.signature pair) /\
+ execute bias (PairReturn.returned pair)=Some(returned t).
+Proof.
+ unfold observe,PairReturn.observe;destruct (KeyReturn.observe _ _ _ _ _) as [k|] eqn:Key;[|discriminate];cbn [bind].
+ destruct (SignatureFinish.enter _ _) as [v|] eqn:Enter;[|discriminate];cbn [bind].
+ destruct (FinishTrace.execute _ v _) as [f|] eqn:Sig;[|discriminate];cbn [bind option_map].
+ destruct (execute _ _) as [q|] eqn:Ret;intros [= <-];cbn [points returned PairReturn.key PairReturn.sig_entry PairReturn.signature].
+ repeat split;try assumption. unfold KeyReturn.observe in Key.
+ destruct (PowerWrites.observe _ _ _ _ _) as [r|];[|discriminate];cbn [bind] in Key.
+ destruct (DecoderFinish.enter _ _) as [p|];[|discriminate];cbn [bind] in Key.
+ destruct (FinishTrace.execute _ p _) eqn:Go;[|discriminate];injection Key as <-;exact Go.
+Qed.
+
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
@@ -30,18 +51,18 @@ Record post pol bias e p t : Prop:=Post {
   RootDecision.decodes true e j
 }.
 
-Theorem from_decoder pol bias e p bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e p bank : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> BatchDecode.entry pol bias e p -> well_formed(machine p) ->
  exists t,observe pol bias e p bank=Some t /\ post pol bias e p t.
 Proof.
- intros P I Al E W;destruct(PairReturn.from_decoder _ _ _ _ bank P I Al E W) as [r [R T]].
- pose proof(SuspendedFrame.after_both _ _ _ _ _ _ P I Al E W R T) as Saved.
+ intros Site Al E W;pose proof Site as [P I];destruct(PairReturn.from_decoder _ _ _ _ bank Site Al E W) as [r [R T]].
+ pose proof(SuspendedFrame.after_both _ _ _ _ _ _ Site Al E W R T) as Saved.
  set (d:=PairReturn.returned r) in *;set (s:=machine d) in *;set (o:=base bias).
  pose proof(PairReturn.signature_result _ _ _ _ T) as Sig.
  pose proof(FinishTrace.coordinates _ _ _ _ _ _ Sig) as Coords.
  pose proof(ReturnedPoint.words _ _ _ _ _ _ Coords) as WD.
  pose proof(PairReturn.signature_mask _ _ _ _ T) as [S _];fold d s in S.
- assert (A:0<=regs s 13%nat<256) by (unfold s,d;rewrite (PairReturn.key_mask _ _ _ _ T);apply (KeyReturn.valid_byte _ _ _ _ (PairReturn.key_result _ _ _ _ T))).
+ assert (A:0<=regs s 13%nat<256) by (unfold s,d;rewrite (PairReturn.key_mask _ _ _ _ T);apply (FinishTrace.mask_byte _ _ _ _ _ _ (KeyReturn.finish_result _ _ _ _ (PairReturn.key_result _ _ _ _ T)))).
  destruct(DecoderEpilogue.masks o s (LinkedRun.carry d) S A) as [u [Pack [Mask [G M]]]].
  destruct(PairReturn.signature_entry _ _ _ _ T) as [_ [_ [_ [_ [_ [_ [_ [[_ [BP _]] _]]]]]]]].
  assert (U:regs u 5%nat=DecoderSpills.top pol e-8).
@@ -51,8 +72,7 @@ Proof.
    [last [Ret [PC [SP [Memory [EAX Regs]]]]]].
  pose proof(run_append _ 2 _ _ _ Pack 8 _ _ Ret) as All.
  pose proof(PairReturn.writes _ _ _ _ T) as Acc;fold d in Acc.
- destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ d o text 10 222 _ _ Acc (PairReturn.at_masks _ _ _ _ T) Map Sep All (Forall_nil _)) as [End Paid].
+ destruct (CursorSegment.advance o text 10 (LoadedImage.symbol_available I (decode_in pol)) Acc (PairReturn.at_masks _ _ _ _ T) All (Forall_nil _)) as [End Paid].
  set (q:=LinkedRun.finish o d (last,[])) in *.
  assert (State:machine q=cpu_state last) by reflexivity.
  assert (F:word64(bias+PrepareNative.common+142)).

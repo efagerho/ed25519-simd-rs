@@ -1,6 +1,8 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.LinkedCalls execution.LinkedRun.
-From Machine Require execution.PackedStores execution.PermutationBlock execution.MaskedResult.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require PackedStores.
+From Ed25519Simd.routes Require PermutationBlock.
+From Machine Require sym.masks.MaskedResult.
 From Ed25519Simd.KeyTable Require Pack Rows.
 From Ed25519Simd.KeyTable Require TablePackRows TablePackLiterals TableColumns.
 From Ed25519Simd.KeyTable Require Import CallLayout.

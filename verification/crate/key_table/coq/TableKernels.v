@@ -1,11 +1,12 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.VectorProcedure
- execution.WordBounds memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.WordBounds sym.regions.MemoryGeometry.
 From Ed25519Simd.Decode Require Kernels Program DecoderBytes.
 From Ed25519Simd.KeyTable Require Fields.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.Decode Require NativeProduct DecoderKernel.
-From Machine Require execution.ProcedureWords.
+From Ed25519Simd.routes Require ProcedureWords.
 Local Open Scope Z_scope.
 
 (* All four field columns return through the same RET in the decoder image.
@@ -27,11 +28,11 @@ Proof. intros I b;exact (proj2(symbols _ _ _ I _ _ (member b))). Qed.
 Lemma fits root bias e : loaded root bias e -> forall b off,0<=off<Z.of_nat(length(DecoderKernel.image b)) ->
  word64(bias+NativeProduct.section b+off).
 Proof. intros I b off B;destruct(proj1(symbols _ _ _ I _ _ (member b)));unfold word64;lia. Qed.
-Theorem checked (root:cpu) bias e op : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e op : CallLayout.environment root bias e ->
  contract root (writable e) (CallLayout.stack_area e) (CallLayout.base bias+site op) (CallLayout.base bias+(site op+5))
    (8+depth op) (code op) (call bias op).
 Proof.
- intros P I;unfold call.
+ intros [P I];unfold call.
  eapply (invoke _ _ _ _ _ _ (disp op) _ _ 0xadd).
  - exact (stack_available e P).
  - destruct op;cbn [depth];lia.

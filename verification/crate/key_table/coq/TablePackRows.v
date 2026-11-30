@@ -1,7 +1,9 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.WordBounds execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.ScalarWords
- execution.InstructionRoute execution.MappedFetch memory.ByteMemory memory.WriteTrace.
-From Machine Require execution.PermutationBlock execution.PackedStores execution.VectorOutputs.
+From Machine Require Import sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords
+ sym.cursors.InstructionRoute sym.cursors.MappedFetch sym.regions.ByteMemory core.theory.WriteTrace.
+From Ed25519Simd.routes Require PermutationBlock.
+From Ed25519Simd.routes Require PackedStores.
+From Ed25519Simd.routes Require VectorOutputs.
 From Ed25519Simd.KeyTable Require Pack.
 From Ed25519Simd.KeyTable Require TableMultiple TableIdentity.
 From Ed25519Simd.KeyTable Require Import CallLayout.
@@ -18,7 +20,8 @@ Definition lower op:=match op with
 Definition code first:=map lower (if first:bool then Pack.first else Pack.rest).
 Definition start first:=(if first:bool then 1207 else 1323)%nat.
 Definition finish first:=(if first:bool then 1314 else 1947)%nat.
-Definition select:list line:=[(1314,3%nat,Compare32 3 1);(1317,6%nat,Branch Equal (1947-1323))].
+Definition select : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(CallLayout.text) 1314%nat 2%nat).
 
 Definition in_row v:=match v with
  | PackedStores.Write w=>let disp:=VectorOutputs.displacement w in
@@ -30,7 +33,7 @@ Lemma image first:PackedStores.image CallLayout.text (start first) (code first) 
  PackedStores.stop (start first) (code first)=finish first /\ forallb in_row (code first)=true.
 Proof. destruct first;vm_compute;repeat split;reflexivity. Qed.
 Lemma branch:linked CallLayout.text select.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Lemma count first:PackedStores.count_stores (code first)=(if first:bool then 6 else 42)%nat.
 Proof. destruct first;reflexivity. Qed.
 Local Opaque code.
@@ -71,14 +74,13 @@ Record block first (root:cpu) bias e digit p q ks:Prop:=Block {
  exact_bytes:let '(s,ws):=PackedStores.simulate (CallLayout.base bias) (start first) (code first) (machine p) ks in
   machine q=s /\ log q=log p++ws
 }.
-Lemma checked first (root:cpu) bias e digit p ks : placement e -> loaded root bias e -> 1<=digit<=8 ->
+Lemma checked first (root:cpu) bias e digit p ks : CallLayout.environment root bias e -> 1<=digit<=8 ->
  ip p=CallLayout.base bias+Z.of_nat(start first) -> accounted root (writable e) p -> well_formed(machine p) ->
  TableMultiple.pointers e digit (machine p) ->
  exists q,run bias first p ks=Some(q,ks) /\ block first root bias e digit p q ks.
 Proof.
- intros P I N PC Acc W Ptr;destruct (image first) as [Code [End Bounds]];set (o:=CallLayout.base bias) in *.
- destruct(symbols _ _ _ I _ _ builder_in) as [Fit [Map _]].
- destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [_ Sep].
+ intros [P I] N PC Acc W Ptr;destruct (image first) as [Code [End Bounds]];set (o:=CallLayout.base bias) in *.
+ destruct(symbols _ _ _ I _ _ builder_in) as [Fit Image].
  assert (B:(PackedStores.stop (start first) (code first)<length CallLayout.text)%nat)
    by (rewrite End;destruct first;vm_compute;lia).
  assert (Area:Forall (PackedStores.safe (area e digit) (machine p)) (code first)).
@@ -87,7 +89,7 @@ Proof.
  { eapply Forall_impl;[|exact Area];intros v A;destruct v;try exact Logic.I.
    intros x X;destruct(A x X) as [pos [key [K Range]]];pose proof(ranges e digit pos key P N K).
    apply (permits _ P);right;right;unfold span;lia. }
- destruct(PackedStores.checked o _ _ _ p ks _ _ Code B Fit PC Acc Map Sep W Stores) as [q [Run [At [Paid [Q [G Data]]]]]].
+ destruct(PackedStores.checked o _ _ _ p ks _ _ Code B Fit PC Acc Image W Stores) as [q [Run [At [Paid [Q [G Data]]]]]].
  exists q;split;[exact Run|constructor;try assumption].
  - now rewrite <-End.
  - destruct Ptr;constructor;rewrite G;assumption.

@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.MappedFetch
- execution.ScalarBytes execution.InstructionRoute execution.QwordBlock.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.MappedFetch sym.cursors.ScalarBytes sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import QwordBlock.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes Program Kernels.
 Import ListNotations. Local Open Scope Z_scope.
 

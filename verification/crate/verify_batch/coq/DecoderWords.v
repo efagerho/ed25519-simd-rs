@@ -1,7 +1,7 @@
 From Coq Require Import ZArith List Lia.
-From Machine Require Import isa.Instructions isa.IndexedLoad isa.VectorMoves isa.QwordRegister
- execution.LinkedCalls execution.ScalarBytes execution.WordSemantics execution.WordBounds
- execution.InstructionRoute execution.MappedFetch memory.MemoryGeometry memory.ByteMemory.
+From Machine Require Import sym.assembly.Instructions sym.assembly.IndexedLoad sym.assembly.VectorMoves sym.assembly.QwordRegister
+ sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.InstructionRoute sym.cursors.MappedFetch sym.regions.MemoryGeometry sym.regions.ByteMemory.
 From Ed25519Simd.VerifyBatch Require Import DescriptorStores.
 From Ed25519Simd.VerifyBatch Require DecoderFrame.
 Import ListNotations. Local Open Scope Z_scope.
@@ -9,18 +9,14 @@ Import ListNotations. Local Open Scope Z_scope.
 Definition words : list IndexedLoad.instruction :=
  map (fun i=>LoadZ i (Addr 6 false (64*Z.of_nat i))) (seq 0 4) ++
  [ShuffleWords 4 0 1 136;ShuffleWords 5 2 3 136;ShuffleWords 6 0 1 221;ShuffleWords 7 2 3 221].
-Definition tables : list line := [(299,10%nat,QwordOp(AlignedRip 8 (0xb00-309)));
-                                    (309,10%nat,QwordOp(AlignedRip 9 (0xb40-319)))].
-Definition permutes : list line :=
- [(319,6%nat,QwordOp(Alu(0%nat,Instructions.Copy 4)));(325,6%nat,QwordOp(Permute2 0 8 5));
-  (331,6%nat,QwordOp(Permute2 4 9 5));(337,6%nat,QwordOp(Alu(2%nat,Instructions.Copy 6)));
-  (343,6%nat,QwordOp(Permute2 2 8 7));(349,6%nat,QwordOp(Permute2 6 9 7))].
+Definition tables : list line := ltac:(InstructionRoute.decoded_lines DecoderFrame.code 299%nat 2%nat).
+Definition permutes : list line := ltac:(InstructionRoute.decoded_lines DecoderFrame.code 319%nat 6%nat).
 Lemma linked_words : FrameInstructions.decoded DecoderFrame.code 244 (map input words).
 Proof. vm_compute;repeat split;reflexivity. Qed.
 Lemma linked_tables : linked DecoderFrame.code tables.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Lemma linked_permutes : linked DecoderFrame.code permutes.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition row_index (r j:nat) := (8*((r mod 2)*2+j/4)+2*((if r<?6 then 2*(j/2 mod 2) else 1+2*(j/2 mod 2)))+j mod 2)%nat.
 Definition word_at s i := read_word (mem s) (word(regs s 6%nat+64*Z.of_nat(i/8))+8*Z.of_nat(i mod 8)).
@@ -50,9 +46,9 @@ Proof.
  set (load:=fun s r odd=>vector_dest s r (index_word o (mem s) odd)).
  exists (load (load s 8%nat false) 9%nat true);split.
  - apply (checked _ _ _ linked_tables);cbn [tables follow loc cpu_state cf step qword_op option_map].
-   replace (o+(299+Z.of_nat 10)+(0xb00-309)) with (index_addr o false) by (unfold index_addr;ring).
+   match goal with |- context [word ?addr] => replace addr with (index_addr o false) by (unfold index_addr;ring) end.
    rewrite EF,EA;cbn [option_map tables follow loc cpu_state cf step qword_op].
-   replace (o+(309+Z.of_nat 10)+(0xb40-319)) with (index_addr o true) by (unfold index_addr;ring).
+   match goal with |- context [word ?addr] => replace addr with (index_addr o true) by (unfold index_addr;ring) end.
    rewrite OF,OA;reflexivity.
  - split.
    + intros j J;split;[change (index_word o (mem s) false j=2*Z.of_nat j);rewrite L by exact J;ring|
@@ -77,8 +73,8 @@ Proof.
  split;[intros j [|[|[|[|i]]]] I;try lia;reflexivity|]. intros j w J W;destruct w as [|[|[|[|w]]]];try lia;
  do 8 (destruct j as [|j];[shelve|]);try lia. Unshelve.
  all: cbn [result_reg nth permutes follow loc cf cpu_state step qword_op vector_dest bits option_map
-   vectors put Nat.eqb fst snd Move.copy].
- all: unfold put,Move.copy;cbn [Nat.eqb].
+   vectors put Nat.eqb fst snd ].
+ all: unfold put;cbn [Nat.eqb].
  all: repeat first [rewrite Even by (lia || match goal with |- (Z.to_nat (?x mod 8)<8)%nat =>
                  pose proof(Z.mod_pos_bound x 8 ltac:(lia));lia end)
                   |rewrite Odd by (lia || match goal with |- (Z.to_nat (?x mod 8)<8)%nat =>

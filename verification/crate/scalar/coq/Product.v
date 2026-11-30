@@ -1,6 +1,6 @@
 From ProofArithmetic Require Import Interval Polynomial.
 From Coq Require Import List ZArith Bool Lia Ring.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Ed25519Simd.Scalar Require Import Program ScalarSpec Symbolic.
 Import ListNotations. Open Scope Z_scope.
 

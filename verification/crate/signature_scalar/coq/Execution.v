@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Packed memory.PackedMemory execution.LinkedCalls
- execution.MaskTrace execution.CircuitFacts execution.MaskedWords execution.WordSemantics
- execution.WordBounds memory.ByteMemory memory.FlatMemory memory.MemoryGeometry abi.SysV.
+From Machine Require Import sym.packing.Packed sym.packing.PackedMemory sym.cursors.LinkedCalls
+ sym.masks.MaskedWords sym.cursors.WordSemantics
+ sym.regions.WordBounds sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry sym.regions.RegionResult.
 From ProofArithmetic Require Import Radix.
 From Curve25519 Require Import Scalar SignedRadix16.
 From Ed25519Simd Require Import Radix16Output.
@@ -17,18 +17,6 @@ Proof.
  cbn [read_le];replace (a+off+1) with (a+(off+1)) by ring.
  rewrite IHn by lia;rewrite <- (M (Z.to_nat off)) by lia;now rewrite Z2Nat.id by lia.
 Qed.
-
-Local Lemma mask16_low f : (forall j,(8<=j)%nat -> f j=false) ->
- mask16 f=mask_word 8 (fun j=>Z.b2z (f j)).
-Proof.
- intro H;unfold mask16.
- change (mask_word (8+8) (fun j=>Z.b2z (f j))=mask_word 8 (fun j=>Z.b2z (f j))).
- generalize 8%nat at 1 as n;intro n;induction n;[reflexivity|].
- change (mask_word (n+8) (fun j=>Z.b2z (f j)) + Z.b2z (f (n+8)%nat)*2^Z.of_nat (n+8)=mask_word 8 (fun j=>Z.b2z (f j))).
- rewrite IHn,H by lia;cbn [Z.b2z];ring.
-Qed.
-Local Lemma lt_bit x y : Z.b2z (x <? y)=1 <-> x<y.
-Proof. destruct (Z.ltb_spec x y);cbn [Z.b2z];lia. Qed.
 
 Section Execution.
 Variables (pc n ro slide:Z) (bs:list Z) (s:cpu) (ks:nat->nat->bool).
@@ -60,17 +48,11 @@ Let dst := LinkedCalls.regs s 7%nat.
 Local Lemma words_ok j : (j<8)%nat -> pred j=accepted s j /\
  forall i,(i<4)%nat -> vectors prep j i=chunk (selected s j+bias 64) i.
 Proof. apply (lane_result P W ks literal_values). Qed.
-Local Lemma mask_small : mask16 pred=mask_word 8 (fun j=>Z.b2z (pred j)).
-Proof.
- apply mask16_low. intros j J;exact (@high_result s ro slide ks j J).
-Qed.
 Local Lemma mask_ok : 0<=mask16 pred<256 /\ forall j,(j<8)%nat ->
  (Z.testbit (mask16 pred) (Z.of_nat j)=true <-> scalar s j<L).
 Proof.
- rewrite mask_small;destruct (mask_word_bits 8 (fun j=>Z.b2z (pred j))
-   ltac:(intros j J;cbv beta;destruct (pred j);[right|left];reflexivity)) as [R Bits].
- split;[exact R|];intros j J;rewrite Bits by assumption;rewrite (proj1 (words_ok j J)).
- apply lt_bit.
+ split;[exact (MaskTransfer.low_mask_byte pred (fun j H=>@high_result s ro slide ks j H))|].
+ intros j J;rewrite (proj2(MaskTransfer.kmov_value pred) j ltac:(lia)),(proj1(words_ok j J));apply Z.ltb_lt.
 Qed.
 Local Lemma row_result j k : (j<8)%nat -> (k<64)%nat ->
  mem rows (dst+64*Z.of_nat j+Z.of_nat k) = digit (selected s j) k mod 256.

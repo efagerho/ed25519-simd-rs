@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordSemantics execution.StoreHistory abi.FrameSlots abi.SysV
- memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.cursors.StoreHistory.
+From Ed25519Simd.routes Require Import FrameSlots.
+From Machine Require Import sym.regions.RegionResult sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Return.
 From Ed25519Simd.VerifyBatch Require CandidateUnwind LadderProduct.
 Local Open Scope Z_scope.
@@ -28,7 +29,7 @@ Lemma outside_kept : preserved (outside e) (mem(machine candidate)) (mem(machine
 Proof.
  intros x X;destruct(LadderEntry.arguments _ _ _ _ _ L) as [SP [Pt _]].
  rewrite since_digest;unfold outside,ReducedDigest.D.writable,CandidateDigest.dst,CandidateDigest.top in X|-*;
- try solve [lia|unfold LadderProduct.region,LadderStage.private_stack;rewrite SP,Pt;unfold CandidateDigest.dst,CandidateDigest.top in *;lia].
+ try solve [lia|unfold LadderProduct.region,FullLadder.Audit.footprint;rewrite SP,Pt;unfold CandidateDigest.dst,CandidateDigest.top in *;lia].
  rewrite (CandidateDigest.memory _ _ _ _ _ D);unfold CandidateDigest.spills,CandidateDigest.call_store;
  cbn [app replay fold_left];unfold commit;repeat rewrite write_outside;try reflexivity;
  change (Z.of_nat 8) with 8;cbn [qword size address];unfold CandidateDigest.dst,CandidateDigest.top in *;lia.
@@ -38,7 +39,7 @@ Lemma arguments:CandidateUnwind.slots (top e) (mem(machine stop)) (regs(machine 
 Proof.
  destruct(LadderEntry.arguments _ _ _ _ _ L) as [SP [Pt _]].
  assert (Header:preserved (fun x=>top e-16<=x<top e+8) (mem(machine digest)) (mem(machine stop))).
- { intros x X;apply since_digest;unfold ReducedDigest.D.writable,LadderProduct.region,LadderStage.private_stack;
+ { intros x X;apply since_digest;unfold ReducedDigest.D.writable,LadderProduct.region,FullLadder.Audit.footprint;
    rewrite ?SP,?Pt;unfold CandidateDigest.dst,CandidateDigest.top in *;lia. }
  assert (Word:forall a,top e-16<=a -> a+8<=top e+8 ->
    read_word (mem(machine stop)) a=read_word (mem(machine digest)) a).

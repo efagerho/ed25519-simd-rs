@@ -101,26 +101,3 @@ ed25519_simd_prepare_chunk:
 .endr
 .size ed25519_simd_prepare_chunk, .-ed25519_simd_prepare_chunk
 .popsection
-
-.pushsection .text.ed25519_simd_dalek_prepare_chunk,"ax",@progbits
-.p2align 4
-.globl ed25519_simd_dalek_prepare_chunk
-.hidden ed25519_simd_dalek_prepare_chunk
-.type ed25519_simd_dalek_prepare_chunk,@function
-ed25519_simd_dalek_prepare_chunk:
-    push rbx
-    mov rbx, rcx
-    call ed25519_simd_prepare_chunk
-    test eax, eax
-    jz .Lpc_dalek_done
-    mov rdi, rbx
-    lea rsi, [rbx + .Lpc_valid]
-    call ed25519_simd_dalek_filter_keys
-    xor eax, eax
-    cmp qword ptr [rbx + .Lpc_valid], 0
-    setne al
-.Lpc_dalek_done:
-    pop rbx
-    ret
-.size ed25519_simd_dalek_prepare_chunk, .-ed25519_simd_dalek_prepare_chunk
-.popsection

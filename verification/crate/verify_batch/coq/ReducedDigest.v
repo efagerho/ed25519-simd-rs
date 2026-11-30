@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.MappedFetch
- memory.WriteTrace memory.FlatMemory memory.ByteMemory memory.MemoryGeometry abi.SysV.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.MappedFetch
+ core.theory.WriteTrace sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry sym.regions.RegionResult.
+From Ed25519Simd.routes Require FramePointer.
 From Curve25519 Require Import SignedRadix16 Scalar.
 From ProofArithmetic Require Import Radix.
 From Ed25519Simd.Radix16 Require Object.
@@ -33,14 +33,14 @@ Proof.
   with (8+(4*((ScoreFrame.top e-48)/64)-115)*16) by lia.
  rewrite Z.mod_add by lia;reflexivity.
 Qed.
-Lemma layout pol bias e : Return.placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma layout pol bias e : LoadedImage.environment pol bias e ->
  D.placement (d e-8) (d e) (Rows.frame e) (bias+pc) n (bias+helper) (D.size code).
 Proof.
- intros P I;destruct(frame _ P) as [Low [Gap [High Al]]];destruct(stack_ok _ P) as [[S T] _].
+ intros Site;pose proof Site as [P I];destruct(frame _ P) as [Low [Gap [High Al]]];destruct(stack_ok _ P) as [[S T] _].
  assert (Away:forall a bs,In (a,bs) (children pol) -> 0<D.size bs ->
    forall base len,sp e-16384<=base -> base+len<=sp e -> 0<len ->
    disjoint base len (bias+a) (D.size bs)).
- { intros a bs A B base len U V L;apply ScalarInputs.apart;[exact L|exact B|].
+ { intros a bs A B base len U V L;apply ByteRanges.disjoint_of_exclusion;[exact L|exact B|].
    intros x X Inside;apply (immutable _ _ _ _ I x);[left;exists a,bs;auto|left;unfold span;lia]. }
  constructor;try exact Al;try (unfold fits64,disjoint;lia).
  intros a len [E|[E|[]]];injection E as <- <-.
@@ -58,6 +58,12 @@ Definition observed bias q t :=
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
+Definition reduced pol e m:=forall j,(j<8)%nat ->
+   let ds:=D.signed_digits m (d e) j in
+   Forall (fun v=> -8<=v<8) ds /\ (HashLayout.eligible pol e j ->
+    number 16 ds = little_endian (SHA512.Spec.sha512
+     (r_bytes(HashLayout.row e j)++key_bytes(HashLayout.row e j)++message(HashLayout.row e j))) mod L).
+
 Record returned pol bias e q t:Prop:=Returned {
  back:ip t=CandidateDigest.origin pol bias+29;
  writes:accounted e (writable e) t;
@@ -65,25 +71,41 @@ Record returned pol bias e q t:Prop:=Returned {
  saved:forall r,In r sysv_saved -> regs(machine t) r=regs(machine q) r;
  outside:preserved (fun x=>~D.writable (d e-8) (d e) x) (mem(machine q)) (mem(machine t));
  words:well_formed(machine t);
- digits:forall j,(j<8)%nat ->
-   let ds:=D.signed_digits (mem(machine t)) (d e) j in
-   Forall (fun v=> -8<=v<8) ds /\ (HashLayout.eligible pol e j ->
-    number 16 ds = little_endian (SHA512.Spec.sha512
-     (r_bytes(HashLayout.row e j)++key_bytes(HashLayout.row e j)++message(HashLayout.row e j))) mod L);
+ digits:reduced pol e (mem(machine t));
  buffers:ScoreBuffers.data e (machine t)
 }.
 
-Theorem checked pol bias e p q : Return.placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma payload pol bias e p q out : Return.placement e ->
+ CandidateEntry.entry pol bias e p -> CandidateDigest.entry pol bias e p q ->
+ preserved (fun x=>~D.writable (d e-8) (d e) x) (mem(machine q)) (mem out) ->
+ (forall j,(j<8)%nat -> let ds:=D.signed_digits (mem out) (d e) j in
+   Forall (fun v=> -8<=v<8) ds /\ number 16 ds=Scalar.ScalarSpec.lane_input (buffer_words (mem(machine q)) (Rows.frame e)) j mod L) ->
+ reduced pol e (mem out) /\ ScoreBuffers.data e out.
+Proof.
+ intros P E Q M Digits;destruct (frame _ P) as [Low [Gap _]].
+ split.
+ - intros j J;specialize(Digits j J);cbv zeta in Digits|-*;split;[exact (proj1 Digits)|intro On].
+   rewrite (proj2 Digits),<-(CandidateEntry.digest _ _ _ _ E j J On);f_equal.
+   unfold Scalar.ScalarSpec.lane_input;f_equal;apply map_ext_in;intros k K;unfold buffer_words.
+   apply preserved_read with (outside:=CandidateEntry.retained e);[exact (CandidateDigest.parent _ _ _ _ _ Q)|].
+   intros b B;right;change (0<=b<8) in B;lia.
+ - eapply ScoreBuffers.keep;[|exact (CandidateEntry.buffers _ _ _ _ E)].
+   intros x X;transitivity (mem(machine q) x).
+   + apply M;destruct (scratch_stack _ P);unfold D.writable,ScoreBuffers.region,span,Rows.frame,sp in *;lia.
+   + apply (CandidateDigest.parent _ _ _ _ _ Q);destruct(scratch_stack _ P);unfold ScoreBuffers.region,CandidateEntry.retained,span,Rows.frame,sp in *;lia.
+Qed.
+
+Theorem checked pol bias e p q : LoadedImage.environment pol bias e ->
  CandidateEntry.entry pol bias e p -> CandidateDigest.entry pol bias e p q ->
  (exists t,observed bias q t) /\ (forall t,observed bias q t -> returned pol bias e q t).
 Proof.
- intros P I E Q;pose proof(CandidateDigest.pc _ _ _ _ _ Q) as PC.
+ intros Site E Q;pose proof Site as [P I];pose proof(CandidateDigest.pc _ _ _ _ _ Q) as PC.
  pose proof(CandidateDigest.stack _ _ _ _ _ Q) as SP;pose proof(CandidateDigest.output _ _ _ _ _ Q) as DI.
  pose proof(CandidateDigest.input _ _ _ _ _ Q) as SI;pose proof(CandidateDigest.writes _ _ _ _ _ Q) as Acc.
  pose proof(CandidateDigest.words _ _ _ _ _ Q) as W.
  set (s:=machine q) in *;set (ret:=read_word (mem s) (regs s 4%nat)).
  assert (Pl:D.placement (regs s 4%nat) (regs s 7%nat) (regs s 6%nat) (bias+pc) n (bias+helper) (D.size code))
-  by (rewrite SP,DI,SI;exact (layout _ _ _ P I)).
+  by (rewrite SP,DI,SI;exact (layout _ _ _ Site)).
  pose proof Radix16.Object.assembled_digest_to_radix16_correct as Verified.
  destruct(D.run_correct _ _ _ _ Verified bias s Pl W) as [out [Run [Unique [Stack [Saved [M [Words Digits]]]]]]].
  fold ret in Run,Unique.
@@ -100,6 +122,8 @@ Proof.
    split;[exact Run|exists ws;auto].
  - intros [target final cf events] [_ [_ [_ [R [actual [T Log]]]]]];cbn [ip machine log] in *.
    destruct(Unique _ _ R) as [-> ->];pose proof(D.trace_unique _ _ _ _ Verified bias s ret out actual ws T Trace) as ->;subst events.
+   rewrite DI,SI in Digits.
+   destruct (payload _ _ _ _ _ _ P E Q M Digits) as [Math Buf].
    constructor.
    + unfold ret;rewrite SP;exact (CandidateDigest.link _ _ _ _ _ Q).
    + exact (append_accounted _ _ _ _ _ cf _ Acc Safe Replay).
@@ -107,14 +131,7 @@ Proof.
    + exact Saved.
    + exact M.
    + exact Words.
-   + intros j J;specialize(Digits j J);cbv zeta in Digits;rewrite DI,SI in Digits.
-     split;[exact (proj1 Digits)|intro On];cbn [machine];rewrite (proj2 Digits),<-(CandidateEntry.digest _ _ _ _ E j J On);f_equal.
-     unfold Scalar.ScalarSpec.lane_input;f_equal;apply map_ext_in;intros k K;unfold buffer_words.
-     apply preserved_read with (outside:=CandidateEntry.retained e);[exact (CandidateDigest.parent _ _ _ _ _ Q)|].
-     intros b B;right;change (0<=b<8) in B;lia.
-   + eapply ScoreBuffers.keep;[|exact (CandidateEntry.buffers _ _ _ _ E)].
-     intros x X;transitivity (mem s x).
-     * apply M;intro A;specialize(Loan x A);destruct(scratch_stack _ P);unfold ScoreBuffers.region,span,Rows.frame,sp in *;lia.
-     * apply (CandidateDigest.parent _ _ _ _ _ Q);destruct(scratch_stack _ P);unfold ScoreBuffers.region,CandidateEntry.retained,span,Rows.frame,sp in *;lia.
+   + exact Math.
+   + exact Buf.
 Qed.
 End Iteration.

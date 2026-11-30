@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require EligibleLanes PrepareOutputs PreparedFrame DecodedSignature.
 From Ed25519Simd.SignatureScalar Require Audit.
@@ -30,7 +30,7 @@ Proof.
 Qed.
 
 Definition digits e s:=forall j,(j<8)%nat ->
- let x:=ScalarInputs.original_scalar e (BatchWindow.row e j) in
+ let x:=ScalarReject.original_scalar e (BatchWindow.row e j) in
  let ds:=SignatureScalar.Audit.digits s (scratch e+512) j in
  if x <? L then Forall (fun d=> -8<=d<8) ds /\ number 16 ds=x else ds=repeat 0 64.
 

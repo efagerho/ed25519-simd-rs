@@ -1,8 +1,8 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordBounds execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.VectorProcedure
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd.Decode Require Kernels Power.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare NativeScale.
@@ -10,7 +10,7 @@ From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderProduct DecoderFinish FinishSquare RowProduct.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition pointer_code:list line:=[(940,7%nat,LeaG 8 (Address 7 None 960))].
+Definition pointer_code : list line := ltac:(InstructionRoute.decoded_lines text 940%nat 1%nat).
 Lemma bytes : linked text pointer_code /\
  ScalarBytes.decode (skipn 947 text)=Some(5%nat,CallRelative(0xa57-952)).
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
@@ -29,10 +29,10 @@ Definition post sig pol bias e p q:=let st:=link_slot pol e in
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem from_entry sig pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_entry sig pol bias e p : LoadedImage.environment pol bias e ->
  DecoderFinish.entry sig pol bias e p -> exists q,finish bias p=Some q /\ post sig pol bias e p q.
 Proof.
- intros P I E;destruct(FinishSquare.from_entry _ _ _ _ _ P I E) as [sq [Square [PC [Acc [W [G [K [High Squares]]]]]]]].
+ intros Site E;pose proof Site as [P I];destruct(FinishSquare.from_entry _ _ _ _ _ Site E) as [sq [Square [PC [Acc [W [G [K [High Squares]]]]]]]].
  destruct E as [_ [_ [_ [Top [Dst _]]]]].
  set (o:=base bias) in *;set (z:=machine sq) in *;set (a:=point e sig+960).
  assert (SP:regs z 4%nat=link_slot pol e) by (rewrite G;exact Top).
@@ -46,11 +46,10 @@ Proof.
     Some(State (Running 947) v (LinkedRun.carry sq),[])).
  { apply (checked _ _ _ (proj1 bytes));cbn [pointer_code follow step loc cf cpu_state effective option_map];
    rewrite G,Dst,Z.add_0_r,word_fits by (unfold fits64,word64,a in *;lia);reflexivity. }
- destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text 1 940 _ _ Acc PC Map Sep Lea (Forall_nil _)) as [Next Paid].
+ destruct (CursorSegment.advance o text 1 (LoadedImage.symbol_available I (decode_in pol)) Acc PC Lea (Forall_nil _)) as [Next Paid].
  set (mid:=LinkedRun.finish o sq (State (Running 947) v (LinkedRun.carry sq),[])) in *;assert (WM:well_formed(machine mid)) by exact (segment_wf _ _ _ _ _ W Next).
  assert (CM:RowProduct.constants(machine mid)) by (intros i j N;apply High,N).
- destruct(RowProduct.called pol bias e 947 mid P I ltac:(lia) ltac:(lia) (proj2 bytes) eq_refl Paid WM SP CM Al Fit
+ destruct(RowProduct.called pol bias e 947 mid Site ltac:(lia) ltac:(lia) (proj2 bytes) eq_refl Paid WM SP CM Al Fit
    ltac:(intros x X;specialize(Dis x X);lia)) as [q [Call Result]].
  destruct Result as [End Done WF Reg Keep Consts Value].
  exists q;split;[unfold finish,then_run,pointer;fold o;rewrite Square;cbn [bind];rewrite Next;exact Call|].

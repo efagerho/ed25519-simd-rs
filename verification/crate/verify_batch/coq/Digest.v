@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Strings.Byte Lia Ring.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory sym.regions.FlatMemory.
 From ProofArithmetic Require Import Radix.
 From SHA512 Require Facts Spec.
 From Ed25519Simd.Scalar Require ScalarSpec.

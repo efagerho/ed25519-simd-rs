@@ -1,8 +1,10 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.X86 isa.Instructions isa.Arithmetic.
-From Machine Require execution.Packed.
+From Machine Require Import sym.assembly.Instructions.
+From Machine Require sym.packing.Packed.
 From Ed25519Simd.Decode Require Import Glue.
 From Ed25519Simd.KeyTable Require Import Fields.
+From Machine Require sym.assembly.ProgramLayout sym.assembly.VectorMoves.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope nat_scope.
 
 Inductive op :=
@@ -38,17 +40,14 @@ Definition mask := 124%Z.
 (* Extract writes a 32-byte tuple. Its compressed displacement scales by 32. *)
 Definition store_base (p:bool) := if p then 13%Z else 14%Z.
 Definition extract_bytes p o r half :=
- let b:=store_base p in let disp:=(8*Z.of_nat o)%Z in let scaled:=(disp/32)%Z in
- let short:=((disp mod 32 =? 0) && (scaled <? 128))%Z%bool in
- X86.prefix 3 1 (Z.of_nat r) 0 b ++ [0x3b%Z;modrm (if short then 1 else 2) (Z.of_nat r) b] ++
- (if short then [scaled] else le32 disp) ++ [Z.of_nat half].
+ Encode.encode (Instr.VEXTRACTI64X4 (VectorMoves.core_mem 32 (Z.to_nat (store_base p)) (8*Z.of_nat o)%Z) r (Z.of_nat half)).
 Definition bytes op := match op with
  | Unpack high d a b=>Packed.encode (Packed.UnpackQ high d a b)
  | Shuffle d a b imm=>Packed.encode (Packed.Shuffle d a b imm)
  | Copy d a=>Instructions.encode (d,Instructions.Copy a)
- | Permute d i b=>rr 2 1 0x7e d i b
- | MaskSub d a b=>mask_bytes 1 (rr 1 1 0xfb d a b)
- | Store p o r=>rm_memory 1 2 0x7f r 0 (store_base p) (8*Z.of_nat o)
+ | Permute d i b=>Encode.encode (Instr.VBIN Instr.VPERMT2Q d 0 false i (Instr.VReg b))
+ | MaskSub d a b=>Encode.encode (Instr.VBIN Instr.VPSUBQ d 1 false a (Instr.VReg b))
+ | Store p o r=>Encode.encode (Instr.VMOVstore false (VectorMoves.core_mem 64 (Z.to_nat (store_base p)) (8*Z.of_nat o)%Z) 0 r)
  | Extract p o r h=>extract_bytes p o r h end.
 
 (* Symbolically execute the lane instructions. Scratch words have no table

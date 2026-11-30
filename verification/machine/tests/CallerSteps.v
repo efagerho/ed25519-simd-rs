@@ -1,5 +1,5 @@
 From Coq Require Import ZArith.
-From Machine Require Import execution.LinkedCalls execution.WordSemantics memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.ByteMemory.
 Local Open Scope Z_scope.
 
 Local Definition entry := CPU (fun r => if Nat.eqb r 12 then 3 else 0)
@@ -18,7 +18,7 @@ Example backward_relocated_call :
 Proof. repeat split; reflexivity. Qed.
 
 From Coq Require Import List.
-From Machine Require execution.ScalarBytes execution.MappedFetch.
+From Machine Require sym.cursors.ScalarBytes sym.cursors.MappedFetch.
 Import ListNotations.
 
 (* 32-bit MOV clears the upper half of the destination. CMP sign-extends
@@ -43,12 +43,14 @@ Example signed_add_to_rsi :
  | _=>False end.
 Proof. repeat split;reflexivity. Qed.
 
+(* A redundant REX prefix is not an encoding the core encoder emits. *)
 Example decoder_register_moves :
- ScalarBytes.decode [0x40;0x89;0xdf]=Some(3%nat,ScalarBytes.Copy32 7 3) /\
+ ScalarBytes.decode [0x89;0xdf]=Some(2%nat,ScalarBytes.Copy32 7 3) /\
+ ScalarBytes.decode [0x40;0x89;0xdf]=None /\
  ScalarBytes.decode [0x48;0x89;0xdf]=Some(3%nat,ScalarBytes.CopyG 7 3) /\
  ScalarBytes.decode [0x45;0x89;0xe9]=Some(3%nat,ScalarBytes.Copy32 9 13) /\
  ScalarBytes.decode [0x4c;0x89;0xff]=Some(3%nat,ScalarBytes.CopyG 7 15) /\
- ScalarBytes.reg_move 0x48 0x84=None.
+ ScalarBytes.decode [0x48;0x89;0x84]=None.
 Proof. repeat split;reflexivity. Qed.
 
 Example signed_short_jumps :
@@ -57,21 +59,20 @@ Example signed_short_jumps :
 Proof. split;reflexivity. Qed.
 
 From Coq Require Import Lia.
-From Machine Require isa.X86.
+From Machine.core Require Instr Encode.
 
 Example rip_broadcast_all_registers (r:nat) : (r<32)%nat ->
- ScalarBytes.decode (X86.prefix 2 1 (Z.of_nat r) 0 5 ++
-    [0x59;X86.modrm 0 (Z.of_nat r) 5;0xff;0xff;0xff;0xff])=
+ ScalarBytes.decode (Encode.encode (Instr.VPBROADCASTQm r (Instr.RipRel (-1))))=
  Some(10%nat,ScalarBytes.BroadcastRip r (-1)).
 Proof. intro R;do 32 (destruct r as [|r];[reflexivity|]);lia. Qed.
 
+(* VPBROADCASTQ from memory is executed only with a RIP-relative source. *)
 Example rip_broadcast_requires_rip :
- ScalarBytes.broadcast_reg 0xf2 0x2c=None /\
- ScalarBytes.broadcast_reg 0xf2 0x6d=None /\
- ScalarBytes.broadcast_reg 0xd2 0x2d=None.
-Proof. repeat split;reflexivity. Qed.
+ ScalarBytes.decode [0x62;0xf2;0xfd;0x48;0x59;0x6d;0x01]=None /\
+ ScalarBytes.decode [0x62;0xf2;0xfd;0x48;0x59;0x2c;0x24]=None.
+Proof. split;reflexivity. Qed.
 
-From Machine Require execution.MaskedResult.
+From Machine Require sym.masks.MaskedResult.
 Module M:=MaskedResult.
 Example predicated_encodings :
  M.encode 0 (M.Invert 4 4)=[0xc5;0xf8;0x44;0xe4] /\
@@ -105,7 +106,7 @@ Example decoder_mask_packing_and_epilogue :
  | _=>False end.
 Proof. repeat split;reflexivity. Qed.
 
-From Machine Require execution.PreservedRegister.
+From Machine Require sym.cursors.PreservedRegister.
 
 Example preserved_register_at_instruction_boundaries :
  let epilogue:=[0x41;0x5d;0xc3] in
@@ -163,7 +164,7 @@ Example cached_add_affine_argument :
  | _=>False end.
 Proof. repeat split;reflexivity. Qed.
 
-From Machine Require execution.MaskedResult.
+From Machine Require sym.masks.MaskedResult.
 
 Example masked_byte_order :
  let bit:=fun j=>orb (orb (Nat.eqb j 0) (Nat.eqb j 7)) (orb (Nat.eqb j 9) (Nat.eqb j 63)) in
@@ -221,7 +222,7 @@ Example gather_merges_inactive_lanes_and_clears_mask :
  | _=>False end.
 Proof. repeat split;reflexivity. Qed.
 
-From Machine Require execution.PredicateFlags.
+From Machine Require sym.masks.PredicateFlags.
 Example kortest_word_flags :
  let code:=[0xc5;0xf8;0x98;0xd2] in
  let s:=CPU (fun _=>0) (fun _ _=>0) None (fun x=>nth (Z.to_nat(x-900)) code 0) in
@@ -333,7 +334,7 @@ Example immediate64_broadcast_to_extended_register :
  let code:=[0x48;0xb8;1;2;3;4;5;6;7;0xff;0x62;0x62;0xfd;0x48;0x7c;0xd0] in
  let s:=CPU (fun _=>9) (fun _ _=>7) (Some true) (fun _=>0) in
  ScalarBytes.decode [0x48;0xb8;1;2;3;4;5;6;7]=None /\
- ScalarBytes.decode [0x62;0x62;0xfd;0x48;0x7c;0xd1]=None /\
+ ScalarBytes.decode [0x62;0x62;0xfd;0x48;0x7c;0xd1]=Some(6%nat,ScalarBytes.BroadcastG 26 1) /\
  match MappedFetch.run 2 (ScalarBytes.fetch 0 code) (ScalarBytes.State (ScalarBytes.Running 0) s (Some false)) with
  | Some(t,[])=>let v:=ScalarBytes.cpu_state t in regs v 0%nat=0xff07060504030201 /\
    vectors v 7%nat 26%nat=0xff07060504030201 /\ vectors v 0%nat 10%nat=7 /\
@@ -371,3 +372,18 @@ Example intersect_returned_lane_mask :
      flag v=Some false /\ ScalarBytes.cf t=Some false /\ ScalarBytes.loc t=ScalarBytes.Running 3
  | _=>False end.
 Proof. vm_compute;repeat split;reflexivity. Qed.
+
+(* A matching snapshot in the unbounded legacy address space is insufficient.
+   The last byte may be at 2^64-1, but no fetched byte may be at 2^64. *)
+From Coq Require Import List.
+From Machine Require sym.cursors.LinkedRun.
+Import ListNotations.
+Local Definition fetch_two pc :=
+ let s:=CPU (fun _=>0) (fun _ _=>0) None (fun _=>144) in
+ match LinkedRun.checked_block (LinkedRun.initial pc s None)
+        (Some [144;144]) (Some (s,tt)) with
+ | Some (q,_)=>Some (LinkedRun.ip q) | None=>None end.
+Example checked_fetch_boundary :
+ fetch_two (2^64-2)=Some 0 /\ fetch_two (2^64-1)=None /\
+ fetch_two (2^64)=None /\ fetch_two (-1)=None.
+Proof. vm_compute;auto. Qed.

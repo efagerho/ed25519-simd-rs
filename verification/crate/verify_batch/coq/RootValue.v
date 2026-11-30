@@ -1,7 +1,7 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Curve25519.group Require Import PointDecoding.
 From Coq Require Import ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
 From Curve25519 Require Import Field Radix51.
 From Curve25519.group Require Import PrimeField Affine Decompression.
 From Curve25519 Require Import Radix51Digits.

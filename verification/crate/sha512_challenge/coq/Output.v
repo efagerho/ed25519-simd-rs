@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Strings.Byte Lia.
-From Machine Require Import execution.LinkedCalls memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.FlatMemory sym.regions.ByteMemory.
 From SHA512 Require Spec Facts.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -35,17 +35,3 @@ Proof.
   unfold challenge_input, input_bytes. rewrite !app_length, !map_length, !seq_length. lia.
 Qed.
 
-Lemma challenge_length_in_domain entry lane :
-  byte_memory (mem entry) -> (Spec.bit_length (challenge_input entry lane) < 2^128)%N.
-Proof.
-  intro M. unfold Spec.bit_length. rewrite challenge_size. unfold message_length.
-  pose proof (read_word_bound (mem entry) (regs entry 8%nat + 8 * Z.of_nat lane) M).
-  unfold WordBounds.word64 in *. lia.
-Qed.
-
-Lemma challenge_padded_length entry lane :
-  length (Spec.pad (challenge_input entry lane)) =
-    (128 * S ((Z.to_nat (message_length entry lane) + 80) / 128))%nat.
-Proof.
-  rewrite Facts.padded_length, challenge_size. f_equal. f_equal. f_equal. lia.
-Qed.

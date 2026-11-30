@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia Bool.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes core.theory.WriteTrace.
 From Ed25519Simd.Zip215 Require Import ScatterTrace.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -14,7 +14,7 @@ Proof.
  intro Safe.
  pose proof (observe_steps 12 4096 mutant start) as R.
  destruct (observe 12 4096 mutant start) as [t writes] eqn:E.
- assert (N:WordBounds.word64 (length64 entry)) by (change (0<=1<2^64);lia).
+ assert (N:BitWords.word64 (length64 entry)) by (change (0<=1<2^64);lia).
  assert (P:MemoryGeometry.fits64 (destination entry) (length64 entry)) by
    (change (0<=100 /\ 100+1<=2^64);lia).
  specialize (Safe 4096 entry None writes t N P R).

@@ -1,9 +1,9 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.IndexedLoads execution.Packed
-  execution.LinkedCalls execution.WordSemantics memory.ByteMemory memory.FlatMemory
-  memory.PackedMemory memory.MemoryGeometry abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.packing.IndexedLoads sym.packing.Packed
+  sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.ByteMemory sym.regions.FlatMemory
+  sym.packing.PackedMemory sym.regions.MemoryGeometry sym.regions.RegionResult.
 From Ed25519Simd.StageRound Require Import Program Audit Routing Selection.
-From Machine Require execution.IndexedRegisterWords execution.PackedRegisterWords.
+From Machine Require sym.packing.IndexedRegisterWords sym.packing.PackedRegisterWords.
 Import ListNotations. Local Open Scope Z_scope.
 
 Section Stage.
@@ -66,7 +66,7 @@ Proof.
  split.
  - apply Forall_app;split;[|exact T]. unfold PackedWrites.region,loaded in W;
    rewrite (output_base _ _ R) in W;exact W.
- - intro x;rewrite F,WriteTrace.replay_app;apply PackedWrites.replay_ext,M.
+ - intro x;rewrite F,WriteTrace.replay_app;apply WriteTrace.replay_ext,M.
 Qed.
 Lemma stage_writes :
  WriteTrace.confined (destination s) (writes pc s) /\ forall x,
@@ -198,7 +198,7 @@ End Stage.
 
 Lemma return_words s : well_formed s -> well_formed (returning s).
 Proof.
- intros [G V];exact (conj (put_words (regs s) 4 (word(regs s 4%nat+8)) G (WordBounds.mod64_word _)) V).
+ intros [G V];exact (conj (put_words (regs s) 4 (word(regs s 4%nat+8)) G (BitWords.mod64_word _)) V).
 Qed.
 
 Theorem stage_words pc s : well_formed s -> well_formed(snd(run pc s)).

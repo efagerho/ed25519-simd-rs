@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.VectorProcedure
- execution.ScalarBytes execution.MappedFetch execution.WordBounds memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.regions.WordBounds sym.regions.MemoryGeometry.
 From Ed25519Simd.Decode Require Kernels Program DecoderBytes HelperBytes.
 From Ed25519Simd.Decode Require DecoderKernel FieldLiterals.
 Import ListNotations. Local Open Scope Z_scope.
@@ -13,6 +14,25 @@ Definition columns bias := then_run (native bias K.Seed)
 Definition product bias := then_run
  (wrapped (bias+DecoderBytes.address) DecoderBytes.symbol_bytes
      (bias+HelperBytes.address) HelperBytes.symbol_bytes (columns bias)) (native bias K.Carry).
+
+From Machine Require sym.cursors.CursorPath.
+
+Section Paths.
+Variables (image:Z->list Z->Prop) (bias:Z).
+Hypotheses (decoder:image (bias+DecoderBytes.address) DecoderBytes.symbol_bytes)
+ (helper:image (bias+HelperBytes.address) HelperBytes.symbol_bytes).
+
+Lemma block_path b : CursorPath.follows image (native bias b).
+Proof. apply CursorPath.counts;destruct b;assumption. Qed.
+
+Lemma product_path : CursorPath.follows image (product bias).
+Proof.
+ unfold product,then_run;apply CursorPath.sequence;[|apply block_path].
+ apply wrapped_path;[exact decoder|exact helper|].
+ unfold columns,then_run;apply CursorPath.sequence;[apply block_path|].
+ apply CursorPath.sequence;[apply wrapped_path;[exact helper|exact helper|apply block_path]|apply block_path].
+Qed.
+End Paths.
 
 Section Linked.
 Variables (bias:Z) (root:cpu) (allowed:Z->Prop) (area:stack_area).
@@ -73,7 +93,7 @@ End Linked.
 
 From Ed25519Simd.Decode Require Power.
 From Curve25519 Require Import Radix51 Field.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
 Definition kernel:=Ed25519Simd.Decode.Program.code.
 Lemma multiplication : Kernels.verified kernel Kernels.Multiply=true /\ Kernels.kernel_frame kernel Kernels.Multiply.
 Proof. split;[vm_compute;reflexivity|apply Kernels.frame_ok;vm_compute;reflexivity]. Qed.

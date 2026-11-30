@@ -29,12 +29,15 @@ def symbol_inputs(elf, dest, entries):
     return symbols, modules
 
 
+def proof_roots():
+    roots = {ns: HERE.parent / name / "coq" for name, ns in COMPONENTS.items()}
+    return {**roots, "PostHash": HERE, "sha512": HERE.parents[1] / "sha512"}
+
+
 def load_callees(elf, work, dependencies, components_to_load, overrides, *, sources_only=False):
     dep_symbols = {}
     digest = sha256(elf)
-    components = {ns: component for component, ns in COMPONENTS.items()}
-    proof_roots = {ns: HERE.parent / name / "coq" for ns, name in components.items()}
-    proof_roots.update(PostHash=HERE, sha512=HERE.parents[1] / "sha512")
+    roots = proof_roots()
     for name, namespaces in components_to_load.items():
         parent = overrides.get(name, dependencies)
         audit = parent / (name.replace("_", "-") + "-audit")
@@ -60,7 +63,7 @@ def load_callees(elf, work, dependencies, components_to_load, overrides, *, sour
             if sources_only:
                 (work / ns).mkdir()
             for source in (audit / ns).glob("*.v"):
-                checked_in = proof_roots[ns] / source.name
+                checked_in = roots[ns] / source.name
                 if sha256(source) != manifest["files"][f"{ns}/{source.name}"]:
                     raise ValueError(f"corrupt callee proof source {source}")
                 if checked_in.exists() and source.read_bytes() != checked_in.read_bytes():
@@ -78,5 +81,3 @@ def compile_shared(work, flags):
         source = Path("PostHash") / (name + ".v")
         shutil.copyfile(HERE / source.name, work / source)
         subprocess.run(["coqc", *flags, str(source)], cwd=work, check=True)
-    # The decoder certificate supplies an extra pow2 address in DecoderBytes.
-    subprocess.run(["coqc", *flags, "Dalek/Object.v"], cwd=work, check=True)

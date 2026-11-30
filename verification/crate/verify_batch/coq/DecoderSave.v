@@ -1,7 +1,8 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute execution.AlignedRows
- memory.ByteMemory memory.WriteTrace memory.MemoryGeometry.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import AlignedRows.
+From Machine Require Import sym.regions.ByteMemory core.theory.WriteTrace sym.regions.MemoryGeometry.
 From Curve25519 Require Import Radix51.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode.
 From Ed25519Simd.VerifyBatch Require DecoderFrame.
@@ -21,18 +22,17 @@ Definition saved signature bias e p := ip p=bias+DecoderFrame.origin+497 /\ acco
  radix_digits (digits signature e (machine p) j) /\ limbs (digits signature e (machine p) j)=original_encoding signature e j mod 2^255 /\
  Z.testbit (regs(machine p) 0%nat) (Z.of_nat j)=Z.testbit (original_encoding signature e j) 255.
 Lemma bytes : linked DecoderFrame.code (AlignedRows.route true 462 0 7 320 5).
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
-Theorem from_limbs signature pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_limbs signature pol bias e p : LoadedImage.environment pol bias e ->
  regs(machine p) 7%nat=point e signature -> unpacked signature bias e p ->
  exists q,preserve bias p=Some q /\ saved signature bias e q /\ regs(machine q)=regs(machine p) /\
  vectors(machine q)=vectors(machine p) /\
  (forall j i,(j<8)%nat -> (i<5)%nat -> digits signature e (machine q) j i=vectors(machine p) j i) /\
  forall x,~range (address signature e) 5 x -> mem(machine q) x=mem(machine p) x.
 Proof.
- intros Place Image DI [PC [Acc [Mask Data]]];set (o:=bias+DecoderFrame.origin) in *.
+ intros Site DI [PC [Acc [Mask Data]]];pose proof Site as [Place Image];set (o:=bias+DecoderFrame.origin) in *.
  destruct(scratch_ok _ Place) as [[Lo Hi] Al].
- destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map Apart].
  assert (Base:regs(machine p) 7%nat+320=address signature e) by (unfold address;lia).
  assert (Aligned:address signature e mod 64=0) by (unfold address;replace 320 with (5*64) by reflexivity;rewrite Z.mod_add by lia;apply point_aligned,Al).
  destruct (stores o _ 5 462 0 7 320 (address signature e) (machine p) (carry p) bytes Base Aligned
@@ -42,7 +42,7 @@ Proof.
  assert (W:confined (writable e) ws).
  { apply Forall_impl with (P:=permits (range (address signature e) 5));[|exact Safe].
    intros w R x X;specialize(R x X);right;left;unfold span,range,address,point,point_offset in *;destruct signature;lia. }
- destruct (at_segment _ _ _ o DecoderFrame.code _ 462 _ _ Acc PC Map Apart Run W) as [Next Paid].
+ destruct (CursorSegment.advance o DecoderFrame.code _ (LoadedImage.symbol_available Image (decode_in pol)) Acc PC Run W) as [Next Paid].
  eexists;split;[exact Next|split].
  - split;[reflexivity|split;[exact Paid|]]. cbn [LinkedRun.finish machine cpu_state].
    rewrite Regs;split;[exact Mask|]. intros j J;destruct(Data j J) as [Bound [Y Sign]].
@@ -62,33 +62,33 @@ Definition frame signature pol bias e s := let sp:=common_top pol e-112 in
  read_word (mem s) (DecoderFrame.top sp-8)=word(bias+DecoderFrame.origin+resume_offset signature) /\
  (forall i j,(i<4)%nat -> vectors s j (28+i)%nat=DecoderFrame.constant i) /\ setup_caller signature pol bias e s.
 
-Theorem from_setup signature pol bias e p incoming : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_setup signature pol bias e p incoming : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> setup signature pol bias e p ->
  exists q updated,save_input bias p incoming=Some(q,updated) /\ saved signature bias e q /\
  frame signature pol bias e (machine q) /\
  (forall j i,(j<8)%nat -> (i<5)%nat -> digits signature e (machine q) j i=vectors(machine q) j i) /\
  preserved (setup_untouched signature pol e) (mem(machine p)) (mem(machine q)).
 Proof.
- intros P M Al Setup.
- destruct(BatchDecode.from_setup signature _ _ _ _ P M Al Setup) as [v [Next [Words [_ [WordsMem G]]]]].
- destruct(BatchDecode.from_words signature _ _ _ _ incoming P M Words) as [y [k [Unpack [Value [_ [UnpackMem [Other Constants]]]]]]].
+ intros Site Al Setup;pose proof (LoadedImage.site_placement Site) as P.
+ destruct(BatchDecode.from_setup signature _ _ _ _ Site Al Setup) as [v [Next [Words [_ [WordsMem G]]]]].
+ destruct(BatchDecode.from_words signature _ _ _ _ incoming Site Words) as [y [k [Unpack [Value [_ [UnpackMem [Other Constants]]]]]]].
  pose proof(environment _ _ _ _ _ Setup) as Caller.
  destruct Setup as [_ [_ [SP [_ [_ [DI [_ [_ [Link _]]]]]]]]].
  assert (Dest:regs(machine y) 7%nat=point e signature) by (rewrite Other,G by discriminate;exact DI).
- destruct(from_limbs signature _ _ _ _ P M Dest Value) as [q [Save [Saved [Regs [Vec [Data Keep]]]]]].
+ destruct(from_limbs signature _ _ _ _ Site Dest Value) as [q [Save [Saved [Regs [Vec [Data Keep]]]]]].
  exists q,k;split;[unfold save_input;rewrite Next;cbn [bind];rewrite Unpack;cbn [bind];now rewrite Save|].
  split;[exact Saved|split].
  - unfold frame;rewrite Regs;split;[exact Dest|split;[rewrite Other,G by discriminate;exact SP|split]].
    + rewrite <-Link,<-WordsMem,<-UnpackMem;apply preserved_read with (outside:=fun x=>~range (address signature e) 5 x).
      * exact Keep.
      * intros off K;change (0<=off<8) in K;pose proof(Z.mod_pos_bound (common_top pol e-112-40) 64 ltac:(lia)).
-     destruct(scratch_stack _ P);unfold range,address,point,point_offset,DecoderFrame.top,FlatMemory.disjoint,common_top,Rows.frame,sp in *;destruct pol,signature;lia.
+     destruct(scratch_stack _ P);unfold range,address,point,point_offset,DecoderFrame.top,ByteRanges.disjoint,common_top,Rows.frame,sp in *;destruct pol,signature;lia.
    + split;[intros i j I;rewrite Vec;apply Constants,I|].
      apply (keep_caller _ _ _ _ _ _ Caller).
      * intros r R;rewrite Regs,Other,G;[reflexivity|intros ->;unfold caller_reg in R;cbn in R;lia].
      * intros x X;rewrite Keep,UnpackMem,WordsMem;[reflexivity|].
        unfold caller_bytes in X;pose proof(Z.mod_pos_bound (common_top pol e-112-40) 64 ltac:(lia)).
-       destruct(scratch_stack _ P);unfold range,address,point,point_offset,FlatMemory.disjoint,common_top,Rows.frame,sp in *;destruct pol,signature;lia.
+       destruct(scratch_stack _ P);unfold range,address,point,point_offset,ByteRanges.disjoint,common_top,Rows.frame,sp in *;destruct pol,signature;lia.
  - split;[intros j i J I;rewrite Vec;exact (Data j i J I)|].
    intros x [_ X];rewrite Keep,UnpackMem,WordsMem;[reflexivity|].
    unfold range,address,span in *;change (Z.of_nat 5) with 5;lia.

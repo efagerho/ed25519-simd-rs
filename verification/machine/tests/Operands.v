@@ -1,5 +1,5 @@
-From Coq Require Import List ZArith Bool Strings.String.
-From Machine Require Import isa.Instructions.
+From Coq Require Import List ZArith Bool.
+From Machine Require Import sym.assembly.Instructions.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -11,8 +11,8 @@ Example load_encodings :
   encode (30%nat, Load 13 1) = [0x62;0x41;0xfe;0x48;0x6f;0xb5;1;0;0;0].
 Proof. vm_compute; auto. Qed.
 
-Example signed_disp32_text :
-  address 13 (-2^31) = "[r13 - 2147483648]"%string.
+Example signed_disp32_min :
+  encode (30%nat, Load 13 (-2^31)) = [0x62;0x41;0xfe;0x48;0x6f;0xb5;0;0;0;128].
 Proof. reflexivity. Qed.
 
 Example independent_operands :

@@ -1,10 +1,15 @@
 From Coq Require Import List ZArith.
-From Machine Require memory.PackedWrites memory.WriteTrace.
-From Machine Require Import abi.SysV execution.LinkedCalls execution.Packed memory.ByteMemory
-  memory.FlatMemory memory.MemoryGeometry.
+From Machine Require sym.packing.PackedWrites core.theory.WriteTrace.
+From Machine Require Import sym.regions.RegionResult sym.cursors.LinkedCalls sym.packing.Packed sym.regions.ByteMemory
+  sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Curve25519 Require Import SignedRadix16.
+From Machine.core Require State Step.
+From Machine.core.theory Require Program Access.
+Module Guard := Machine.core.Access.
+Module GuardFacts := Machine.core.theory.Access.
+From Machine Require sym.cursors.StateView sym.regions.RegionABI sym.packing.BlockPipeline.
 From Ed25519Simd.StageRound Require Import Program.
-Local Open Scope Z_scope.
+Import ListNotations. Local Open Scope Z_scope.
 
 (* The output holds the two projective key operands around the affine base operand. *)
 Definition first_row k : nat := match k with Odd => 0 | Base => 20 | Even => 35 end.
@@ -53,12 +58,6 @@ Definition reads_safe s k st := forall a n,
   In (a,n) (IndexedLoads.loads (IndexedLoads.summary (load_block k))) ->
   input_access s k (IndexedLoads.eval st a) n.
 
-(* The access log covers all data reads: the prefix is register-only, and
-   the packed suffix can only permute registers and store aligned rows. *)
-Definition routing_op op := match op with
-  | UnpackQ _ _ _ _ | Shuffle _ _ _ _ | StoreAligned _ _ => true
-  | _ => false end.
-
 Fixpoint phase_writes pc s ks := match ks with nil=>nil | cons k rest=>
  let loads:=load_block k in let loaded:=IndexedLoads.execute loads s in
  PackedWrites.trace (pc+Z.of_nat(length(flat_map IndexedLoad.encode loads)))
@@ -67,12 +66,28 @@ Fixpoint phase_writes pc s ks := match ks with nil=>nil | cons k rest=>
 Definition writes pc s := phase_writes (pc+Z.of_nat(length(flat_map IndexedLoad.encode prefix)))
   (IndexedLoads.execute prefix s) operands.
 
-Record stage_contract bs : Prop := {
-  linked_code : image = bs /\ valid_code = true;
-  access_coverage : IndexedLoads.loads (IndexedLoads.summary prefix) = nil /\
-    forall k, forallb routing_op (route k) = true;
-  initializes_output : forall k col, (col < columns k)%nat ->
-    exists v, stores (fold_left Packed.step (route k) Packed.initial) (first_row k+col)%nat=Some v;
+(* Data regions named by the entry registers. Each lane supplies one key
+   table through the pointer array. The destination is write-only. *)
+Definition lane_sources e j : list (Z*Z) :=
+ [(digit_addr e 1 j 0,2);(digit_addr e 8 j 0,2)] ++
+ map (fun k=>(selected e k j,8*Z.of_nat(columns k))) operands.
+Definition sources e : list (Z*Z) :=
+ [(regs e 6%nat,64);(regs e 4%nat,8)] ++ flat_map (lane_sources e) (seq 0 8).
+Definition access e origin (raw:list Z) :=
+ Guard.Permissions (GuardFacts.within origin (Z.of_nat(length raw)))
+   (fun x=>existsb (fun '(a,n)=>GuardFacts.within a n x) (sources e)).
+
+(* A complete native call on the original core state. Each output qword
+   comes from the column and signed table entry selected for its own lane. *)
+Definition native (raw:list Z) := forall c,
+ let e:=StateView.cpu c in let pc:=State.rip c in
+ Machine.core.theory.Program.loaded c pc raw -> placement pc (Z.of_nat(length raw)) e ->
+ exists n t,Guard.run (access e pc raw) (BlockPipeline.policy 55 e) n c=Some t /\ SysV.returns_to c t /\
+ forall k col lane,(col<columns k)%nat -> (lane<8)%nat ->
+ State.load 8 t (State.reg c State.RDI+64*Z.of_nat(first_row k+col)+8*Z.of_nat lane)=
+ State.load 8 c (selected e k lane+8*Z.of_nat col).
+
+Record circuit_facts (bs:list Z) : Prop := {
   write_footprint : forall pc s, placement pc (Z.of_nat(length bs)) s ->
     WriteTrace.confined (destination s) (writes pc s) /\ forall x,
     mem (snd (run pc s)) x=WriteTrace.replay (mem s) (writes pc s) x;
@@ -91,4 +106,11 @@ Record stage_contract bs : Prop := {
     (forall k col lane, (col < columns k)%nat -> (lane < 8)%nat ->
       read_word (mem out) (regs s 7%nat + 64 * Z.of_nat (first_row k+col) + 8 * Z.of_nat lane) =
       read_word (mem s) (selected s k lane + 8 * Z.of_nat col))
+}.
+
+Record stage_contract bs : Prop := {
+  linked_code : image = bs /\ valid_code = true;
+  initializes_output : forall k col, (col < columns k)%nat ->
+    exists v, stores (fold_left Packed.step (route k) Packed.initial) (first_row k+col)%nat=Some v;
+  core_return : native bs
 }.

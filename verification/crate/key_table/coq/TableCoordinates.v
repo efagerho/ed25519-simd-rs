@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.VectorProcedure
- memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory.
 From Ed25519Simd.KeyTable Require Fields.
 From Ed25519Simd.KeyTable Require TableMultiple TableProduct TableLinear TableColumn.
 From Ed25519Simd.KeyTable Require Import CallLayout.
@@ -40,18 +41,18 @@ Proof.
  intros E C j i N;rewrite (TableColumn.other _ _ _ _ E);[apply C,N|unfold TableLinear.reserved;
  rewrite (proj2 (Nat.leb_le 16 (28+i)) ltac:(lia)),Bool.orb_true_r;reflexivity|destruct f;cbn [TableLinear.save_register];lia].
 Qed.
-Theorem checked (root:cpu) bias e digit p : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e digit p : CallLayout.environment root bias e ->
  ip p=CallLayout.base bias+259 -> accounted root (writable e) p -> well_formed(machine p) ->
  TableMultiple.pointers e digit (machine p) -> TableColumn.constants(machine p) ->
  exists q,start bias p=Some q /\ ip q=CallLayout.base bias+622 /\ accounted root (writable e) q /\ well_formed(machine q) /\
  (forall r,regs(machine q) r=regs(machine p) r) /\ preserved (frame e) (mem(machine p)) (mem(machine q)) /\ columns e (machine p) (machine q).
 Proof.
- intros P I PC Acc W Ptr C;pose proof(TableMultiple.source _ _ _ Ptr) as R12;pose proof(TableMultiple.stack _ _ _ Ptr) as SP.
- destruct(TableColumn.checked root bias e Fields.Difference p P I PC Acc W R12 SP C)
+ intros Site PC Acc W Ptr C;pose proof (site_placement Site) as P;pose proof(TableMultiple.source _ _ _ Ptr) as R12;pose proof(TableMultiple.stack _ _ _ Ptr) as SP.
+ destruct(TableColumn.checked root bias e Fields.Difference p Site PC Acc W R12 SP C)
   as [a [A [At [Paid [AW [GA [MA DA]]]]]]].
- destruct(TableColumn.checked root bias e Fields.Sum a P I At Paid AW ltac:(now rewrite GA) ltac:(now rewrite GA)
+ destruct(TableColumn.checked root bias e Fields.Sum a Site At Paid AW ltac:(now rewrite GA) ltac:(now rewrite GA)
    (keep_constants _ _ _ _ DA C)) as [b [B [Bt [Safe [BW [GB [MB SB]]]]]]].
- destruct(TableColumn.checked root bias e Fields.Twice b P I Bt Safe BW ltac:(now rewrite GB,GA) ltac:(now rewrite GB,GA)
+ destruct(TableColumn.checked root bias e Fields.Twice b Site Bt Safe BW ltac:(now rewrite GB,GA) ltac:(now rewrite GB,GA)
    (keep_constants _ _ _ _ SB (keep_constants _ _ _ _ DA C))) as [q [R [End [Done [QW [G [M T]]]]]]].
  exists q;split;[unfold start,then_run;rewrite A;cbn [bind];rewrite B;exact R|].
  split;[exact End|split;[exact Done|split;[exact QW|split;[intro r;now rewrite G,GB,GA|split]]]].

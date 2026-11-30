@@ -1,6 +1,6 @@
 From Coq Require Import ZArith List Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordSemantics execution.MappedFetch memory.ByteMemory.
-From Machine Require execution.MaskedResult execution.MaskTransfer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.cursors.MappedFetch sym.regions.MemoryGeometry sym.regions.ByteMemory.
+From Machine Require sym.masks.MaskedResult sym.masks.MaskTransfer.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare.
 From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderProduct.
@@ -23,7 +23,8 @@ Proof.
  { rewrite PC;replace pc with (Z.of_nat(Z.to_nat pc)) at 1 by (rewrite Z2Nat.id;lia).
    apply MaskTransfer.subimage with (text:=text);[exact Map|rewrite Len;lia|rewrite Len;reflexivity]. }
  destruct(MaskedResult.stable _ _ _ _ _ _ Eval) as [G [M [_ WF]]].
- pose proof(MaskedResult.mapped_block _ _ _ _ _ _ _ _ PC Enc Mapped Eval) as Run.
+ pose proof(MaskedResult.mapped_block _ _ _ _ _ _ _ _ PC Enc Mapped Eval
+   ltac:(rewrite PC,Len;eapply fits64_slice;[exact (proj1(symbols _ _ _ _ I _ _ (decode_in pol)))|exact Pos|change (pc+Z.of_nat n<=Z.of_nat(length text));lia])) as Run.
  eexists;split;[exact Run|split;[reflexivity|split]].
  - change (word(ip p+Z.of_nat(length(bytes pc n)))=base bias+(pc+Z.of_nat n)).
    rewrite PC,Len,Z.add_assoc;apply word_fits;rewrite <-Z.add_assoc;apply (DecoderProduct.address_fits _ _ _ I DecoderKernel.Carry);change (0<=pc+Z.of_nat n<Z.of_nat(length text));lia.

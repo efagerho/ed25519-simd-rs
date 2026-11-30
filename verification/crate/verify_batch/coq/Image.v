@@ -1,5 +1,6 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool.
-From Machine Require Import isa.X86 isa.ProgramLayout execution.LinkedCalls.
+From Machine Require Import sym.assembly.ProgramLayout sym.cursors.LinkedCalls.
 From Ed25519Simd.VerifyBatch Require Import Routing Arguments.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -39,8 +40,8 @@ Definition saves := flat_map (fun r=>encoding 0 (Save r)) saved.
 Definition restores := flat_map (fun r=>encoding 0 (Restore r)) (rev saved).
 Definition index_copy i :=
  let source:=40*Z.of_nat i+32 in
- (if source <? 128 then [0x48;0x8b;0x43;source] else [0x48;0x8b;0x83]++le32 source) ++
- [0x48;0x89;0x84;0x24]++le32 (864+8*Z.of_nat i).
+ (if source <? 128 then [0x48;0x8b;0x43;source] else [0x48;0x8b;0x83]++Bits.le_bytes 4 source) ++
+ [0x48;0x89;0x84;0x24]++Bits.le_bytes 4 (864+8*Z.of_nat i).
 
 Definition body b : list Z := match b with
  | Entry=> [0x48;0x85;0xf6] (* test rsi,rsi *)
@@ -108,7 +109,11 @@ Definition fits pc address b := match ending b with
  | Jump _ short _=>signed (if short then 8 else 32) (displacement pc address b)
  | Call _=>signed 32 (displacement pc address b) | _=>true end.
 Definition ending_bytes pc address b := let d:=displacement pc address b in
- match ending b with Next=>[] | Ret=>[0xc3] | Call _=>[0xe8]++le32 d
- | Jump c short _=>opcode c short ++ if short then [d mod 256] else le32 d end.
+ match ending b with Next=>[] | Ret=>[0xc3] | Call _=>[0xe8]++Bits.le_bytes 4 d
+ | Jump c short _=>opcode c short ++ if short then [d mod 256] else Bits.le_bytes 4 d end.
 Definition image pc address := flat_map (fun b=>body b++ending_bytes pc address b) order.
 Definition matches pc address bs := image pc address=bs /\ forallb (fits pc address) order=true.
+
+(* Zero external addresses suffice to decode the portions without a CALL.
+   Each route certificate checks those instructions against the linked bytes. *)
+Definition local_code:=image 0 (fun _=>0).

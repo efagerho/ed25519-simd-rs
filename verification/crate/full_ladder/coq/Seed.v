@@ -1,8 +1,11 @@
+From Machine.core Require Bits.
 From Coq Require Import ZArith List Bool Lia Ring.
 From Curve25519.group Require Import CoordinateEncoding.
-From Machine Require Import isa.Instructions isa.X86 isa.ProgramLayout execution.WordBounds.
+From Machine Require Import sym.assembly.Instructions sym.assembly.ProgramLayout sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51 Edwards.
 From Curve25519.group Require Import PrimeField Affine Representation.
+From Machine Require sym.assembly.ProgramLayout sym.assembly.VectorMoves.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope nat_scope.
 
 (* An aligned vector offset is expressed in 64-byte rows. RSP is the staged
@@ -13,9 +16,9 @@ Definition encode op := match op with
  | Imm w v=>op_bytes (Program [] []) (if w then MovAbsRax v else Mov32 0 v)
  | Broadcast r=>op_bytes (Program [] []) (BroadcastRax r)
  | Vec v=>Instructions.encode v
- | ReadRow r b i=>rm_memory 1 1 0x6f r 0 (Z.of_nat b) (64*Z.of_nat i)
- | AddRow r a b i=>rm_memory 1 1 0xd4 r a (Z.of_nat b) (64*Z.of_nat i)
- | StoreRow b i r=>rm_memory 1 1 0x7f r 0 (Z.of_nat b) (64*Z.of_nat i) end.
+ | ReadRow r b i=>Encode.encode (Instr.VMOV true r 0 false (Instr.VMem (VectorMoves.core_mem 64 b (64*Z.of_nat i))))
+ | AddRow r a b i=>Encode.encode (Instr.VBIN Instr.VPADDQ r 0 false a (Instr.VMem (VectorMoves.core_mem 64 b (64*Z.of_nat i))))
+ | StoreRow b i r=>Encode.encode (Instr.VMOVstore true (VectorMoves.core_mem 64 b (64*Z.of_nat i)) 0 r) end.
 
 Definition bias i := (4*(radix-if Nat.eqb i 0 then 19 else 1))%Z.
 Definition row i := [ReadRow 0 4 i; ReadRow 1 4 (5+i); Vec (2,Add 1 0)] ++
@@ -38,7 +41,7 @@ Definition step (input:nat->Z) s op :=
  | Imm _ v=>Lane v (reg s) (out s) | Broadcast r=>set r (rax s)
  | Vec (d,v)=>set d (bits (fun _ _=>0%Z) (reg s) d v)
  | ReadRow d b i=>set d (load b i)
- | AddRow d a b i=>set d (Arithmetic.vpaddq (reg s a) (load b i))
+ | AddRow d a b i=>set d (Bits.vpaddq (reg s a) (load b i))
  | StoreRow _ i r=>Lane (rax s) (reg s) (put (out s) i (reg s r))
  end.
 Definition execute input initial := fold_left (step input) code initial.
@@ -47,14 +50,14 @@ Local Open Scope Z_scope.
 Definition raw (a:nat->Z) c i carry :=
  let m:=a i in let p:=a (5+i)%nat in
  match c with
- | O => Arithmetic.vpsubq (if Nat.eqb i 0 then Arithmetic.vpaddq p (bias i)
-           else Arithmetic.vpaddq (Arithmetic.vpaddq p (bias i)) carry) m
- | S O => if Nat.eqb i 0 then Arithmetic.vpaddq p m else Arithmetic.vpaddq (Arithmetic.vpaddq p m) carry
- | _ => if Nat.eqb i 0 then a (15+i)%nat else Arithmetic.vpaddq carry (a (15+i)%nat) end.
-Fixpoint carry a c i := match i with O=>0 | S j=>Shift.vpsrlq (raw a c j (carry a c j)) 51 end.
-Definition low a c i := Logic.vpandq (raw a c i (carry a c i)) (radix-1).
+ | O => Bits.vpsubq (if Nat.eqb i 0 then Bits.vpaddq p (bias i)
+           else Bits.vpaddq (Bits.vpaddq p (bias i)) carry) m
+ | S O => if Nat.eqb i 0 then Bits.vpaddq p m else Bits.vpaddq (Bits.vpaddq p m) carry
+ | _ => if Nat.eqb i 0 then a (15+i)%nat else Bits.vpaddq carry (a (15+i)%nat) end.
+Fixpoint carry a c i := match i with O=>0 | S j=>Bits.vpsrlq (raw a c j (carry a c j)) 51 end.
+Definition low a c i := Z.land (raw a c i (carry a c i)) (radix-1).
 Definition result a c i := if Nat.eqb i 0 then
- Arithmetic.vpaddq (Arithmetic.vpmullq (carry a c 5) 19) (low a c 0) else low a c i.
+ Bits.vpaddq (Bits.vpmullq (carry a c 5) 19) (low a c 0) else low a c i.
 Definition bounded (a:nat->Z) := forall i,(i<20)%nat -> 0<=a i<2^52.
 Definition column (a:nat->Z) c i := match c with O=> a (5+i)%nat+bias i-a i
  | S O=>a (5+i)%nat+a i | _=>a (15+i)%nat end.
@@ -75,14 +78,14 @@ Lemma raw_ok a c i : bounded a -> (i<5)%nat -> 0<=carry a c i<=8 ->
 Proof.
  intros A I C;input_bounds A i;unfold raw,column,bias;
  destruct i as [|i];cbn [Nat.eqb carry] in *;destruct c as [|[|c]];
- unfold Arithmetic.vpaddq,Arithmetic.vpsubq,radix in *;
- repeat match goal with |- context [low64 ?x] => rewrite (low64_id x ltac:(unfold word64;lia)) end;split;lia.
+ unfold Bits.vpaddq,Bits.vpsubq,radix in *;
+ repeat match goal with |- context [Bits.low64 ?x] => rewrite (low64_id x ltac:(unfold word64;lia)) end;split;lia.
 Qed.
 Lemma carry_bound a c i : bounded a -> (i<=5)%nat -> 0<=carry a c i<=8.
 Proof.
  intros A;induction i as [|i IH];intro I;[cbn;lia|].
  destruct(raw_ok a c i A ltac:(lia) (IH ltac:(lia))) as [E B].
- cbn [carry];unfold Shift.vpsrlq;rewrite Z.shiftr_div_pow2 by lia;rewrite E.
+ cbn [carry];unfold Bits.vpsrlq;rewrite Z.shiftr_div_pow2 by lia;rewrite E.
  change (0<=(column a c i+carry a c i)/radix<=8).
  split;[apply Z.div_pos;unfold radix in *;lia|].
  assert ((column a c i+carry a c i)/radix<8) by (apply Z.div_lt_upper_bound;unfold radix in *;lia);lia.
@@ -91,15 +94,15 @@ Lemma digit_law a c i : bounded a -> (i<5)%nat ->
  low a c i+radix*carry a c (S i)=column a c i+carry a c i /\ 0<=low a c i<radix.
 Proof.
  intros A I;pose proof (raw_ok a c i A I (carry_bound a c i A ltac:(lia))) as [E _].
- unfold low,Logic.vpandq;change (radix-1) with (Z.ones 51);rewrite Z.land_ones by lia.
- cbn [carry];unfold Shift.vpsrlq;rewrite Z.shiftr_div_pow2 by lia;rewrite E.
+ unfold low;change (radix-1) with (Z.ones 51);rewrite Z.land_ones by lia.
+ cbn [carry];unfold Bits.vpsrlq;rewrite Z.shiftr_div_pow2 by lia;rewrite E.
  set (v:=column a c i+carry a c i). change (v mod radix + radix*(v/radix)=v /\ 0<=v mod radix<radix). split;[pose proof (Z.div_mod v radix ltac:(unfold radix;lia));lia|apply Z.mod_pos_bound;reflexivity].
 Qed.
 Lemma folded a c : bounded a -> result a c 0=19*carry a c 5+low a c 0.
 Proof.
  intro A;pose proof(carry_bound a c 5 A ltac:(lia));destruct(digit_law a c 0 A ltac:(lia)) as [_ B].
- unfold result,Arithmetic.vpaddq,Arithmetic.vpmullq;cbn [Nat.eqb].
- repeat match goal with |- context [low64 ?x] => rewrite (low64_id x ltac:(unfold word64,radix in *;lia)) end;ring.
+ unfold result,Bits.vpaddq,Bits.vpmullq;cbn [Nat.eqb].
+ repeat match goal with |- context [Bits.low64 ?x] => rewrite (low64_id x ltac:(unfold word64,radix in *;lia)) end;ring.
 Qed.
 Lemma seed_bound a c : bounded a -> loose (result a c).
 Proof.

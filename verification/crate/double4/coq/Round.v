@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds execution.Dependencies.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds sym.regions.Dependencies.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import FieldPolynomial.
@@ -40,19 +40,16 @@ Proof.
  intros [<- | [<- | [<- | [<- | []]]]]; vm_compute;reflexivity.
 Qed.
 
-From Machine Require Export execution.Lane.
-Definition lane_effect := Machine.execution.Lane.lane_effect double4_program.
-Definition lane_effects := Machine.execution.Lane.lane_effects double4_program.
-Lemma view_effect d j s e : lane_models d j s ->
- lane_models (apply_effect double4_program d e) j (lane_effect j s e).
-Proof. apply (Machine.execution.Lane.view_effect double4_program). Qed.
+From Machine Require Export sym.regions.Lane.
+Definition lane_effect := Machine.sym.regions.Lane.lane_effect double4_program.
+Definition lane_effects := Machine.sym.regions.Lane.lane_effects double4_program.
 Lemma view_effects d j s es : lane_models d j s ->
  lane_models (effects double4_program es d) j (lane_effects j es s).
-Proof. apply (Machine.execution.Lane.view_effects double4_program). Qed.
+Proof. apply (Machine.sym.regions.Lane.view_effects double4_program). Qed.
 Lemma lane_effect_words j s e : effect_words e -> lane_words s -> lane_words (lane_effect j s e).
-Proof. apply (Machine.execution.Lane.lane_effect_words double4_program). Qed.
+Proof. apply (Machine.sym.regions.Lane.lane_effect_words double4_program). Qed.
 Lemma lane_effects_words j es s : Forall effect_words es -> lane_words s -> lane_words (lane_effects j es s).
-Proof. apply (Machine.execution.Lane.lane_effects_words double4_program). Qed.
+Proof. apply (Machine.sym.regions.Lane.lane_effects_words double4_program). Qed.
 Definition constants s := registers s 28%nat=19 /\ registers s 29%nat=radix-1.
 Definition field s region coord := fun i=>cells s (region,64*Z.of_nat(coord+i)).
 Definition rfield s reg := get (registers s) reg.
@@ -69,7 +66,7 @@ Definition shuffle j es s := lane_effects j es s.
 Definition call (j:nat) k base s := Lane
  (run (lane_load s (match k with AddReduce | SquarePair=>[] | _=>[(load_base k,base)] end)) (code k) (registers s)) (cells s).
 Lemma call_is_effect j k base s : lane_effect j s (kernel_effect k base)=call j k base s.
-Proof. unfold call,kernel_effect;cbn [lane_effect Machine.execution.Lane.lane_effect];rewrite kernel_link;reflexivity. Qed.
+Proof. unfold call,kernel_effect;cbn [lane_effect Machine.sym.regions.Lane.lane_effect];rewrite kernel_link;reflexivity. Qed.
 Definition round j full s := lane_effects j (round_effects full) s.
 Local Opaque code.
 Lemma call_registers j k base s : registers (call j k base s)=
@@ -87,8 +84,6 @@ Lemma stage0_x j s : forall i,(i<5)%nat -> rfield (shuffle j stage0 s) 0 i=field
 Proof. five. Qed.
 Lemma stage0_y j s : forall i,(i<5)%nat -> rfield (shuffle j stage0 s) 5 i=rfield s 5 i.
 Proof. five. Qed.
-Lemma stage1_xy j s : forall i,(i<10)%nat -> registers (shuffle j stage1 s) i=registers s i.
-Proof. intros;reflexivity. Qed.
 Lemma stage1_sum j s : forall i,(i<5)%nat -> field (shuffle j stage1 s) scratch 15 i=rfield s 10 i.
 Proof. five. Qed.
 Lemma stage2_z j s : forall i,(i<5)%nat -> rfield (shuffle j stage2 s) 0 i=field s point 10 i.
@@ -141,8 +136,6 @@ Lemma stage_constants j n full s : constants s -> constants (shuffle j (stage n 
 Proof. do 7(destruct n as[|n];[destruct full;intro C;change (constants s);exact C|]);auto. Qed.
 Lemma shuffle_words j n full s : lane_words s -> lane_words (shuffle j (stage n full) s).
 Proof. apply lane_effects_words,stage_words. Qed.
-Lemma stage0_cells j s a : cells(shuffle j stage0 s)a=cells s a.
-Proof. reflexivity. Qed.
 Lemma stage3_cells j s a : cells(shuffle j stage3 s)a=cells s a.
 Proof. reflexivity. Qed.
 Lemma point_unchanged j n full s coord i : (n<5)%nat ->
@@ -163,5 +156,3 @@ Lemma call_field j k base s region coord i : field(call j k base s)region coord 
 Proof. unfold field;rewrite call_cells;reflexivity. Qed.
 Lemma stage1_registers j s r : registers(shuffle j stage1 s)r=registers s r.
 Proof. reflexivity. Qed.
-Lemma stage6_words j full s : lane_words s -> lane_words(shuffle j(stage6 full)s).
-Proof. apply(shuffle_words j 6 full). Qed.

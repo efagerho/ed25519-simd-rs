@@ -1,7 +1,7 @@
 From Ed25519Simd Require Import PointResults.
 From Coq Require Import List ZArith Lia.
 From ProofArithmetic Require Import Radix.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory.
 From Curve25519 Require Import Radix51 Edwards group.Affine group.Representation.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.LadderStep Require Import Schedule.

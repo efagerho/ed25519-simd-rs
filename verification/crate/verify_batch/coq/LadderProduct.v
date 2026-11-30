@@ -1,15 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.StoreHistory memory.ByteMemory.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.StoreHistory sym.regions.ByteMemory.
+From Ed25519Simd.routes Require FramePointer.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
-From Ed25519Simd.FullLadder Require LoopProduct LoopFrame LoopReady TopPair.
+From Ed25519Simd.FullLadder Require Call LoopFrame LoopReady.
+From Machine Require sym.cursors.CursorRun.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
-From Ed25519Simd.VerifyBatch Require LadderTop.
+From Ed25519Simd.VerifyBatch Require LadderLayout.
 Local Open Scope Z_scope.
 
-Definition execute:=LoopProduct.execute.
-Definition region ladder x:=LadderStage.private_stack ladder x \/ regs(machine ladder) 7%nat<=x<regs(machine ladder) 7%nat+1280.
+Definition region ladder:=FullLadder.Audit.footprint (machine ladder).
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
@@ -25,43 +25,40 @@ Record meaning pol bias e ladder stop : Prop:=Meaning {
    (verification_point (little_endian(s_bytes(HashLayout.row e j))) (Signature.challenge(HashLayout.row e j)) A)
 }.
 
-Theorem checked pol bias e prev ladder staged seed top : loaded pol bias (mem e) (writable e) ->
- FullLadder.Operands.valid_tables (machine ladder) generator (LadderTables.key e) -> LadderEntry.entry pol bias e prev ladder ->
- LadderStage.result bias e ladder staged -> LadderSeed.result bias e ladder staged seed ->
- accounted e (writable e) top /\ LadderTop.result bias e ladder seed top ->
- exists q,execute bias top=Some q /\ accounted e (writable e) q /\ meaning pol bias e ladder q.
+Theorem checked pol bias e prev ladder : LoadedImage.environment pol bias e -> Tables.mapped e bias ->
+ FullLadder.Operands.valid_tables (machine ladder) generator (LadderTables.key e) ->
+ LadderEntry.entry pol bias e prev ladder -> exists q,
+ CursorRun.checked (FullLadder.Audit.permissions bias (machine ladder)) (Return.store_policy e) ladder q /\
+ accounted e (writable e) q /\ meaning pol bias e ladder q.
 Proof.
- intros I Tables L [_ _ _ [_ [_ [_ [F StageLog]]]] [P V]] [_ [_ [_ [_ [Regs H]]]]] [Paid Pair].
- assert (SF:LoopFrame.intact bias (machine ladder) (machine seed)).
- { apply (LoopFrame.after _ _ staged seed P F);[intros g K;apply Regs;cbv [LoopFrame.live In] in K;intuition congruence|].
-   eapply StoreHistory.lend;[|exact H];intros x X;left;exact X. }
- assert (TF:LoopFrame.intact bias (machine ladder) (machine top)).
- { apply (LoopFrame.after _ _ seed top P SF);[intros r K;apply (TopPair.kept _ _ _ _ _ _ Pair);cbv [LoopFrame.live In] in K;cbv [SysV.sysv_saved In];tauto|].
-   eapply StoreHistory.lend;[apply LoopFrame.top_region|exact (TopPair.history _ _ _ _ _ _ Pair)]. }
- assert (Code:LoopReady.loaded bias (mem(machine top))).
+ intros Site Maps Tables L;pose proof (LoadedImage.site_image Site) as I.
+ destruct (LadderLayout.checked _ _ _ _ _ Site Maps L) as [P V].
+ pose proof (LadderEntry.writes _ _ _ _ _ L) as Paid.
+ assert (Code:LoopReady.loaded bias (mem(machine ladder))).
  { intros a text Member;assert (Child:In (a,text) (children pol)).
-   { apply in_or_app;left;do 11 right;destruct Member as [E|[E|[E|[E|[E|[]]]]]];injection E as <- <-;
-     repeat first [left;reflexivity|right]. }
+   { apply LadderLayout.image,Member. }
    exact (proj1(mapped_now _ _ _ I _ _ _ Paid Child)). }
  destruct(LadderEntry.arguments _ _ _ _ _ L) as [SP [Pt [_ [_ [_ [_ Mode]]]]]].
- destruct(LoopProduct.checked _ _ _ _ _ _ _ P V Tables Mode TF Code Pair) as [q [R Done]].
- exists q;split;[exact R|split].
- - eapply StoreHistory.account;[exact Paid|eapply StoreHistory.lend;[|exact (LoopProduct.stores _ _ _ _ _ _ Done)]].
-   intros x [Point|Stack];[apply (LadderTop.loan _ _ _ _ _ L);left;exact Point|].
-   apply (LadderStage.loan _ _ _ _ _ _ L);unfold LoopFrame.top in *;lia.
- - constructor.
-   + rewrite (LoopProduct.target _ _ _ _ _ _ Done);unfold LoopFrame.top;rewrite SP;apply (LadderEntry.return_word _ _ _ _ _ L).
-   + rewrite (LoopProduct.stack _ _ _ _ _ _ Done);unfold LoopFrame.top;rewrite SP;ring.
-   + exact (LoopProduct.saved _ _ _ _ _ _ Done).
-   + exact (LoopProduct.wf _ _ _ _ _ _ Done).
-   + assert (Loan:forall x,LoopFrame.writable (machine ladder) x -> region ladder x)
-       by (unfold LoopFrame.writable,LoopFrame.top,region,LadderStage.private_stack;intros;lia).
-     eapply StoreHistory.compose;[eapply StoreHistory.lend;[intros x X;left;exact X|exact StageLog]|].
-     eapply StoreHistory.compose;[eapply StoreHistory.lend;[intros x X;right;exact X|exact H]|].
-     eapply StoreHistory.compose;[eapply StoreHistory.lend;[intros x X;apply Loan,LoopFrame.top_region,X|exact (TopPair.history _ _ _ _ _ _ Pair)]|].
-     exact (StoreHistory.lend _ _ _ _ Loan (LoopProduct.stores _ _ _ _ _ _ Done)).
-   + rewrite <-Pt;exact (LoopProduct.reduced _ _ _ _ _ _ Done).
-   + intros j A J On Key;pose proof(LoopProduct.value _ _ _ _ _ _ Done j J) as Q.
+ destruct (Call.returned _ _ P V Code (LadderEntry.at_ladder _ _ _ _ _ L) _ _ _ Tables Mode)
+   as (q & Run & Hist & Back & Stack & Kept & WF & Bound & Value & _).
+ assert (Loan:forall x,region ladder x -> writable e x).
+ { intros x X;unfold region,FullLadder.Audit.footprint in X;rewrite Pt,SP in X.
+   left;unfold span,CandidateDigest.dst,CandidateDigest.top,ScoreFrame.buffer,FramePointer.bottom in *.
+   pose proof(Z.mod_pos_bound (ScoreFrame.top e-48) 64 ltac:(lia));unfold ScoreFrame.top,Rows.frame,sp in *;lia. }
+ exists q;split.
+ - intros ks c PC Rel;destruct (Run _ _ PC Rel) as (n & t & Steps & End).
+   exists n,t;split;[|exact End];eapply Access.run_weaken with (small:=FullLadder.Audit.permissions bias (machine ladder));
+     [|intros;assumption|intros;assumption|exact Steps].
+   intros x H;apply Return.store_policy_spec,Loan;unfold FullLadder.Audit.store_policy,RegionABI.buffers_policy in H;
+     cbn [State.writable] in H;now rewrite Bool.orb_true_iff,!RegionABI.between_spec in H.
+ - split;[eapply StoreHistory.account;[exact Paid|eapply StoreHistory.lend;[exact Loan|exact Hist]]|constructor].
+   + rewrite Back;unfold LoopFrame.top;rewrite SP;apply (LadderEntry.return_word _ _ _ _ _ L).
+   + rewrite Stack;unfold LoopFrame.top;rewrite SP;ring.
+   + exact Kept.
+   + exact WF.
+   + exact Hist.
+   + rewrite <-Pt;exact Bound.
+   + intros j A J On Key;pose proof(Value j J) as Q.
      unfold LoopReady.point in Q;rewrite Pt in Q;destruct(LadderLayout.signature_digits _ _ _ _ _ _ L J) as [_ S].
      rewrite (S (proj1 On)),(proj2(LadderEntry.challenge _ _ _ _ _ L j J) On) in Q.
      assert (K:LadderTables.key e j=A).

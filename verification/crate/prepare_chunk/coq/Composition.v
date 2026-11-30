@@ -1,5 +1,6 @@
+From Machine.core.theory Require Basics.
 From Coq Require Import List ZArith Bool Lia Field.
-From Machine Require Import execution.LinkedCalls execution.WordBounds memory.MemoryGeometry memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory.
 From ProofArithmetic Require Import Radix.
 From Ed25519 Require Equations.
 From Curve25519.group Require Export PointEncoding.
@@ -13,15 +14,14 @@ From Ed25519Simd.SignatureScalar Require Audit Object.
 From Ed25519Simd.KeyTable Require Import Rows Execution Correct.
 From Ed25519Simd.KeyTable Require Audit.
 From Ed25519Simd.FullLadder Require Import Operands.
-From Ed25519Simd.DalekPostHash Require Keys.
 From Ed25519Simd.PostHash Require Import Lanes.
 From Ed25519Simd.PrepareChunk Require Import Caller Staging Dispatch.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition encoding p sig j := read_le 32 (original p) (lane_ptr p sig j).
 Definition signature_scalar p j := read_le 32 (original p) (s_ptr p j).
-Definition accepts mode p j :=
- Equations.eligible mode (signature_scalar p j) (encoding p false j) (encoding p true j).
+Definition accepts p j :=
+ Equations.eligible (signature_scalar p j) (encoding p false j) (encoding p true j).
 
 Definition scalar_result p out :=
  0<=regs out 0%nat<256 /\ forall j,(j<8)%nat ->
@@ -89,20 +89,19 @@ Definition base p := scratch p+tables_offset.
 Definition writes := match returning 8 with Some ws=>ws | None=>[] end.
 Definition table_memory p incoming := KeyTable.Audit.table_view incoming Ed25519Simd.Decode.Program.code
  (key_words p) writes (base p) (original p).
-(* Keys and the ladder share a selected-table reader. Register 6 in that
-   reader denotes the pointer row passed in RDI at the filter call. *)
-Definition filter_entry p incoming prior := with_words prior (Instructions.put (regs prior) 6 (selected p))
+(* The ladder reads the eight selected pointers from this row. *)
+Definition table_view p incoming prior := with_words prior (Instructions.put (regs prior) 6 (selected p))
  (write_bytes (table_memory p incoming) (selected p) 64 (vector_byte(selected_ptr p (decoded p)))).
 Definition layout p := fits64 (scratch p) 25344 /\ word64(identity_ptr p) /\
  disjoint (selected p) 80 (scratch p) 25344.
-Definition selected_row p incoming prior j d := table_row (filter_entry p incoming prior) j false d.
+Definition selected_row p incoming prior j d := table_row (table_view p incoming prior) j false d.
 Definition tables_result p incoming prior := forall j d,(j<8)%nat -> -8<=d<=8 ->
  forall P,decodes (encoding p false j) P ->
  let row:=selected_row p incoming prior j d in
  (forall i,(i<20)%nat -> 0<=row i<2^52) /\ represents_cache (scalar_cache false row) (scale d P).
 
 Lemma pointer_value p incoming prior j : layout p -> (j<8)%nat ->
- read_word (mem (filter_entry p incoming prior)) (selected p+8*Z.of_nat j)=selected_ptr p (decoded p) j.
+ read_word (mem (table_view p incoming prior)) (selected p+8*Z.of_nat j)=selected_ptr p (decoded p) j.
 Proof.
  intros [Fit [Id D]] J;apply write_read_vector;[exact J|].
  unfold selected_ptr;destruct(bit _ _);[unfold table_offset,tables_offset,table_stride,word64,fits64 in *;lia|exact Id].
@@ -140,10 +139,10 @@ Proof.
  set (row:=fun i=>read_word (table_memory p incoming) (KeyTable.Audit.slot (base p) j d i)).
  assert (Equal:forall i,(i<20)%nat -> selected_row p incoming prior j d i=row i).
  { intros i I;unfold selected_row,table_row,table_address.
-   change (regs(filter_entry p incoming prior) 6%nat) with (selected p).
+   change (regs(table_view p incoming prior) 6%nat) with (selected p).
    rewrite pointer_value by assumption;unfold selected_ptr;rewrite A.
    unfold row,KeyTable.Audit.slot,KeyTable.NativeTable.slot,base,table_offset,tables_offset,table_stride.
-   apply read_block;intros k Range;cbn [mem filter_entry with_words].
+   apply Basics.read_le_ext;intros k Range;cbn [mem table_view with_words].
    replace (scratch p+(3584+2720*Z.of_nat j)+160*(8+d)+8*Z.of_nat i+k)
     with (scratch p+3584+2720*Z.of_nat j+160*(8+d)+8*Z.of_nat i+k) by ring.
    apply write_outside;destruct Layout as [_ [_ Sep]];unfold disjoint in Sep;lia. }
@@ -156,12 +155,12 @@ Proof.
  apply limbs_ext;intros;symmetry;apply Equal;lia.
 Qed.
 
-Lemma valid_lane mode p out incoming prior j : scalar_result p out ->
- lane_result p false j -> lane_result p true j -> tables_result p incoming prior -> (j<8)%nat ->
- (final_flag mode (filter_entry p incoming prior) (regs out 0%nat) (decoded p) j=true <->
-  accepts mode p j).
+Lemma valid_lane p out j : scalar_result p out ->
+ lane_result p false j -> lane_result p true j -> (j<8)%nat ->
+ (final_flag (regs out 0%nat) (decoded p) j=true <->
+  accepts p j).
 Proof.
- intros [_ S] [Dec _] [Rdec _] Tables J;destruct(S j J) as [Scalar _].
+ intros [_ S] [Dec _] [Rdec _] J;destruct(S j J) as [Scalar _].
  set (f:=flags(eligible_mask (regs out 0%nat) (decoded p))).
  assert (Common:f j=true <-> signature_scalar p j<L /\
    (exists R, decodes (encoding p true j) R) /\ exists P,decodes(encoding p false j) P).
@@ -169,17 +168,5 @@ Proof.
    change (bit (key_mask (decoded p)) j=true <-> exists P,decodes (encoding p false j) P) in Dec.
    change (bit (octet (decoded p) 1) j=true <-> exists R,decodes (encoding p true j) R) in Rdec.
    tauto. }
- unfold final_flag;fold f;unfold accepts, Equations.eligible.
- destruct mode.
- - destruct (f j) eqn:F.
-   + destruct (proj1 Common eq_refl) as [Canon [Rdecodes [P DP]]].
-     assert (Filter:forall Q,decodes(encoding p false j) Q ->
-        (Keys.filter_keys (filter_entry p incoming prior) f j=true <-> multiple 8 Q<>identity)).
-     { intros Q D;destruct(Tables j 8 J ltac:(lia) Q D) as [Bound Rep].
-       rewrite (Keys.filter_lane_correct _ Q _ j Bound Rep J),F;tauto. }
-     split;[intro H;split;[exact Canon|split;[exact Rdecodes|];exists P;split;[exact DP|intros _;now apply (Filter P DP)]]|].
-     intros [_ [_ [Q [D Strong]]]];apply (Filter Q D);auto.
-   + rewrite filter_clears by exact F;split;[discriminate|].
-     intros [Canon [Rdecodes [P [D Strong]]]];apply (proj2 Common);repeat split;auto;now exists P.
- - rewrite Common;split;intros [C [Rdecodes [P D]]];repeat split;auto;exists P;intuition discriminate.
+ exact Common.
 Qed.

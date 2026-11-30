@@ -1,18 +1,14 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute
- memory.FlatMemory memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Image Rows Return TailWrites.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition copy : list line :=
- [(639,4%nat,LoadY 0 (Address 6 None 0));(643,4%nat,Load64 0 (Address 6 None 32));
-  (647,5%nat,StoreY 0 (Address 3 (Some (1%nat,1)) 0));
-  (652,5%nat,Store64 0 (Address 3 (Some (1%nat,1)) 32))].
+ ltac:(InstructionRoute.decoded_lines Image.local_code 639%nat 4%nat).
 Definition advance : list line :=
- [(657,4%nat,LeaG 0 (Address 6 None 40));(661,3%nat,Compare 6 7);
-  (664,4%nat,MoveBelow 6 0);(668,3%nat,Add32 1 40);
-  (671,6%nat,Compare32 1 320);(677,2%nat,Branch ScalarBytes.Unequal (-40))].
+ ltac:(InstructionRoute.decoded_lines Image.local_code 657%nat 6%nat).
 Lemma linked_body text : TailWrites.bound text -> linked text copy /\ linked text advance.
 Proof.
  intros B;unfold TailWrites.bound,TailWrites.listing in B.
@@ -132,11 +128,9 @@ Proof.
 Qed.
 
 Definition start : list line :=
- [(56,4%nat,CompareImm 12 8);(60,6%nat,Branch ScalarBytes.Below (610-66));(610,8%nat,Store64 12 (Address 4 None 928));
-  (618,3%nat,CopyG 6 3);(621,4%nat,LeaG 0 (Address 12 (Some (12%nat,4)) 0));
-  (625,5%nat,LeaG 7 (Address 3 (Some (0%nat,8)) (-40)));(630,4%nat,LeaG 3 (Address 4 None 0));
-  (634,3%nat,Zero32 12);(637,2%nat,Zero32 1)].
-Definition jump : list line := [(679,5%nat,ScalarBytes.Jump (82-684))].
+ ltac:(InstructionRoute.decoded_path Image.local_code ([(56,2);(610,7)]%nat)).
+Definition jump : list line :=
+ ltac:(InstructionRoute.decoded_lines Image.local_code 679%nat 1%nat).
 
 Lemma started o text frame base n s c : linked text start -> 1<=n<8 ->
  fits64 base (40*n) -> fits64 frame 960 -> regs s 4%nat=frame ->
@@ -183,12 +177,3 @@ Proof.
  exact (run_append _ _ _ _ _ (run_append _ 9 _ _ _ R 80 _ _ Copy) 1 _ _ (jumped o text t cf Jump)).
 Qed.
 
-Definition row_index e j := Nat.min j (Scatter.count e-1).
-Lemma live_row e j : (0<Scatter.count e)%nat -> (row_index e j<Scatter.count e)%nat.
-Proof. unfold row_index;lia. Qed.
-Lemma own_row e j : (j<Scatter.count e)%nat -> row_index e j=j.
-Proof. unfold row_index;intros;apply Nat.min_l;lia. Qed.
-Lemma source_row e j : (0<Scatter.count e)%nat ->
- source (regs e 7%nat) (regs e 6%nat) j=regs e 7%nat+40*Z.of_nat(row_index e j).
-Proof. unfold row_index,source,Scatter.count;intros;rewrite Nat2Z.inj_min,Nat2Z.inj_sub by lia.
- rewrite Z2Nat.id by lia;reflexivity. Qed.

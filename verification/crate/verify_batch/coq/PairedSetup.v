@@ -1,27 +1,25 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.FlatMemory
- memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory
+ sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare SetupTail.
 From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderProduct DecoderFrame PrepareCopies.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition selector:list line := [(73,3%nat,Copy32 13 0);(76,4%nat,Compare32 12 2);
- (80,2%nat,Branch Unequal (168-82));(82,7%nat,LeaG 7 (Address 3 None 1280));
- (89,7%nat,Add64 6 256);(96,5%nat,CallRelative (244-101))].
+Definition selector : list line := ltac:(InstructionRoute.decoded_lines text 73%nat 6%nat).
 Lemma selector_bytes : linked text selector.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. exact (proj1 (InstructionRoute.read_lines_linked text 6 73 selector eq_refl)). Qed.
 Definition next_input bias:=segment (base bias) text 6.
 
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Lemma switch pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma switch pol bias e p : LoadedImage.environment pol bias e ->
  finished false pol bias e p -> exists q,next_input bias p=Some q /\ setup true pol bias e q /\
  preserved (fun x=>~span (link_slot pol e) 8 x) (mem(machine p)) (mem(machine q)).
 Proof.
- intros P Image [PC [A [SP [DI [Raw [Env C]]]]]].
+ intros Site [PC [A [SP [DI [Raw [Env C]]]]]];pose proof Site as [P Image].
  destruct Env as [BX BP SI N Back Data Signs].
  set (o:=base bias) in *;set (slot:=link_slot pol e) in *;set (s:=machine p) in *.
  destruct(scratch_ok _ P) as [[L H] _];destruct(Return.stack_ok _ P) as [[SL SH] _].
@@ -48,8 +46,7 @@ Proof.
    replace (o+244-o) with 244 by ring;reflexivity. }
  assert (Safe:confined (writable e) [w]) by
    (constructor;[intros x X;change (slot<=x<slot+8) in X;left;unfold span;lia|constructor]).
- destruct(mapped_now _ _ _ Image _ _ _ A (decode_in pol)) as [Map Away].
- destruct(at_segment _ _ _ o text _ 73 _ _ A PC Map Away R Safe) as [Next Paid].
+ destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available Image (decode_in pol)) A PC R Safe) as [Next Paid].
  assert (Memory:mem child=store_word (mem s) slot (o+101)).
  { unfold child,ready,pointed,signed;cbn [push push_words set set_regs with_zf with_words mem regs put Nat.eqb];now rewrite Push. }
  assert (Regs:regs child=put (put (put (put (regs s) 13 (regs s 0%nat mod 2^32)) 7 (point e true)) 6 (source e true)) 4 slot).
@@ -74,12 +71,12 @@ Definition observe_pair bias p bank:=bind (observe bias p bank) (fun a=>
  bind (next_input bias (in_decoder a)) (fun next=>option_map (Chunks a) (input_setup bias next (masks a)))).
 Definition paired pol bias e r:=post false pol bias e (public_key r) /\ post true pol bias e (signature_r r).
 
-Theorem from_decoder pol bias e p bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e p bank : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> entry pol bias e p -> exists r,observe_pair bias p bank=Some r /\ paired pol bias e r.
 Proof.
- intros P I Al Entry;destruct(SetupTail.from_decoder _ _ _ _ bank P I Al Entry) as [a [A Done]].
- destruct(switch _ _ _ _ P I (proj2 Done)) as [next [N [Start _]]].
- destruct(SetupTail.from_setup true _ _ _ _ (masks a) P I Al Start) as [b [B Result]].
+ intros Site Al Entry;destruct(SetupTail.from_decoder _ _ _ _ bank Site Al Entry) as [a [A Done]].
+ destruct(switch _ _ _ _ Site (proj2 Done)) as [next [N [Start _]]].
+ destruct(SetupTail.from_setup true _ _ _ _ (masks a) Site Al Start) as [b [B Result]].
  exists (Chunks a b);split;[unfold observe_pair;rewrite A;cbn [bind];rewrite N;cbn [bind];now rewrite B|exact (conj Done Result)].
 Qed.
 End Iteration.

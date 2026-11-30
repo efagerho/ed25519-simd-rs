@@ -1,12 +1,12 @@
 From Coq Require Import ZArith Lia List.
-From Machine Require Import memory.ByteMemory execution.LinkedCalls execution.MaskTrace.
+From Machine Require Import sym.regions.ByteMemory sym.cursors.LinkedCalls sym.masks.MaskTrace.
 From ProofArithmetic Require Import Radix.
 From Curve25519 Require Import Field Scalar Edwards Radix51.
 From Curve25519.group Require Import PrimeField Affine Representation Decompression SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Scalar Require Import ScalarSpec.
 From Ed25519Simd.FullLadder Require Import Operands.
-From Ed25519Simd.FullLadder Require Audit Object LinkedBytes.
+From Ed25519Simd.FullLadder Require Audit ScheduleProof LinkedBytes.
 From Ed25519Simd.Radix16 Require Audit Object LinkedBytes.
 Local Open Scope Z_scope.
 
@@ -39,7 +39,7 @@ Record observation (full:bool) slide s l mid out B A ip : Prop := {
   entry_inputs : call_inputs full slide s l B A;
   digest_call : reduce_call slide s ip mid;
   digit_handoff : passes_digits s l mid;
-  ladder_call : F.execution slide l full out
+  ladder_call : FullLadder.ScheduleProof.execution slide l full out
 }.
 
 Lemma product_returns full slide s l B A :
@@ -50,7 +50,7 @@ Proof.
   intros Inputs Handoff. destruct Inputs as [P W PL T I V].
   destruct (D.run_correct _ _ _ _ Ed25519Simd.Radix16.Object.assembled_digest_to_radix16_correct
     slide s P W) as [mid [Run _]].
-  destruct (F.full_product Ed25519Simd.FullLadder.Object.assembled_full_ladder_correct
+  destruct (FullLadder.ScheduleProof.full_product Ed25519Simd.FullLadder.ScheduleProof.component_checks
     slide l full B A PL T I V) as [[out Exec] _].
   exists mid, out, (read_word (LinkedCalls.mem s) (LinkedCalls.regs s 4%nat)).
   constructor; [constructor; assumption | exact Run | eapply Handoff; exact Run | exact Exec].
@@ -65,7 +65,7 @@ Proof.
  destruct (D.run_correct _ _ _ _ Ed25519Simd.Radix16.Object.assembled_digest_to_radix16_correct
     slide s P W) as [v [_ [Unique [_ [_ [_ [_ Digits]]]]]]].
  destruct (Unique _ _ Run) as [_ ->].
- destruct (F.full_product Ed25519Simd.FullLadder.Object.assembled_full_ladder_correct
+ destruct (FullLadder.ScheduleProof.full_product Ed25519Simd.FullLadder.ScheduleProof.component_checks
   slide l full B A PL T I V) as [_ Result].
  destruct (Result out LRun) as [Bound [Reps _]]. split;[exact Bound|].
  intros j J. specialize (Reps j J). rewrite Dig in Reps by exact J.

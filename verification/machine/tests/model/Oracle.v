@@ -1,5 +1,6 @@
 From Coq Require Import ZArith List Bool Strings.String Numbers.DecimalString.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
+From Machine.core Require Bits State Instr Encode Decode Step.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -26,3 +27,45 @@ Definition prediction (i : instruction) overrides (base : nat) disp memory :=
   let output lane := run (load lane) [i] (initial overrides lane) (fst i) in
   if encodable i then String.append (numbers (encode i))
     (String.append "|" (numbers (map output (seq 0 8)))) else "invalid"%string.
+
+(* The same cases on the core machine. The instruction's bytes are placed in
+   memory, fetched, decoded and executed by [Step.step]; the conformance
+   backends compare these bytes with Intel XED and these lanes with hardware.
+   The legacy prediction above must agree, or the row reports a mismatch. *)
+Module C.
+Import Bits State Instr Encode Decode Step.
+
+(* Code at [code_at]; every general register holds [data_base]; the eight
+   memory qwords sit at [data_base + disp]. The two areas cannot overlap. *)
+Definition code_at : Z := 4096.
+Definition data_base : Z := 2^32.
+Definition start (bytes : list Z) overrides (disp : Z) (memory : list Z) : state :=
+  State code_at (fun _ => data_base) (fun z j => initial overrides j z) (fun _ _ => false)
+        None None
+        (fun x =>
+           let c := x - code_at in
+           let d := x - (data_base + disp) in
+           if (0 <=? c) && (c <? Z.of_nat (List.length bytes)) then nth (Z.to_nat c) bytes 0
+           else if (0 <=? d) && (d <? 64) then byte_of (nth (Z.to_nat (d / 8)) memory 0) (d mod 8)
+           else 0).
+
+Definition prediction (i : instruction) overrides (base : nat) (disp : Z) (memory : list Z) : string :=
+  match Instructions.to_core i with
+  | None => "invalid"%string
+  | Some c =>
+      if valid c then
+        let bytes := encode c in
+        match step open (start bytes overrides disp memory) with
+        | Some t =>
+            String.append (numbers bytes)
+              (String.append "|" (numbers (map (lane t (fst i)) (seq 0 8))))
+        | None => "stuck"%string
+        end
+      else "invalid"%string
+  end.
+End C.
+
+Definition checked_prediction (i : instruction) overrides (base : nat) disp memory : string :=
+  let legacy := prediction i overrides base disp memory in
+  let core := C.prediction i overrides base disp memory in
+  if String.eqb legacy core then core else String.append "mismatch " (String.append legacy (String.append " / " core)).

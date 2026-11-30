@@ -1,6 +1,8 @@
 From Coq Require Import ZArith List Bool Lia.
-From Machine Require Import isa.X86 isa.Instructions execution.LinkedCalls.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls.
 From Ed25519Simd.Decode Require Import Image Glue.
+From Machine Require sym.assembly.ProgramLayout.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
 Inductive callee := Setup | PairedPower | SinglePower | Finish.
@@ -16,15 +18,13 @@ Definition ops := [
  Mov true 6 4;Call SinglePower;Mov true 7 3;Mov true 6 4;Mov false 9 13;Call Finish;
  CmpTwo;Jne 0xe4;Mov false 13 0;Lea 7 3 1280;Lea 6 4 320;Mov false 9 14;Call Finish;
  ShiftMask;OrMask;Lea 4 5 (-32);Pop 14;Pop 13;Pop 12;Pop 3;Pop 5;Upper;Ret].
-Definition rex wide r b := 0x40+(if wide:bool then 8 else 0)+4*(Z.of_nat r/8)+Z.of_nat b/8.
 Definition encoding h p cmd : fragment := match cmd with
- | Push r=>fixed(reg_byte 0x50 r) | Pop r=>fixed(reg_byte 0x58 r)
- | Mov w d s=>fixed([rex w s d;0x89;modrm 3 (Z.of_nat s) (Z.of_nat d)])
+ | Push r=>fixed(Encode.encode (Instr.PUSH (ProgramLayout.gpr_nat r))) | Pop r=>fixed(Encode.encode (Instr.POP (ProgramLayout.gpr_nat r)))
+ | Mov w d s=>fixed(Encode.encode (Instr.MOVrr (if w then Instr.W64 else Instr.W32) (ProgramLayout.gpr_nat d) (ProgramLayout.gpr_nat s)))
  | Lea d b offset=>let short:=(-128<=?offset)&&(offset<?128) in
-   fixed([rex true d b;0x8d;modrm (if short then 1 else 2) (Z.of_nat d) (Z.of_nat b)]++
-      (if Nat.eqb b 4 then [0x24] else [])++(if short then [offset mod 256] else le32 offset))
+   fixed(Encode.encode (Instr.LEA (ProgramLayout.gpr_nat d) (Instr.Mem (ProgramLayout.gpr_nat b) None (if short then Instr.Disp8 offset else Instr.Disp32 offset))))
  | Align=>fixed [0x48;0x83;0xe4;0xc0]
- | Adjust sub r n=>fixed ([0x48;0x81;modrm 3 (if sub then 5 else 0) (Z.of_nat r)]++le32 n)
+ | Adjust sub r n=>fixed (Encode.encode (Instr.ALUri (if sub then Instr.Sub else Instr.Add) Instr.W64 (ProgramLayout.gpr_nat r) n Instr.Imm32))
  | Constants=>constants h | Call c=>invoke(match c with Setup=>0xf4 | PairedPower=>p | SinglePower=>0x7f1 | Finish=>0x385 end)
  | CmpTwo=>fixed [0x41;0x83;0xfc;2] | Jne dest=>short 0x75 dest | Jump dest=>short 0xeb dest
  | ShiftMask=>fixed [0xc1;0xe0;8] | OrMask=>fixed [0x44;0x09;0xe8]

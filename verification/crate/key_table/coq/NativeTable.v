@@ -1,5 +1,5 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Decode Require Decode.
@@ -39,10 +39,7 @@ Proof.
 Qed.
 
 Lemma cache_ext a b : (forall i,(i<20)%nat -> a i=b i) -> scalar_cache false a=scalar_cache false b.
-Proof.
- intro E;unfold scalar_cache,cache_from_fields;f_equal;try match goal with |-Some _=Some _=>f_equal end;
- apply Radix51.limbs_ext;intros;apply E;lia.
-Qed.
+Proof. apply (scalar_cache_ext _ _ false). Qed.
 
 Lemma preserve base w before after :
  preserved (fun x=>base<=x<base+21760) before after -> contents base w before -> contents base w after.
@@ -59,10 +56,13 @@ Proof.
 Qed.
 
 (* The consumer indexes a lane-major array with the signed digit biased by 8. *)
-Theorem signed_entry base w m j d : contents base w m -> cache_bounds false w ->
- (j<8)%nat -> -8<=d<=8 -> let row i:=read_word m (slot base j d i) in
+Definition signed_value w j d (row:nat->Z) :=
  (forall i,(i<20)%nat -> 0<=row i<2^52) /\
  forall P,seed w j P -> represents_cache (scalar_cache false row) (scale d P).
+
+Theorem signed_entry base w m j d : contents base w m -> cache_bounds false w ->
+ (j<8)%nat -> -8<=d<=8 -> let row i:=read_word m (slot base j d i) in
+ signed_value w j d row.
 Proof.
  intros [Center Rows] Bound J D row.
  assert (Slot:forall k sign, d=(if sign:bool then k else -k) ->

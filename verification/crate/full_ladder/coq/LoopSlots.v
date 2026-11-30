@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds execution.WordSemantics abi.SysV abi.FrameSlots
- memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics sym.regions.RegionResult.
+From Ed25519Simd.routes Require Import FrameSlots.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.FullLadder Require Import LinkedBytes LoopFrame.
 Local Open Scope Z_scope.
 

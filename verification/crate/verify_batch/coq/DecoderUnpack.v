@@ -1,8 +1,9 @@
 From Coq Require Import List ZArith Znumtheory Bool Lia.
-From Machine Require Import isa.Instructions isa.QwordRegister execution.ScalarBytes execution.LinkedCalls
- execution.WordBounds execution.WordSemantics execution.InstructionRoute execution.LinkedRun execution.MappedFetch
- memory.MemoryGeometry memory.ByteMemory memory.WriteTrace.
-From Machine Require execution.MaskTransfer execution.QwordBlock.
+From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.cursors.ScalarBytes sym.cursors.LinkedCalls
+ sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.InstructionRoute sym.cursors.LinkedRun sym.cursors.MappedFetch
+ sym.regions.MemoryGeometry sym.regions.ByteMemory core.theory.WriteTrace.
+From Machine Require sym.masks.MaskTransfer.
+From Ed25519Simd.routes Require QwordBlock.
 From Ed25519Simd.Decode Require Unpack.
 From Curve25519 Require Radix51Digits.
 From Ed25519Simd.VerifyBatch Require DecoderWords DecoderFrame.
@@ -25,13 +26,13 @@ Proof.
  set (m:=mem(machine p)) in *;set (a:=MaskTransfer.Signs 2 6);set (b:=MaskTransfer.ToEax 2).
  assert (A:mapped m (ip p) (MaskTransfer.encoding a)).
  { rewrite PC;exact (MaskTransfer.subimage _ _ _ 355 (MaskTransfer.encoding a) Map ltac:(change (361<=2984)%nat;lia) ltac:(vm_compute;reflexivity)). }
- unfold take_signs;fold a b;rewrite (MaskTransfer.fetched a p ks eq_refl A);cbn [a MaskTransfer.effect];fold a.
+ unfold take_signs;fold a b;rewrite (MaskTransfer.fetched a p ks eq_refl A ltac:(change (MemoryGeometry.fits64 (ip p) 6);rewrite PC;unfold MemoryGeometry.fits64;lia));cbn [a MaskTransfer.effect];fold a.
  set (q:=Cursor _ _ _ _).
  assert (Middle:ip q=o+361).
  { unfold q;cbn [ip];rewrite PC;change (word(o+355+6)=o+361);rewrite word_fits by (unfold word64;lia);ring. }
  assert (B:mapped (mem(machine q)) (ip q) (MaskTransfer.encoding b)).
  { rewrite Middle;exact (MaskTransfer.subimage _ _ _ 361 (MaskTransfer.encoding b) Map ltac:(change (365<=2984)%nat;lia) ltac:(vm_compute;reflexivity)). }
- rewrite (MaskTransfer.fetched b q _ eq_refl B);do 2 eexists;split;[reflexivity|].
+ rewrite (MaskTransfer.fetched b q _ eq_refl B ltac:(change (MemoryGeometry.fits64 (ip q) 4);rewrite Middle;unfold MemoryGeometry.fits64;lia));do 2 eexists;split;[reflexivity|].
  cbn [b MaskTransfer.effect ip log regs set set_regs machine with_words put Nat.eqb];unfold q;
  cbn [cpu_state ip machine log regs vectors mem set set_regs put Nat.eqb];rewrite PC.
  split;[change (word(word(o+355+6)+4)=o+365);rewrite (word_fits (o+355+6)),word_fits by (unfold word64;lia);ring|].
@@ -48,7 +49,7 @@ Definition ops : list operation :=
   Arithmetic(2%nat,And 4 29);Arithmetic(4%nat,Shr 6 12);
   Arithmetic(0%nat,And 0 29);Arithmetic(1%nat,And 1 29);Arithmetic(3%nat,And 3 29);Arithmetic(4%nat,And 4 29)].
 Lemma bound : linked DecoderFrame.code (route 365 ops).
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Lemma word_mask x : Unpack.masked (word x)=Unpack.masked x.
 Proof. unfold Unpack.masked,word;rewrite !Z.land_ones by lia.
@@ -69,7 +70,7 @@ Proof.
  change (DecoderWords.result_reg 0) with 0%nat in A;change (DecoderWords.result_reg 1) with 4%nat in B;
  change (DecoderWords.result_reg 2) with 2%nat in C;change (DecoderWords.result_reg 3) with 6%nat in D.
  rewrite Values;destruct i as [|[|[|[|[|i]]]]];try lia.
- all: cbv beta iota zeta delta [ops lane lane_step bits put Nat.eqb Logic.vpandq Unpack.unpack Radix51Digits.five];
+ all: cbv beta iota zeta delta [ops lane lane_step bits put Nat.eqb Unpack.unpack Radix51Digits.five];
    rewrite ?A,?B,?C,?D,(Mask j J);
    unfold Unpack.splice;first [apply word_mask|reflexivity].
 Qed.

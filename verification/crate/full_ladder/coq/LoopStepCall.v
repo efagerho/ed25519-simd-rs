@@ -1,14 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.StoreHistory
- memory.MemoryGeometry memory.FlatMemory memory.ByteMemory memory.WriteTrace abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.StoreHistory
+ sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace sym.regions.RegionResult.
 From Ed25519Simd.FullLadder Require Import LinkedBytes Program Native Audit LoopFrame.
 From Ed25519Simd.FullLadder Require LoopStage LoopStageCall LoopSlots.
 Import ListNotations. Local Open Scope Z_scope.
-Definition path (last:bool):list line:=[(853,3%nat,CopyG 7 3);(856,3%nat,CopyG 6 4);(859,2%nat,Zero32 2);
- (861,4%nat,Compare32 15 1);(865,2%nat,Branch Unequal 3)]++
- (if last then [(867,3%nat,Load32 2 (Address 5 None (-56)))] else [])++
- [(870,5%nat,CallRelative (L.wrapper_pc-(entry_pc+875)))].
+Definition path (last:bool):list line:=if last then
+ ltac:(InstructionRoute.decoded_call symbol_bytes 853%nat 7%nat (L.wrapper_pc-(entry_pc+875)))
+ else ltac:(let route:=constr:(ltac:(InstructionRoute.decoded_path symbol_bytes
+                      ([(853,5);(870,1)]%nat)) : list line) in
+            InstructionRoute.name_call route (L.wrapper_pc-(entry_pc+875))).
 Lemma image last:linked symbol_bytes (path last).
 Proof. destruct last;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition last s:=(regs s 15%nat mod 2^32=?1).
@@ -62,7 +63,7 @@ Proof.
  assert (Safe:confined (LoopStageCall.slot s) [push_store slide s]).
  { constructor;[intros x X;change (base_of s-8<=x<base_of s-8+8) in X;unfold LoopStageCall.slot;lia|constructor]. }
  destruct(loaded_images _ _ P _ _ (or_introl eq_refl)) as [Fits _].
- pose proof(LoopStage.outside_image _ _ _ _ P (or_introl eq_refl)) as Sep.
+ pose proof(LoopFrame.outside_image _ _ _ _ P (or_introl eq_refl)) as Sep.
  destruct(StoreHistory.segment_checked _ _ _ _ _ _ _ _ PC Map
    ltac:(intros x X H;apply (Sep x X),(LoopStageCall.slot_work _ _ H)) R Safe) as [Run Hist].
  eexists;split;[exact Run|constructor];try exact Args;try exact G;try exact Hist.

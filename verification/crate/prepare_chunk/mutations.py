@@ -18,8 +18,6 @@ CASES = (
     ("shift the R mask by seven", "Common", "c1 e8 08", "c1 e8 07"),
     ("select the next lane's table", "Common", "00 0e a0 18", "a0 18 a0 18"),
     ("emit 255 for true", "Common", "62 f2 7d 48 1c c0", "90 90 90 90 90 90"),
-    ("skip weak-key filtering on success", "Strict", "85 c0 74 16", "85 c0 75 16"),
-    ("invert the strict return", "Strict", "0f 95 c0", "0f 94 c0"),
 )
 
 
@@ -44,13 +42,13 @@ def check(elf, audit, work):
         compile_module(work, FLAGS, ns, "Object", reject=True)
         print(f"Public preparation theorem rejected mutation: {description}", flush=True)
 
-    # Exercise the meaning independently of the byte comparison. Keep both
-    # ELF images intact and invert the public eligibility-byte specification.
+    # Exercise the meaning independently of the byte comparison. Keep the
+    # ELF image intact and invert the public eligibility-byte specification.
     _, modules = symbol_inputs(elf, dest, ENTRIES)
     for name in modules:
         compile_module(work, FLAGS, ns, name)
     source = dest / "Audit.v"
-    expected = "m (selected p+64+Z.of_nat j)=1 <-> accepts mode p j"
+    expected = "m (selected p+64+Z.of_nat j)=1 <-> accepts p j"
     original = source.read_text()
     if original.count(expected) != 1:
         raise ValueError("missing public eligibility-byte specification")

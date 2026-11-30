@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import abi.SysV execution.Blocks execution.WordBounds execution.WordSemantics execution.LinkedCalls
- execution.LinkedRun execution.LocatedReturn memory.ByteMemory memory.FlatMemory memory.MemoryTrace.
+From Machine Require Import sym.regions.RegionResult sym.regions.Blocks sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.LinkedCalls
+ sym.cursors.LinkedRun sym.regions.RegionCursor sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryTrace.
 From Ed25519Simd.Pow2 Require Import Pow2ABI Pow2Bytes Pow2Memory.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare DecoderPower PowerWrites.
 Import ListNotations. Local Open Scope Z_scope.
@@ -27,7 +27,7 @@ Proof.
  assert (G:forall i,regs(machine q) i=LinkedCalls.decode loc (gpr(fst(final_state r)) i)).
  { intro i;rewrite Export;reflexivity. }
  assert (Kept:forall i,In i sysv_saved -> regs(machine q) i=regs(machine p) i).
- { intros i InReg;rewrite G,(SysV.saved_registers Cert i InReg);cbn [sysv_saved In] in InReg;
+ { intros i InReg;rewrite G,(RegionResult.saved_registers Cert i InReg);cbn [sysv_saved In] in InReg;
    destruct InReg as [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]];apply word_fits,Before. }
  assert (Stack:regs(machine q) 4%nat=link_slot pol e+8).
  { pose proof(restored_stack Cert) as R.

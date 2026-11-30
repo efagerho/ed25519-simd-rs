@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordBounds abi.SysV
- memory.FlatMemory memory.ByteMemory memory.WriteTrace.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.regions.RegionResult
+ sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
+From Ed25519Simd.routes Require FramePointer.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage.
@@ -33,7 +33,7 @@ Proof.
        (ScoreBuffers.operands _ _ (CandidateEntry.buffers _ _ _ _ Entry)))].
      intros x X;apply (CandidateReturn.parent _ _ _ Ret);destruct(scratch_stack _ P);
      unfold CandidateFrame.outside,CandidateDigest.dst,CandidateDigest.top,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top,Rows.frame,sp,
-       BatchDecode.point,BatchDecode.point_offset,FlatMemory.disjoint,span in *;lia.
+       BatchDecode.point,BatchDecode.point_offset,ByteRanges.disjoint,span in *;lia.
 Qed.
 
 Lemma keep_points pol e s t : preserved (fun x=>span (ScoreFrame.buffer e) 1280 x \/ span (BatchDecode.point e true) 1280 x)

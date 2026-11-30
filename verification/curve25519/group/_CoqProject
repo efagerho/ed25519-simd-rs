@@ -13,3 +13,4 @@ PointDecoding.v
 DoubleScalar.v
 BatchInversion.v
 DecompressionDigits.v
+PointAdmission.v

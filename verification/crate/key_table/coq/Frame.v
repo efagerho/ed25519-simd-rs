@@ -1,15 +1,18 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Znumtheory Lia.
-From Machine Require Import isa.X86 execution.LinkedCalls execution.LinkedRun abi.RegisterSpill memory.MemoryGeometry memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun core.theory.RegisterSpill sym.regions.MemoryGeometry sym.regions.FlatMemory.
+From Machine Require sym.assembly.ProgramLayout.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition saves := [3;12;13;14;15]%nat.
 Definition allocation := 960.
 Definition saved_size := 8*Z.of_nat(S(length saves)).
-Definition prologue := [0x55;0x48;0x89;0xe5] ++ flat_map (reg_byte 0x50) saves ++
- [0x48;0x83;0xe4;0xc0;0x48;0x81;0xec] ++ le32 allocation.
+Definition prologue := [0x55;0x48;0x89;0xe5] ++ flat_map (fun r=>Encode.encode (Instr.PUSH (ProgramLayout.gpr_nat r))) saves ++
+ [0x48;0x83;0xe4;0xc0;0x48;0x81;0xec] ++ Bits.le_bytes 4 allocation.
 Definition epilogue :=
  [0x48;0x8d;0x65;(-8*Z.of_nat(length saves)) mod 256] ++
- flat_map (reg_byte 0x58) (rev saves) ++ [0x5d;0xc5;0xf8;0x77].
+ flat_map (fun r=>Encode.encode (Instr.POP (ProgramLayout.gpr_nat r))) (rev saves) ++ [0x5d;0xc5;0xf8;0x77].
 Definition align64 sp := sp-sp mod 64.
 Definition staging sp := align64(sp-saved_size)-allocation.
 (* RSP immediately before CALL is 64-aligned. The cached-add frame saves

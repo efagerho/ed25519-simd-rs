@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordBounds execution.MappedFetch
- execution.VectorProcedure memory.FlatMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.CursorSegment sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.cursors.MappedFetch.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes.
 From Ed25519Simd.KeyTable Require Frame ObjectBytes CachedBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -37,6 +38,14 @@ Record loaded_images images root bias e :Prop:=Loaded {
 }.
 Arguments symbols {images} root bias e _ a bs _.
 Definition loaded:=loaded_images children.
+
+(* Every internal call uses the same frame geometry and linked images. *)
+Record environment root bias e : Prop := Environment {
+ site_placement : placement e;
+ site_images : loaded root bias e
+}.
+Arguments site_placement {root bias e} _.
+Arguments site_images {root bias e} _.
 Definition origin:=ObjectBytes.address.
 Definition text:=ObjectBytes.symbol_bytes.
 Definition base bias:=bias+origin.
@@ -47,13 +56,14 @@ Lemma helper_in:In(HelperBytes.address,HelperBytes.symbol_bytes) children. Proof
 Lemma decoder_in:In(DecoderBytes.address,DecoderBytes.symbol_bytes) children. Proof. now right;left. Qed.
 Lemma cached_in:In(CachedBytes.address,CachedBytes.symbol_bytes) children. Proof. now do 3 right;left. Qed.
 
+Lemma builder_available {root bias e} (images:loaded root bias e) :
+ available root (writable e) (base bias) text.
+Proof. exact (proj2 (symbols _ _ _ images _ _ builder_in)). Qed.
+
 Lemma mapped_now root bias e : loaded root bias e -> forall p a bs,
  accounted root (writable e) p -> In (a,bs) children ->
  mapped (mem(machine p)) (bias+a) bs /\ (forall x,bias+a<=x<bias+a+Z.of_nat(length bs)->~writable e x).
-Proof.
- intros I p a bs Acc C;destruct(symbols _ _ _ I _ _ C) as [_ [Map Sep]].
- split;[exact (image_after _ _ _ _ _ Acc Map Sep)|exact Sep].
-Qed.
+Proof. intros I p a bs Acc Code;exact (CursorSegment.current (proj2 (symbols _ _ _ I _ _ Code)) Acc). Qed.
 Lemma mapped_word root bias e : loaded root bias e -> forall a bs, In(a,bs) children ->
  0<Z.of_nat(length bs) -> word64(bias+a).
 Proof. intros I a bs C N;destruct(proj1(symbols _ _ _ I _ _ C));unfold word64;lia. Qed.
@@ -61,10 +71,4 @@ Lemma stack_available e : placement e -> VectorProcedure.stack_ok (stack_area e)
 Proof.
  intros P;destruct(stack_fit _ P);unfold VectorProcedure.stack_ok,stack_area;cbn [bottom ceiling].
  split;[lia|split;[lia|intros x X;apply (permits _ P);left;unfold region in X;cbn [bottom ceiling] in X;unfold span;lia]].
-Qed.
-
-Lemma apart a n b m : 0<n -> 0<m -> (forall x,b<=x<b+m -> ~(a<=x<a+n)) -> disjoint a n b m.
-Proof.
- intros N M Ex;unfold disjoint. destruct (Z_le_dec (a+n) b);[auto|right].
- destruct (Z_le_dec (b+m) a);[auto|]. exfalso;apply (Ex (Z.max a b));lia.
 Qed.

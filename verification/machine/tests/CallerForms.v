@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import isa.ProgramLayout.
-From Machine Require execution.Blocks.
+From Machine Require Import sym.assembly.ProgramLayout.
+From Machine Require sym.regions.Blocks.
 From Machine Require tests.Control tests.Mixed tests.Prologue tests.Aligned.
 Import ListNotations.
 Open Scope Z_scope.
@@ -16,16 +16,15 @@ Definition scalar_form op :=
   | MovRaxImm32 _ => MovRaxImm32 0
   | BroadcastRax _ => BroadcastRax 0
   | AdjustRsp sub _ => AdjustRsp sub 0
-  | LeaR8Rsp d => LeaR8Rsp (Z.sgn d)
+  | Lea dst base d => Lea dst base (Z.sgn d)
   | Test32 r _ => Test32 r 0 | Cmp32Imm8 r _ => Cmp32Imm8 r 0
-  | DecEcx => DecEcx
+  | Dec32 r => Dec32 r
   | LoadZmm _ base d => LoadZmm 0 base (Z.sgn d)
   | StoreZmm _ base d => StoreZmm 0 base (Z.sgn d)
   | VectorCode id => VectorCode id
   | ZeroUpper => ZeroUpper
   | MovReg d s => MovReg d s
   | AlignRsp64 => AlignRsp64
-  | LeaR8Rsi d => LeaR8Rsi (Z.sgn d)
   end.
 
 Definition op_forms p op : list form :=

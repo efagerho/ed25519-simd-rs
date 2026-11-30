@@ -1,14 +1,14 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds execution.WordSemantics
- execution.ScalarBytes execution.MappedFetch execution.FrameInstructions
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
-From Machine Require isa.VectorMoves execution.IndexedLoads.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.FrameInstructions
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
+From Machine Require sym.assembly.VectorMoves sym.packing.IndexedLoads.
 From Ed25519Simd.VerifyBatch Require Import Routing.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition input i : line := (length (IndexedLoad.encode i),VectorMove (VectorMoves.Input i)).
 Definition output (f:nat) : line := let d:=512+64*Z.of_nat f in
- (length (Move.encode_store f 4 d),VectorMove (VectorMoves.Output f 4 d)).
+ (length (VectorMoves.encoding (VectorMoves.Output f 4 d)),VectorMove (VectorMoves.Output f 4 d)).
 Definition inputs := map input transpose.
 Definition publish := map output (seq 0 4).
 

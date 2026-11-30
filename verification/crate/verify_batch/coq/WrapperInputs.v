@@ -1,5 +1,5 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.FlatMemory sym.regions.ByteMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Rows Return.
 From Ed25519Simd.VerifyBatch Require CallerSpills TailCopy.
 From Ed25519Simd.VerifyBatch Require BatchWindow.

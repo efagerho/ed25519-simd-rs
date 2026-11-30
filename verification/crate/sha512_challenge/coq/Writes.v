@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.WordSemantics memory.ByteMemory memory.FlatMemory
-  memory.WriteTrace memory.RowWrites memory.PackedWrites.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.ByteMemory sym.regions.FlatMemory
+  core.theory.WriteTrace core.theory.RowWrites sym.packing.PackedWrites.
 From Ed25519Simd.Sha512Challenge Require Import Image Control Block Frame Output Execution Refinement.
 Import ListNotations. Local Open Scope Z_scope.
 

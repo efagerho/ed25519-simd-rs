@@ -1,7 +1,7 @@
-From Machine Require execution.CursorSegment.
+From Machine Require sym.cursors.CursorSegment.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.KeyTable Require ObjectBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
@@ -14,10 +14,10 @@ Definition point e:=scratch e+1024.
 Definition point_words e s:=buffer_words (mem s) (point e).
 Definition tables e:=scratch e+3584.
 Definition frame pol e:=common_top pol e-112.
-Definition code:list line:=[(161,7%nat,LeaG 7 (Address 3 None 1024));(168,7%nat,LeaG 6 (Address 3 None 3584));
- (175,5%nat,Imm32 2 8);(180,5%nat,CallRelative (origin-(site+185)))].
+Definition code : list line :=
+ ltac:(InstructionRoute.decoded_call constr:(CommonBytes.symbol_bytes) 161%nat 4%nat constr:(origin-(site+185))).
 Lemma linked_code : linked CommonBytes.symbol_bytes code.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Lemma image pol:In (origin,KeyTable.ObjectBytes.symbol_bytes) (children pol).
 Proof. apply in_or_app;left;do 8 right;left;reflexivity. Qed.
 
@@ -37,11 +37,11 @@ Record entry pol bias e p q:Prop:=Entry {
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem checked pol bias e before p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked pol bias e before p : LoadedImage.environment pol bias e ->
  EligibleLanes.post pol bias e before p -> regs(machine p) 14%nat<>0 ->
  exists q,enter bias p=Some q /\ entry pol bias e p q.
 Proof.
- intros P I E Live;pose proof(EligibleLanes.destination _ _ _ _ _ E) as PC;unfold EligibleLanes.next in PC;
+ intros Site E Live;pose proof Site as [P I];pose proof(EligibleLanes.destination _ _ _ _ _ E) as PC;unfold EligibleLanes.next in PC;
  rewrite (proj2(Z.eqb_neq _ _) Live) in PC.
  set (o:=bias+site) in *;set (s:=machine p).
  pose proof(EligibleLanes.scratch_base _ _ _ _ _ E) as BX;pose proof(EligibleLanes.stack _ _ _ _ _ E) as SP;fold s in BX,SP.
@@ -62,8 +62,8 @@ Proof.
    rewrite (word_fits _ Dest);replace (bias+origin-o) with (origin-site) by (unfold o;ring);rewrite Slot;reflexivity. }
  assert (Safe:confined (writable e) [w]) by (constructor;[intros x X;left;
    change (frame pol e<=x<frame pol e+8) in X;unfold span,frame,common_top,Rows.frame,sp in *;destruct pol;lia|constructor]).
- destruct (CursorSegment.checked e (writable e) (writable e) o CommonBytes.symbol_bytes 4 p 161 _ _
-   (LoadedImage.symbol_available _ _ _ _ _ _ I (in_common pol)) (fun _ X=>X)
+ destruct (CursorSegment.checked
+   (LoadedImage.symbol_available I (in_common pol)) (fun _ X=>X)
    (conj (EligibleLanes.writes _ _ _ _ _ E) (EligibleLanes.words _ _ _ _ _ E)) PC Run Safe)
    as [Next [[Paid Words] _]].
  set (q:=LinkedRun.finish o p (State(Running(origin-site)) callee (LinkedRun.carry p),[w])) in *.

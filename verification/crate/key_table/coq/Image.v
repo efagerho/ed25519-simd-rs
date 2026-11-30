@@ -1,18 +1,21 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.X86 isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
 From Curve25519 Require Import Radix51.
 From Ed25519Simd.Decode Require Import Kernels Image Glue.
 From Ed25519Simd.KeyTable Require Import Fields Pack Frame.
+From Machine Require sym.assembly.ProgramLayout sym.assembly.VectorMoves.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* Offsets are relative to the ELF entry. Each fragment must stop exactly at
    the start of the next block, including at every branch destination. *)
-Definition near (op:list Z) target : fragment := fun pc=>op++le32(target-pc-Z.of_nat(length op)-4).
+Definition near (op:list Z) target : fragment := fun pc=>op++Bits.le_bytes 4(target-pc-Z.of_nat(length op)-4).
 Definition keep start := group (map (fun i=>alu (start+i)%nat (Instructions.Copy i)) (seq 0 5)).
 Definition linear_ins rhs_coord (v:instruction) := let '(i,op):=v in match op with
  | Add a b=>if (5<=?b)%nat && (b<?10)%nat then
-   rm_memory 1 1 0xd4 i a 12 (320*Z.of_nat rhs_coord+64*Z.of_nat (b-5)) else encode v
- | Sub a b=>rm_memory 1 1 0xfb i a 12 (320*Z.of_nat rhs_coord+64*Z.of_nat (b-5))
+   Encode.encode (Instr.VBIN Instr.VPADDQ i 0 false a (Instr.VMem (VectorMoves.core_mem 64 12 (320*Z.of_nat rhs_coord+64*Z.of_nat (b-5))))) else encode v
+ | Sub a b=>Encode.encode (Instr.VBIN Instr.VPSUBQ i 0 false a (Instr.VMem (VectorMoves.core_mem 64 12 (320*Z.of_nat rhs_coord+64*Z.of_nat (b-5)))))
  | _=>encode v end.
 Definition field_code decoder op := group [
  field_mem false 12 (320*Z.of_nat(source op));
@@ -27,10 +30,10 @@ Definition identity_values := [(0,1);(5,1);(15,2)].
 Definition identity_word i := fold_left (fun (z:Z) kv=>if i=?fst kv then snd kv else z)
                                        identity_values 0.
 Definition write_identity kv := let '(i,z):=kv in
- (if i=?0 then [0x48;0xc7;0] else [0x48;0xc7;0x40;8*i])++le32 z.
-Definition identity_code := group [fixed (rm_memory 1 2 0x7f 0 0 0 0 ++
- rm_memory 1 2 0x7f 0 0 0 64 ++ [0xc5;0xfe;0x7f;0x80]++le32 128);
- fixed(flat_map write_identity identity_values);fixed([0x48;0x05]++le32 table_size++[0xff;0xc9])].
+ (if i=?0 then [0x48;0xc7;0] else [0x48;0xc7;0x40;8*i])++Bits.le_bytes 4 z.
+Definition identity_code := group [fixed (Encode.encode (Instr.VMOVstore false (VectorMoves.core_mem 64 0 0) 0 0) ++
+ Encode.encode (Instr.VMOVstore false (VectorMoves.core_mem 64 0 64) 0 0) ++ [0xc5;0xfe;0x7f;0x80]++Bits.le_bytes 4 128);
+ fixed(flat_map write_identity identity_values);fixed([0x48;0x05]++Bits.le_bytes 4 table_size++[0xff;0xc9])].
 Definition reg_for i := if (i<?10)%nat then (16+i)%nat else if (i<?15)%nat then (i-5)%nat else (i-15)%nat.
 Definition stage := group (map (fun i=>Glue.aligned true (reg_for i) 4 (64*Z.of_nat i)) (seq 0 15)).
 Definition pack_code ops := fixed(flat_map Pack.bytes ops).
@@ -59,16 +62,16 @@ Definition exit_code e := match e with
    | LastMultiple=>group [fixed[0x41;0x83;0xff;8];short 0x74 (loc dst)] end end.
 Definition operations decoder helper cached l := match l with
  | Frame=>group[fixed(Frame.prologue++[0x49;0x89;0xfc;0x4c;0x8d;0xae]++
-   le32 (8*entry_size)++[0x4d;0x89;0xee;0x89;0xd3;0x4c;0x89;0xe8;0x89;0xd1]);alu 0 (Xor 0 0)]
- | Identity=>identity_code | Start=>fixed ([0x41;0xbf]++le32 1)
- | Multiple=>group [fixed([0x49;0x81;0xc5]++le32 entry_size++[0x49;0x81;0xee]++le32 entry_size);
+   Bits.le_bytes 4 (8*entry_size)++[0x4d;0x89;0xee;0x89;0xd3;0x4c;0x89;0xe8;0x89;0xd1]);alu 0 (Xor 0 0)]
+ | Identity=>identity_code | Start=>fixed ([0x41;0xbf]++Bits.le_bytes 4 1)
+ | Multiple=>group [fixed([0x49;0x81;0xc5]++Bits.le_bytes 4 entry_size++[0x49;0x81;0xee]++Bits.le_bytes 4 entry_size);
    constants helper;group(map (field_code decoder) field_order)]
  | Stage=>stage | Select | EndRow=>fixed []
  | Bulk=>pack_code(transpose false) | Single=>pack_code(transpose true)
  | First=>group [indices 28 0x800;indices 29 0x840;indices 30 0x880;
-   fixed([0xb8]++le32 mask++[0xc5;0xf8;0x92;0xc8]);pack_code first]
+   fixed([0xb8]++Bits.le_bytes 4 mask++[0xc5;0xf8;0x92;0xc8]);pack_code first]
  | Remaining=>pack_code rest
- | Advance=>group [fixed([0x4c;0x89;0xe7;0x48;0x89;0xe6;0xba]++le32 1++[0xb9]++le32 1);
+ | Advance=>group [fixed([0x4c;0x89;0xe7;0x48;0x89;0xe6;0xba]++Bits.le_bytes 4 1++[0xb9]++Bits.le_bytes 4 1);
    invoke cached;fixed[0x41;0xff;0xc7]]
  | Restore=>fixed Frame.epilogue end.
 Definition blocks dec helper cached := map (fun l=>(loc l,group[operations dec helper cached l;

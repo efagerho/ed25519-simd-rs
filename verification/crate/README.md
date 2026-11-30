@@ -6,14 +6,13 @@ README for its contract and release audit.
 
 | Routine | What the theorem covers |
 | --- | --- |
-| [verify_batch/](verify_batch/README.md) | Both production entry points, from original signature, key and message bytes to one policy verdict at each original output index. |
-| [dalek_post_hash/](dalek_post_hash/README.md) | Strict post-hash verification, including weak-key rejection, canonical R encoding and active-lane output placement. |
-| [zip215/](zip215/README.md) | Post-hash cofactored verification, deferred resolution, and active-lane output placement. |
+| [verify_batch/](verify_batch/README.md) | SIMD-0376 verification from Rust’s entry through return, with one verdict for each original descriptor. |
+| [zip215/](zip215/README.md) | Post-hash cofactored verification and active-lane output placement. |
 | [pow2/](pow2/README.md) | Paired field exponentiation. |
 | [double4/](double4/README.md) | Four in-place point doublings. |
 | [cached_add/](cached_add/README.md) | Cached point addition with affine or projective inputs and optional T output. |
 | [scalar/](scalar/README.md) | Canonical reduction of eight 512-bit inputs modulo the scalar order. |
-| [prepare_chunk/](prepare_chunk/README.md) | Both pre-hash entries select eligible lanes and key tables from eight signatures, preserve the R decode mask, and apply the Dalek weak-key rule. |
+| [prepare_chunk/](prepare_chunk/README.md) | Pre-hash preparation selects eligible lanes and key tables from eight signatures and preserves the R decode mask. |
 | [signature_scalar/](signature_scalar/README.md) | Before hashing, each mask bit tests the input signature scalar against L. Accepted lanes encode the exact input in 64 signed digits and rejected lanes contain zeros. |
 | [sha512_challenge/](sha512_challenge/README.md) | Eight independent SHA-512 challenges over R, the public key and the message, written in the scalar reducer's word-major layout. |
 | [radix16/](radix16/README.md) | The linked reducer and digest wrapper produce 64 signed digits representing each input modulo the scalar order. |
@@ -22,19 +21,18 @@ README for its contract and release audit.
 | [ladder_step/](ladder_step/README.md) | A radix-256 ladder step composed from the verified doubling and cached-addition routines. |
 | [deferred_point/](deferred_point/README.md) | Experimental double-scalar ladder using private point entries with folded X/Y limbs, through the final reduced group result. |
 | [full_ladder/](full_ladder/README.md) | The complete 32-pair public ladder represents [s]B + [−k]A from signed digit bytes and valid tables, including both final T modes. |
-| [dalek_recompress/](dalek_recompress/README.md) | Each returned bit requires exact canonical recompression and a point of non-small order. Covers zero to eight chunks. |
 | [decompress_r/](decompress_r/README.md) | Deferred ZIP-215 decoding of eight or sixteen encodings, including noncanonical y, both signs of zero, and rejection of nonsquares. |
 | [torsion/](torsion/README.md) | The returned lane mask equals the full ZIP-215 cofactor check, including the all-lanes early return. |
-| [small_order/](small_order/README.md) | The returned mask selects precisely the valid projective points killed by the cofactor, including the all-lanes rejection path. |
 
 ## What to audit
 
 Use the [shared audit surface](../README.md#shared-audit-surface) for the
 machine, memory, and mathematical assumptions. For each release, follow the
 routine’s inputs from its caller to the public theorem and its outputs back
-to the caller. For production batch verification, start with the theorem for the
-policy selected by Rust. Check its caller premises, the native trace through the return to Rust, and
-the correspondence between original descriptors and returned output bytes.
+to the caller. For production batch verification, start with the
+SIMD-0376 admission loop called by Rust. Check its descriptor handoff to the
+cofactored kernel, the initial fetch, read and store permissions for the complete run, the return
+registers, and the correspondence between original inputs and output bytes.
 [Batch contracts and audit guide](verify_batch/README.md) ·
 [Rust driver](../../src/verifier/driver.rs) · [Descriptor layout](../../src/batch.rs) ·
 [Batch assembly](../../src/wide/avx512ifma/verify_batch.S)
@@ -47,17 +45,19 @@ the correspondence between original descriptors and returned output bytes.
    For radix16, check the wrapper and its scalar reducer together. For deferred
    decoding, use an ELF retaining the decoder, the torsion product helper and pow2.
    [ELF extraction](../elf.py) · [Manifest contents](../evidence.py)
-2. **Read the public statement.** Start in the routine’s `coq/Audit.v`. For a
-   standalone routine with an output buffer follow `run_concrete` to its byte-level contract. Check
-   the byte binding, layout check, input predicates, and the access, byte-memory,
-   and arithmetic predicates supplied to `SysV.call_result`. They describe
-   the same returning execution. For the ladder, read `run_ladder` and the
-   fields of `ladder_result`, including `edwards_sum`. For torsion, read
-   `run_correct` and `lane_result` for the mask, point premises and group
-   equation. For small order, check the two byte bindings and the group result
-   for valid XYZ points. Both mask routines use a tagged private stack.
+2. **Read the public statement.** The Rust entry’s contract is in `verify_batch/coq/EntryContract.v`. Each component guide links to its own statement. For a
+   standalone pow2, double4, cached-add or scalar reduction call, follow
+   `core_return` to the ABI premises and the arithmetic result on the returned
+   core state. Each statement also binds the decoded program to the ELF bytes.
+   The internal `Native.region_result` theorem supplies the region interpreter’s
+   write coverage and initialization guarantees to callers that use its trace.
+   The ELF test constructs physical entries satisfying all four public ABIs,
+   including every pair of cached-add flags. For the ladder step, read `ladder_contract`, its read and write regions, and
+   the `group_result` on the final core memory. For torsion, read
+   `core_return` and `lane_result` for the mask, point premises and group
+   equation. The mask contract bounds every read and write on the returning core execution.
    For staging, check the signed entry index, source extents and every output row in `stage_contract`.
-   [Common call result](../machine/abi/SysV.v) · [Ladder contract](ladder_step/coq/Audit.v)
+   [Physical entry witnesses](verify_batch/tests/LeafEntries.v) · [Common call result](../machine/core/theory/SysV.v) · [Ladder contract](ladder_step/coq/Audit.v)
 3. **Match the caller.** Compare register arguments, Rust layout, buffer
    lengths, aliasing, stack space, and numeric or point-representation premises
    with the actual call site. Read the entry witnesses to see concrete states
@@ -83,7 +83,8 @@ the correspondence between original descriptors and returned output bytes.
 | [Radix16Output.v](Radix16Output.v) | Both scalar entry points expand four biased qwords into 64 signed digit bytes. The routing proof relates each output byte to its source lane and nibble. |
 | [PointFrame.v](PointFrame.v) | For double4 and cached addition, check the 1,280-byte scratch area, alignment padding, saved RBP, caller and nested return slots, and the writable byte interval. An overly broad interval weakens caller-memory preservation. |
 | [FieldSymbolic.v](FieldSymbolic.v), [FieldKernel.v](FieldKernel.v) | The shared checker for double4 and cached addition takes the decoded instructions, input intervals, output bounds, and target field expressions. Its soundness theorem requires the mask register, loads, initial values, and refinement hints to satisfy their specifications. Coq checks those obligations at each use. |
-| [post_hash/](post_hash/README.md) | Check the common queue layout, scalar-to-ladder handoff, and output lane mapping used by both post-hash policies. |
+| [routes/](routes) | Instruction sequences particular to this crate's assembly, proved against the byte-level interpreter: the six-register frame prologue and epilogue, aligned row loads and stores, RIP-relative broadcast runs, qword permutations, vector outputs and spills, and the wrapped-call rule for vector procedures. |
+| [post_hash/](post_hash/README.md) | Check the scalar-to-ladder handoff, and output lane mapping used by the ZIP-215 scorer. |
 | [field51/](field51/README.md) | The shared radix-51 circuit checker proves field congruence, limb bounds and positive representatives at the supplied cuts. Both mask routines use its [zero and mask lemmas](field51/RootMasks.v). |
 
 ## Build and audit
@@ -92,7 +93,7 @@ Supported builds always use assembly. The `asm` feature is retained for
 compatibility. Each
 `verify-asm-*` feature also checks the named standalone routine during the
 build and embeds the bytes that passed. Staging, radix16, ladder, torsion,
-small-order, deferred decoding, Dalek recompression and both post-hash audits check the linked
+decoding and post-hash audits check the linked
 symbols in the release ELF.
 
 Run the build commands from the repository root.
@@ -114,6 +115,23 @@ Each audit checks the public theorem against its expected contract in
 The retained audit includes the sources and `_CoqProject` for replay. Its
 manifest records the checked declaration and each linked symbol’s address,
 size, and digest.
+
+### Edit the component proofs
+
+For a Coq editor or an incremental build, create one project for the ZIP-215
+entry and its component proofs. Use the same unstripped executable and
+component audit directory as the batch audit.
+
+```sh
+python3 -B verification/crate/verify_batch/audit.py "$ELF" \
+  --dependencies "$AUDITS" --output "$PROJECT" --project-only
+make -C "$PROJECT" -j4 VerifyBatch/Object.vo
+```
+
+Open `$PROJECT/_CoqProject`. Handwritten modules link to the checkout, so
+edits affect the source files. Generated modules contain the bytes, addresses
+and tables for that ELF. The normal audit produces the kernel-checked release
+certificate. [Project builder](verify_batch/audit.py)
 
 ## Reuse a shared Coq build
 

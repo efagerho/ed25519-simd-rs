@@ -1,5 +1,5 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds execution.WordSemantics memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics sym.regions.FlatMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Return.
 From Ed25519Simd.VerifyBatch Require CallerSpills Prologue IndexStores ChunkRows.
 Local Open Scope Z_scope.
@@ -11,7 +11,6 @@ Class t := { first:nat; before:bytes }.
 Definition initial:t:={| first:=0; before:=fun _=>0 |}.
 #[global] Existing Instance initial | 100.
 Definition at_memory i m:t:={| first:=i; before:=m |}.
-Definition at_row i:=at_memory i (fun _=>0).
 
 Section Window.
 Context `{w:t}.
@@ -81,9 +80,6 @@ Lemma live_row e j:(0<remaining e)%nat -> (row e j<Scatter.count e)%nat.
 Proof. unfold row,ChunkRows.lane;rewrite rest;lia. Qed.
 Lemma own_row e j:(j<remaining e)%nat -> row e j=(first+j)%nat.
 Proof. unfold row,ChunkRows.lane;intros;rewrite Nat.min_l by lia;reflexivity. Qed.
-Lemma relative_range e j:(0<remaining e)%nat -> (j<8)%nat ->
- (first<=row e j<first+active e)%nat.
-Proof. unfold row,ChunkRows.lane,active;lia. Qed.
 Lemma total e:(0<remaining e)%nat -> (first+remaining e=Scatter.count e)%nat.
 Proof. rewrite rest;lia. Qed.
 Lemma live_count e:well_formed e -> next_count e=Z.of_nat(remaining e-8).

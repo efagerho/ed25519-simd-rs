@@ -1,5 +1,5 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.MemoryGeometry memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Return BatchScalar.
 From Ed25519Simd.VerifyBatch Require PreparedReturn.
 Local Open Scope Z_scope.
@@ -32,3 +32,12 @@ Proof.
    now rewrite E.
 Qed.
 End Iteration.
+
+(* Only the row indices select these operands. The snapshot of earlier
+   output bytes is needed by the batch loop's frame proof. *)
+Lemma same_rows (a b:BatchWindow.t) e s : @BatchWindow.first a = @BatchWindow.first b ->
+ @data a e s -> @data b e s.
+Proof.
+ destruct a as [i m],b as [j m'];cbn;intros <- [[Enc D R] Tab Sel].
+ constructor;[constructor;[exact Enc|exact D|exact R]|exact Tab|exact Sel].
+Qed.

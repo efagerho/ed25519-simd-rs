@@ -14,14 +14,6 @@ pub(crate) const TWO_D_LIMBS: [u64; LIMB_COUNT] = [
     1_815_898_335_770_999,
     633_789_495_995_903,
 ];
-#[cfg(test)]
-pub(crate) const SQRT_M1_LIMBS: [u64; LIMB_COUNT] = [
-    1_718_705_420_411_056,
-    234_908_883_556_509,
-    2_233_514_472_574_048,
-    2_117_202_627_021_982,
-    765_476_049_583_133,
-];
 /// A field element modulo `2^255 - 19`, stored as five little-endian 51-bit limbs.
 ///
 /// Field multiplication can accumulate products limbwise, then

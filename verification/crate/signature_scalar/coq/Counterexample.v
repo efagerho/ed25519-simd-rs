@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith.
-From Machine Require Import execution.MaskedWords execution.LinkedCalls execution.Packed memory.ByteMemory.
+From Machine Require Import sym.masks.MaskedWords sym.cursors.LinkedCalls sym.packing.Packed sym.regions.ByteMemory.
 From Curve25519 Require Import Scalar SignedRadix16.
 From Ed25519Simd Require Import Radix16Output.
 From Ed25519Simd.SignatureScalar Require Import Program Audit Arithmetic Execution MutantCode MutantOrder.
@@ -18,7 +18,7 @@ Example matches_mutated_elf : image_for pc damaged=Some MutantCode.symbol_bytes.
 Proof. vm_compute;reflexivity. Qed.
 
 Definition input := if Nat.eqb mutation 1 then 0x7777777777777778 else L.
-Definition state := fold_left (MaskedWords.step true (fun a=>literal_word MutantOrder.symbol_bytes (a-ro))) damaged
+Definition state := fold_left (MaskedWords.step 0%nat (fun a=>literal_word MutantOrder.symbol_bytes (a-ro))) damaged
  (Lane (fun r=>chunk input (r-8)%nat) (fun _=>false) 0).
 Definition rows := Packed.execute 8 write_digits
  (CPU (fun _=>0) (fun _=>MaskedWords.zmm state) None (fun _=>0)).

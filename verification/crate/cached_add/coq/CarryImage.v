@@ -1,6 +1,9 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith.
-From Machine Require Import isa.X86 isa.Instructions execution.Blocks.
+From Machine Require Import sym.assembly.Instructions sym.regions.Blocks.
 From Ed25519Simd.CachedAdd Require Import Program Kernels CarryHandoff CarryStores.
+From Machine Require sym.assembly.ProgramLayout sym.assembly.VectorMoves.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition vector_bytes := flat_map Instructions.encode.
@@ -11,7 +14,7 @@ Definition byte_slice (image:list Z) offset (expected:list Z) :=
    skips precisely the left product's carry. Both paths meet at the right
    product. Register 1 denotes ECX in double4; 2 denotes EDX in cached add. *)
 Definition pair_bytes reg tag :=
-  vector_bytes (firstn 5 folded_product) ++ [0x83; modrm 3 7 reg; tag] ++
+  vector_bytes (firstn 5 folded_product) ++ Encode.encode (Instr.ALUri Instr.Cmp Instr.W32 (ProgramLayout.gpr_nat (Z.to_nat reg)) tag Instr.Imm8) ++
   vector_bytes (skipn 5 folded_product) ++ [0x74; Z.of_nat (length (vector_bytes normalize_left))] ++
   vector_bytes normalize_left ++ vector_bytes right_product ++ [0xc3].
 
@@ -22,7 +25,7 @@ Record carry_sites := Sites {
 }.
 
 Definition rel32_bytes opcode (pc target:nat) :=
-  opcode :: le32 (Z.of_nat target - (Z.of_nat pc + 5)).
+  opcode :: Bits.le_bytes 4 (Z.of_nat target - (Z.of_nat pc + 5)).
 
 (* Check both the affine-side jump to the raw C product and the return site
    at F/G. DEC ECX followed by JNE takes the affine arm when ECX was 1. *)

@@ -1,16 +1,17 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.FlatMemory memory.ByteMemory memory.WriteTrace.
-From Machine Require execution.ScalarRefinement.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
+From Machine Require sym.cursors.ScalarRefinement.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require PreparedInputs PrepareUnwind PreparedTables.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition suffix:list line:=[(248,3%nat,ZeroUpper);(251,5%nat,OneEax);(256,2%nat,Jump 2)]++skipn 2 PrepareUnwind.common_reject.
+Definition suffix:list line:=
+ ltac:(InstructionRoute.decoded_path PrepareVectors.text ([(248,3);(260,7)]%nat)).
 Lemma linked_suffix:linked PrepareVectors.text suffix.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition execute bias:=segment (PrepareVectors.origin bias) PrepareVectors.text 10.
-Definition destination pol bias entry:=match pol with Zip215=>word(entry+Image.offset Image.Prepared) | Dalek=>bias+PrepareNative.strict+9 end.
+Definition destination pol (bias:Z) entry:=match pol with Zip215=>word(entry+Image.offset Image.Prepared) end.
 
 Lemma raw o s c top : 112<=top -> top+8<2^64 -> regs s 4%nat=top-104 ->
  exists last,run 10 (ScalarBytes.fetch o PrepareVectors.text) (State(Running 248) s c)=Some(last,[]) /\
@@ -36,7 +37,6 @@ Record result pol bias entry e q:Prop:=Result {
  operands:PreparedInputs.operands e (machine q);
  caller:EligibilityFrame.context pol bias entry e q;
  scratch_reg:regs(machine q) 15%nat=Return.scratch e;
- strict_arg:pol=Dalek -> regs(machine q) 3%nat=PrepareOutputs.dest e;
  selected:forall j,(j<8)%nat ->
    let ptr:=read_word (mem(machine q)) (PrepareOutputs.dest e+8*Z.of_nat j) in
    (RootDecision.decodes false e j -> ptr=Return.scratch e+PrepareChunk.Caller.table_offset j) /\
@@ -45,20 +45,20 @@ Record result pol bias entry e q:Prop:=Result {
  flags:forall j,(j<8)%nat -> let v:=mem(machine q)(PrepareOutputs.dest e+64+Z.of_nat j) in
    (v=0 \/ v=1) /\ (v=1 <-> EligibleLanes.candidate e j);
  decoded_r:forall j,(j<8)%nat -> (Z.testbit (mem(machine q)(Rows.frame e+840)) (Z.of_nat j)=true <-> RootDecision.decodes true e j);
- next_descriptor:pol=Zip215 -> BatchWindow.next_descriptor e (regs(machine q) 3%nat);
+ next_descriptor: BatchWindow.next_descriptor e (regs(machine q) 3%nat);
  key_tables:PreparedTables.table e (machine q)
 }.
 
 Lemma encodings pol bias entry e q : result pol bias entry e q -> PreparedInputs.encodings e (machine q).
 Proof. intro R;exact (PreparedInputs.encoded _ _ (operands _ _ _ _ _ R)). Qed.
 
-Theorem checked pol bias entry e before caller p a : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked pol bias entry e before caller p a : LoadedImage.environment pol bias e ->
  EligibleLanes.post pol bias e before caller -> EligibilityFrame.context pol bias entry e caller ->
  DecodedRows.geometry false e (TableEntry.point_words e (machine caller)) ->
  PreparedInputs.operands e (machine caller) -> PrepareOutputs.result pol bias e caller p a -> exists q,execute bias a=Some q /\ result pol bias entry e q /\
  mem(machine q)=mem(machine a) /\ log q=log a.
 Proof.
- intros P I E C Points Enc A;pose proof(PreparedFrame.context _ _ _ _ _ _ _ P A C) as Frame.
+ intros Site E C Points Enc A;pose proof Site as [P I];pose proof(PreparedFrame.context _ _ _ _ _ _ _ P A C) as Frame.
  destruct Frame as [Link Outputs Meta [Slots BP] Layout].
  destruct(stack_ok _ P) as [[L H] Al];set (top:=common_top pol e) in *.
  assert (SP:regs(machine a) 4%nat=top-104).
@@ -66,13 +66,10 @@ Proof.
  destruct(raw (PrepareVectors.origin bias) (machine a) (LinkedRun.carry a) top
     ltac:(unfold top,common_top,Rows.frame,sp in *;destruct pol;lia) ltac:(unfold top,common_top,Rows.frame,sp in *;destruct pol;lia) SP)
     as [last [Run [Back [Stack [AX [M [RBP G]]]]]]].
- pose proof(PrepareOutputs.writes _ _ _ _ _ _ A) as Acc;destruct(mapped_now _ _ _ I _ _ _ Acc (in_common pol)) as [Map Sep].
- destruct(at_segment _ _ a _ _ 10 248 _ _ Acc (PrepareOutputs.pc _ _ _ _ _ _ A) Map Sep Run (Forall_nil _)) as [Next Paid].
+ pose proof(PrepareOutputs.writes _ _ _ _ _ _ A) as Acc;destruct (CursorSegment.advance _ _ 10 (LoadedImage.symbol_available I (in_common pol)) Acc (PrepareOutputs.pc _ _ _ _ _ _ A) Run (Forall_nil _)) as [Next Paid].
  eexists;split;[exact Next|split;[constructor|split;[exact M|apply app_nil_r]]].
- - cbn [LinkedRun.finish ip];unfold absolute;rewrite Back;destruct Link as [Root Shim];destruct pol.
-   + unfold top,common_top;rewrite Z.sub_0_r,Root;apply ScalarRefinement.word_idempotent.
-   + unfold top;rewrite (proj1 Shim),ScalarRefinement.word_idempotent;apply word_fits.
-     destruct(proj1(symbols _ _ _ _ I _ _ in_strict)) as [Low High];change (Z.of_nat(length PrepareChunk.StrictBytes.symbol_bytes)) with 37 in High;change (0<=bias+PrepareNative.strict+9<2^64);lia.
+ - cbn [LinkedRun.finish ip];unfold absolute;rewrite Back;destruct pol.
+   + unfold top,common_top;rewrite Z.sub_0_r,Link;apply ScalarRefinement.word_idempotent.
  - exact Stack.
  - exact AX.
  - exact Paid.
@@ -80,7 +77,6 @@ Proof.
  - eapply PreparedInputs.keep;[|exact Enc]. intros x X;cbn [LinkedRun.finish machine];rewrite M;apply (PreparedInputs.through_tables _ _ _ _ _ _ P A),X.
  - constructor;cbn [LinkedRun.finish machine];[now rewrite M|now rewrite M|now rewrite M|split;[now rewrite M|now rewrite RBP]|now rewrite M].
  - destruct Outputs as [_ [_ [_ [S _]]]];cbn [LinkedRun.finish machine];rewrite (G 4%nat 15%nat eq_refl),<-S;f_equal;ring.
- - destruct Outputs as [_ [_ [_ [_ [D _]]]]];intros Eq;cbn [LinkedRun.finish machine];unfold PrepareOutputs.dest;rewrite (G 0%nat 3%nat eq_refl),<-(D Eq);f_equal;ring.
  - intros j J;cbn [LinkedRun.finish machine];cbv zeta;rewrite M,(PrepareOutputs.table_ptr _ _ _ _ _ _ A j J),(EligibleLanes.identity_address _ _ _ _ _ E).
    pose proof(EligibleLanes.key_bits _ _ _ _ _ E j J) as K;destruct(Z.testbit _ _);intuition discriminate.
  - destruct Outputs as [Count [Out [Left _]]];split;cbn [LinkedRun.finish machine];
@@ -89,8 +85,8 @@ Proof.
  - intros j J;cbn [LinkedRun.finish machine];cbv zeta;rewrite M,(PrepareOutputs.eligibility _ _ _ _ _ _ A j J),<-(EligibleLanes.bit _ _ _ _ _ E j J).
    destruct (Z.testbit _ _);cbn;intuition discriminate.
  - intros j J;cbn [LinkedRun.finish machine];rewrite M,(PreparedFrame.sig_byte _ _ _ _ _ _ P A);exact (EligibleLanes.sig_bits _ _ _ _ _ E j J).
- - intros Eq Long;destruct Outputs as [_ [_ [_ [_ [_ Future]]]]].
-   change (regs(cpu_state last) 3%nat=word(regs e 7%nat+(40*Z.of_nat BatchWindow.first+320)));rewrite (G 0%nat 3%nat eq_refl);replace (top-8*(1+Z.of_nat 0)) with (top-8) by ring;exact(Future Eq Long).
+ - intros Long;destruct Outputs as [_ [_ [_ [_ Future]]]].
+   change (regs(cpu_state last) 3%nat=word(regs e 7%nat+(40*Z.of_nat BatchWindow.first+320)));rewrite (G 0%nat 3%nat eq_refl);replace (top-8*(1+Z.of_nat 0)) with (top-8) by ring;exact(Future Long).
  - apply (PreparedTables.meaning _ _ _ Points).
    apply (NativeTable.preserve _ _ (mem(machine p)));[|exact (TableUnwind.contents _ _ _ _ _ (PrepareOutputs.parent _ _ _ _ _ _ A))].
    intros x X;cbn [LinkedRun.finish machine];rewrite M;apply (PrepareOutputs.surrounding _ _ _ _ _ _ A).
@@ -98,12 +94,12 @@ Proof.
 Qed.
 
 Definition observe bias p ks:=bind (PrepareOutputs.observe bias p ks) (fun '(a,ak)=>option_map (fun q=>(q,ak)) (execute bias a)).
-Theorem from_eligible pol bias entry e before p ks : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_eligible pol bias entry e before p ks : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> EligibleLanes.post pol bias e before p -> EligibilityFrame.context pol bias entry e p ->
  DecodedRows.geometry false e (TableEntry.point_words e (machine p)) ->
  PreparedInputs.operands e (machine p) -> regs(machine p) 14%nat<>0 -> exists q bank,observe bias p ks=Some(q,bank) /\ result pol bias entry e q.
 Proof.
- intros P I Al E C Points Enc Live;destruct(PrepareOutputs.from_eligible _ _ _ _ _ ks P I Al E Live) as [a [ak [r [Run A]]]].
- destruct(checked _ _ _ _ _ _ _ _ P I E C Points Enc A) as [q [End [Q _]]];exists q,ak;split;[unfold observe;rewrite Run;cbn [bind];now rewrite End|exact Q].
+ intros Site Al E C Points Enc Live;destruct(PrepareOutputs.from_eligible _ _ _ _ _ ks Site Al E Live) as [a [ak [r [Run A]]]].
+ destruct(checked _ _ _ _ _ _ _ _ Site E C Points Enc A) as [q [End [Q _]]];exists q,ak;split;[unfold observe;rewrite Run;cbn [bind];now rewrite End|exact Q].
 Qed.
 End Iteration.

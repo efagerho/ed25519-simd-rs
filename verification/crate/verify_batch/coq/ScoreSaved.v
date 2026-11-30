@@ -1,7 +1,10 @@
+From Machine Require Import sym.regions.RegionResult.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordSemantics execution.WordBounds
- memory.ByteMemory memory.WriteTrace abi.SysV.
-From Machine Require abi.FramePointer abi.FrameRestore abi.FrameSlots.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.regions.ByteMemory core.theory.WriteTrace sym.regions.RegionResult.
+From Ed25519Simd.routes Require FramePointer.
+From Ed25519Simd.routes Require FrameRestore.
+From Ed25519Simd.routes Require FrameSlots.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require ScoreStart.
 Import ListNotations. Local Open Scope Z_scope.
@@ -67,3 +70,7 @@ Proof.
  - eapply CallerSpills.keep_tables;[|exact(tables _ _ _ _ _ F)];intros x X;apply M;unfold area,ScoreFrame.top;lia.
 Qed.
 End Iteration.
+
+Definition outputs e s:=regs s 13%nat=Rows.frame e+856 /\ regs s 14%nat=output e /\ regs s 15%nat=regs e 6%nat.
+Lemma keep_outputs e s u : outputs e s -> (forall g,In g sysv_saved -> regs u g=regs s g) -> outputs e u.
+Proof. intros Out G;unfold outputs;rewrite (G 13%nat),(G 14%nat),(G 15%nat) by (simpl;tauto);exact Out. Qed.

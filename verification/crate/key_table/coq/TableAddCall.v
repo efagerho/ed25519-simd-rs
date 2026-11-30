@@ -1,15 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute execution.ScalarWords memory.ByteMemory memory.FlatMemory memory.WriteTrace abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.ScalarWords sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace sym.regions.RegionResult.
 From Ed25519Simd.CachedAdd Require CachedAddBytes.
 From Ed25519Simd.KeyTable Require TableAddLayout TablePackRows.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 Import ListNotations. Local Open Scope Z_scope.
 Definition delta:=TableAddLayout.origin-(CallLayout.origin+1974).
-Definition code:list line:=[(1947,4%nat,Compare32 15 8);(1951,2%nat,Branch Equal (1982-1953));
- (1953,3%nat,CopyG 7 12);(1956,3%nat,CopyG 6 4);(1959,5%nat,Imm32 2 1);(1964,5%nat,Imm32 1 1);(1969,5%nat,CallRelative delta)].
+Definition code : list line :=
+ ltac:(InstructionRoute.decoded_call constr:(CallLayout.text) 1947%nat 7%nat constr:(delta)).
 Lemma image:linked CallLayout.text code.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition enter bias:=segment (CallLayout.base bias) CallLayout.text 7.
 Record entry (root:cpu) bias e p q:Prop:=Entry {
  address:ip q=bias+TableAddLayout.origin;
@@ -20,11 +20,11 @@ Record entry (root:cpu) bias e p q:Prop:=Entry {
  saved:forall r,In r sysv_saved -> regs(machine q) r=regs(machine p) r;
  pushed:mem(machine q)=store_word (mem(machine p)) (CallLayout.stage e-8) (TableAddLayout.back bias)
 }.
-Theorem checked (root:cpu) bias e digit p : placement e -> loaded root bias e -> 1<=digit<8 ->
+Theorem checked (root:cpu) bias e digit p : CallLayout.environment root bias e -> 1<=digit<8 ->
  ip p=CallLayout.base bias+1947 -> accounted root (writable e) p -> well_formed(machine p) -> TableMultiple.pointers e digit (machine p) ->
  exists q,enter bias p=Some q /\ entry root bias e p q.
 Proof.
- intros P I D PC Acc W Ptr;set (o:=CallLayout.base bias) in *;set (s:=machine p) in *;set (a:=CallLayout.stage e).
+ intros Site D PC Acc W Ptr;pose proof (site_placement Site) as P;pose proof (site_images Site) as I;set (o:=CallLayout.base bias) in *;set (s:=machine p) in *;set (a:=CallLayout.stage e).
  pose proof(TableMultiple.multiple _ _ _ Ptr) as Digit;pose proof(TableMultiple.source _ _ _ Ptr) as Pt;
  pose proof(TableMultiple.stack _ _ _ Ptr) as SP;change (regs s 4%nat=a) in SP.
  pose proof(CallLayout.depth e P) as Depth;fold a in Depth;destruct(stack_fit _ P) as [Low High].
@@ -41,10 +41,9 @@ Proof.
    rewrite (word_fits _ Dest);replace (bias+TableAddLayout.origin-o) with (TableAddLayout.origin-CallLayout.origin) by (unfold o,CallLayout.base;ring).
    rewrite Bound,SP,Pt;reflexivity. }
  assert (Safe:confined (writable e) [w]) by (constructor;[intros x X;change (a-8<=x<a-8+8) in X;apply (permits _ P);left;unfold span;lia|constructor]).
- destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
- destruct(at_segment _ _ p o CallLayout.text 7 1947 _ _ Acc PC Map Sep Run Safe) as [Next Paid].
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (conj Acc W) PC Run Safe) as [Next [[Paid WF] _]].
  set(q:=LinkedRun.finish o p (State(Running(TableAddLayout.origin-CallLayout.origin)) callee (Some true),[w])) in *.
- pose proof(segment_wf _ _ _ p q W Next) as WF.
  assert (G:regs callee=put (regs args) 4 (a-8)) by (unfold callee,args;cbn [push push_words with_words regs set set_regs with_zf put Nat.eqb];now rewrite Bound).
  assert (M:mem callee=store_word (mem s) (a-8) (TableAddLayout.back bias)) by
    (unfold callee,args;cbn [push push_words with_words regs set set_regs with_zf mem put Nat.eqb];now rewrite Bound).
@@ -52,7 +51,7 @@ Proof.
  - change (o+(TableAddLayout.origin-CallLayout.origin)=bias+TableAddLayout.origin);unfold o,CallLayout.base;ring.
  - exact Paid.
  - exact WF.
- - constructor;[exact (TableAddLayout.valid root bias e P I)|exact (proj2(proj2 WF))|exact (proj1 WF)|exact (proj1(proj2 WF))| | | | | |].
+ - constructor;[exact (TableAddLayout.valid root bias e Site)|exact (proj2(proj2 WF))|exact (proj1 WF)|exact (proj1(proj2 WF))| | | | | |].
    + rewrite G,TableAddLayout.entry_sp;reflexivity.
    + rewrite G;reflexivity.
    + rewrite G;reflexivity.

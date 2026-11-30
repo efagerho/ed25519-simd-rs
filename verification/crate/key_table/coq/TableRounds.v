@@ -1,6 +1,8 @@
+From Ed25519Simd.KeyTable Require RoundAccess BuilderBlocks.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.WordSemantics execution.LinkedCalls execution.LinkedRun memory.ByteMemory memory.FlatMemory abi.SysV.
-From Ed25519Simd.KeyTable Require TablePass TableStart.
+From Machine Require Import sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.RegionResult.
+From Ed25519Simd.KeyTable Require TablePass TableStart CorePass CoreAdd.
+From Machine Require sym.cursors.CursorProgram.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -19,21 +21,28 @@ Record step (root:cpu) bias e digit p q:Prop:=Step {
  reached:at_multiple root bias e (digit+1) q;
  outside:preserved (fun x=>~private e x /\ ~TablePackRows.area e (digit+1) x) (mem(machine p)) (mem(machine q))
 }.
-Theorem next (root:cpu) bias e digit p ks : placement e -> loaded root bias e ->
+Theorem next (root:cpu) bias e digit p ks : CallLayout.environment root bias e ->
  (bias+DecoderBytes.address) mod 64=0 -> 1<=digit<8 -> at_multiple root bias e digit p ->
- exists q bank,iteration bias e p ks=Some(q,bank) /\ step root bias e digit p q.
+ exists q bank,iteration bias e p ks=Some(q,bank) /\ step root bias e digit p q /\ CorePass.physical root bias e p ks q bank.
 Proof.
- intros P I Al N [PC Acc W Ptr].
- destruct(TableAddCall.checked _ _ _ _ _ P I N PC Acc W Ptr) as [a [Call A]].
- destruct(TableAdd.checked _ _ _ _ _ P I A) as [b [Add B]].
+ intros Site Al N [PC Acc W Ptr].
+ destruct(TableAddCall.checked _ _ _ _ _ Site N PC Acc W Ptr) as [a [Call A]].
+ destruct(TableAdd.checked _ _ _ _ _ Site A) as [b [Add B]].
  assert (Saved:forall r,In r sysv_saved -> regs(machine b) r=regs(machine p) r) by
    (intros r R;rewrite (TableAdd.saved _ _ _ _ _ B r R);apply (TableAddCall.saved _ _ _ _ _ A),R).
  assert (BP:TableMultiple.pointers e digit (machine b)).
  { destruct Ptr;constructor;[exact (TableAdd.stack _ _ _ _ _ B)|..];rewrite Saved by (cbn;tauto);assumption. }
- destruct(TableNextDigit.checked root bias e digit b P I N (TableAdd.address _ _ _ _ _ B) (TableAdd.writes _ _ _ _ _ B)
+ destruct(TableNextDigit.checked root bias e digit b Site N (TableAdd.address _ _ _ _ _ B) (TableAdd.writes _ _ _ _ _ B)
    (TableAdd.words _ _ _ _ _ B) BP) as [c [Loop C]].
- destruct(TablePass.checked root bias e (digit+1) b c ks P I Al ltac:(lia) C) as [q [bank [Pass Q]]].
- exists q,bank;split;[unfold iteration;rewrite Call;cbn [bind];rewrite Add;cbn [bind];rewrite Loop;exact Pass|constructor].
+ destruct(TablePass.checked root bias e (digit+1) b c ks Site Al ltac:(lia) C) as (q & bank & Pass & Q & Guard).
+ exists q,bank;split;[unfold iteration;rewrite Call;cbn [bind];rewrite Add;cbn [bind];rewrite Loop;exact Pass|split].
+ 2:{ intros pol Allow RO;eapply BuilderBlocks.compose;[exact (CorePass.field _ _ _ _ _ _ _ (RoundAccess.call _ _ _ Site digit _ _ ks N PC (TableMultiple.multiple _ _ _ Ptr) Call) pol Allow RO)|].
+     eapply BuilderBlocks.compose.
+     - eapply BuilderBlocks.widen;[|exact (CoreAdd.run _ _ _ _ _ _ _ ks Site Allow A Add)].
+       split;intros x X;apply Bool.orb_true_iff;now right.
+     - eapply BuilderBlocks.compose;[exact (CorePass.field _ _ _ _ _ _ _ (RoundAccess.next _ _ _ Site _ _ ks (TableAdd.address _ _ _ _ _ B) Loop) pol Allow RO)|].
+       exact (CorePass.field _ _ _ _ _ _ _ Guard pol Allow RO). }
+ constructor.
  - exists a,b,c;auto.
  - constructor;[exact (TablePass.address _ _ _ _ _ _ Q)|exact (TablePass.writes _ _ _ _ _ _ Q)|exact (TablePass.words _ _ _ _ _ _ Q)|exact (TablePass.pointers _ _ _ _ _ _ Q)].
  - intros x [Priv Free];unfold private in Priv;rewrite (TablePass.outside _ _ _ _ _ _ Q).
@@ -52,15 +61,16 @@ Inductive iterations root bias e : nat->Z->cursor->cursor->Prop:=
  | finished d p:iterations root bias e O d p p
  | continued n d p q last:step root bias e d p q -> iterations root bias e n (d+1) q last ->
     iterations root bias e (S n) d p last.
-Theorem complete (root:cpu) bias e n : forall digit p ks,placement e -> loaded root bias e ->
+Theorem complete (root:cpu) bias e n : forall digit p ks,CallLayout.environment root bias e ->
  (bias+DecoderBytes.address) mod 64=0 -> 1<=digit -> digit+Z.of_nat n<=8 -> at_multiple root bias e digit p ->
- exists q bank,execute n bias e p ks=Some(q,bank) /\ at_multiple root bias e (digit+Z.of_nat n) q /\ iterations root bias e n digit p q.
+ exists q bank,execute n bias e p ks=Some(q,bank) /\ at_multiple root bias e (digit+Z.of_nat n) q /\ iterations root bias e n digit p q /\ CorePass.physical root bias e p ks q bank.
 Proof.
- induction n as [|n IH];intros d p ks P I Al Low High A.
- - exists p,ks;split;[reflexivity|rewrite Z.add_0_r;split;[exact A|constructor]].
- - destruct(next _ _ _ d p ks P I Al ltac:(lia) A) as [a [k [Run Q]]].
-   destruct(IH (d+1) a k P I Al ltac:(lia) ltac:(lia) (reached _ _ _ _ _ _ Q)) as [t [bank [Rest [End Path]]]].
-   exists t,bank;split;[cbn [execute];rewrite Run;exact Rest|split;[replace (d+Z.of_nat(S n)) with (d+1+Z.of_nat n) by lia;exact End|econstructor;eassumption]].
+ induction n as [|n IH];intros d p ks Site Al Low High A.
+ - exists p,ks;split;[reflexivity|rewrite Z.add_0_r;split;[exact A|split;[constructor|intros pol _ _;constructor;[exists nil;now rewrite app_nil_r|intros c At _;exists O,c;auto]]]].
+ - destruct(next _ _ _ d p ks Site Al ltac:(lia) A) as [a [k [Run [Q One]]]].
+   destruct(IH (d+1) a k Site Al ltac:(lia) ltac:(lia) (reached _ _ _ _ _ _ Q)) as [t [bank [Rest [End [Path Tail]]]]].
+   exists t,bank;split;[cbn [execute];rewrite Run;exact Rest|split;[replace (d+Z.of_nat(S n)) with (d+1+Z.of_nat n) by lia;exact End|split;[econstructor;eassumption|]]].
+   intros pol Allow RO;eapply BuilderBlocks.compose;[exact (One pol Allow RO)|exact (Tail pol Allow RO)].
 Qed.
 Lemma preserves_parent (root:cpu) bias e n d p q caller :
  1<=d -> d+Z.of_nat n<=8 -> iterations root bias e n d p q ->

@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import execution.WordSemantics memory.ByteMemory.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.ByteMemory.
 From Ed25519Simd.Sha512Challenge Require Import Image.
 Import ListNotations.
 Local Open Scope Z_scope.

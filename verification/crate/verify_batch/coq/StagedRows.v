@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes execution.WordBounds execution.WordSemantics
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.VerifyBatch Require Import Policy Image Rows Return.
 From Ed25519Simd.VerifyBatch Require ChunkRows StageWrites StageCursor IndexStores CallerSpills.
 Local Open Scope Z_scope.

@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.IndexedLoads execution.LinkedCalls execution.WordSemantics
- execution.WordBounds memory.ByteMemory memory.MemoryGeometry.
+From Machine Require Import sym.packing.IndexedLoads sym.cursors.LinkedCalls sym.cursors.WordSemantics
+ sym.regions.WordBounds sym.regions.ByteMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.SignatureScalar Require Import Program Audit.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -28,7 +28,7 @@ Context {s pc n ro} (P:placement s pc n ro).
 Lemma eval_slot j : (j<8)%nat -> eval s (slot j)=regs s 6%nat+8*Z.of_nat j.
 Proof.
  intro J;lhs (word (regs s 6%nat+8*Z.of_nat j)).
- apply word_fits;destruct (table_fits _ _ _ _ P) as [[A B] _];unfold WordBounds.word64;lia.
+ apply word_fits;destruct (table_fits _ _ _ _ P) as [[A B] _];unfold BitWords.word64;lia.
 Qed.
 Lemma eval_address j : (j<8)%nat -> eval s (address j)=ptr s j.
 Proof.
@@ -73,4 +73,20 @@ Proof.
  replace (a+8*Z.of_nat 2) with (a+Z.of_nat 8+Z.of_nat 8) by ring.
  replace (a+8*Z.of_nat 3) with (a+Z.of_nat 8+Z.of_nat 8+Z.of_nat 8) by ring.
  reflexivity.
+Qed.
+
+From Machine Require sym.packing.IndexedAccess.
+Lemma readable_inputs s origin code order (P:placement s origin (Z.of_nat(length code)) order) :
+ IndexedAccess.readable (Guard.readable (access s origin code order)) s (summary inputs).
+Proof.
+ intros a n In;destruct (inputs_safe P a n In) as (j & J & [[-> At]|[-> At]]);rewrite At.
+ - eapply (GuardFacts.span_weaken (GuardFacts.within (regs s 6%nat) 64)).
+   + intros x Allowed;unfold access,inputs_readable;cbn [Guard.readable];now rewrite Allowed.
+   + destruct (proj1(table_fits _ _ _ _ P));apply GuardFacts.span_within;lia.
+ - eapply (GuardFacts.span_weaken (GuardFacts.within (ptr s j) 32)).
+   + intros x Allowed;unfold access,inputs_readable;cbn [Guard.readable].
+     assert (Any:existsb (fun j=>GuardFacts.within (ptr s j) 32 x) (seq 0 8)=true).
+     { apply existsb_exists;exists j;split;[apply in_seq;lia|exact Allowed]. }
+     now rewrite Any,!Bool.orb_true_r.
+   + destruct (proj1(scalar_fits _ _ _ _ P j J));apply GuardFacts.span_within;lia.
 Qed.

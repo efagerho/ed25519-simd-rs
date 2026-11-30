@@ -1,7 +1,8 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Coq Require Import ZArith List Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.ScalarBytes
- execution.WordSemantics execution.WordBounds execution.VectorProcedure memory.ByteMemory memory.FlatMemory memory.MemoryGeometry.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.WordSemantics sym.regions.WordBounds.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.Decode Require Power Kernels DecoderBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchDecode KeySquare NativeScale.
 From Ed25519Simd.VerifyBatch Require DecoderProduct DecoderFrame NativeWords.
@@ -31,7 +32,7 @@ Record result pol bias e pc p q : Prop:=Result {
        (row (machine p) (regs(machine p) 8%nat) j) i
 }.
 
-Theorem called pol bias e pc p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem called pol bias e pc p : LoadedImage.environment pol bias e ->
  0<=pc -> pc+5<2984 -> ScalarBytes.decode (skipn (Z.to_nat pc) text)=Some(5%nat,CallRelative(0xa57-(pc+5))) ->
  ip p=base bias+pc -> accounted e (writable e) p -> well_formed(machine p) ->
  regs(machine p) 4%nat=link_slot pol e -> constants(machine p) ->
@@ -39,13 +40,13 @@ Theorem called pol bias e pc p : placement e -> loaded pol bias (mem e) (writabl
  (forall x,a<=x<a+320 -> ~(link_slot pol e-8<=x<link_slot pol e)) ->
  exists q,DecoderProduct.multiply_call bias p=Some q /\ result pol bias e pc p q.
 Proof.
- intros P I Pos In Call PC Acc W SP C a Al Fit Sep.
+ intros Site Pos In Call PC Acc W SP C a Al Fit Sep;pose proof (LoadedImage.site_placement Site) as P.
  set (s:=machine p) in *;set (o:=base bias);set (st:=link_slot pol e) in *.
  set (v:=push s (o+(pc+5)));set (args:=DecoderProduct.arguments v).
  pose proof(depth pol e) as Depth;fold st in Depth;destruct(Return.stack_ok _ P) as [[Lo Hi] _].
  assert (R8:regs v 8%nat=a) by reflexivity.
  assert (Need:DecoderProduct.readable args v) by (rewrite <-R8 in Al,Fit;exact (conj Al (conj Fit (fun _ _=>eq_refl)))).
- destruct(DecoderProduct.call_at pol bias e pc args P I Pos In Call p Need PC Acc ltac:(change (sp e-16384+24<=regs s 4%nat<=sp e);rewrite SP;lia))
+ destruct(DecoderProduct.call_at pol bias e pc args Site Pos In Call p Need PC Acc ltac:(change (sp e-16384+24<=regs s 4%nat<=sp e);rewrite SP;lia))
   as [q [Run [At Safe G Keep Out]]].
  assert (Args:forall j i,(j<8)%nat -> (i<5)%nat ->
   args j i=vectors s j i /\ args j (5+i)%nat=row s a j i).

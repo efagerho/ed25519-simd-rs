@@ -1,7 +1,10 @@
-From Machine Require Export abi.RegisterSpill.
-From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.WordSemantics execution.WordBounds
- abi.SysV memory.ByteMemory memory.FlatMemory memory.MemoryGeometry.
+From Machine.core.theory Require Basics.
+From Machine.core Require State.
+From Machine.core.theory Require Access.
+From Machine Require Export core.theory.RegisterSpill.
+From Coq Require Import List ZArith Bool Lia.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.regions.RegionResult sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.VerifyBatch Require Import Image Rows Scatter.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -12,17 +15,29 @@ Definition span a n x := a<=x<a+n.
 Definition writable e x := span (sp e-16384) 16384 x \/ span (scratch e) 25344 x \/
  span (output e) (Z.of_nat(count e)) x.
 
+Definition store_policy e := State.Policy (fun x =>
+  Access.within (sp e-16384) 16384 x || Access.within (scratch e) 25344 x ||
+  Access.within (output e) (Z.of_nat(count e)) x).
+Lemma store_policy_spec e x : State.writable (store_policy e) x=true <-> writable e x.
+Proof.
+ unfold writable,span,store_policy,Access.within;cbn [State.writable].
+ rewrite !orb_true_iff,!andb_true_iff,!Z.leb_le,!Z.ltb_lt. tauto.
+Qed.
+
 (* The root caller owns 960 local bytes plus five saved qwords. Nested
    component calls expose live buffers at their ABI and a private stack.
    Model all other bytes in those writable regions as arbitrary. *)
-Record placement e : Prop := {
-  initial_cpu : well_formed e;
+Record buffer_layout e : Prop := {
   stack_ok : fits64 (sp e-16384) 16393 /\ sp e mod 16=8;
   scratch_ok : fits64 (scratch e) 25344 /\ scratch e mod 64=0;
   out_ok : fits64 (output e) (Z.of_nat(count e));
   scratch_stack : disjoint (scratch e) 25344 (sp e-16384) 16392;
   out_stack : disjoint (output e) (Z.of_nat(count e)) (sp e-16384) 16392;
   out_scratch : disjoint (output e) (Z.of_nat(count e)) (scratch e) 25344
+}.
+Record placement e : Prop := {
+  initial_cpu : well_formed e;
+  caller_buffers :> buffer_layout e
 }.
 Definition saved_memory e := spill (regs e) (mem e) (sp e) saved.
 Definition fill e stack_bytes scratch_bytes out :=
@@ -43,18 +58,18 @@ Definition empty_return e :=
 Lemma saved_slots e stack_bytes scratch_bytes out a : placement e -> sp e-40<=a<sp e+8 ->
  fill e stack_bytes scratch_bytes out a=saved_memory e a.
 Proof.
- intros P R. destruct P. unfold fill,disjoint in *;rewrite !write_outside by lia;reflexivity.
+ intros [_ Layout] R. destruct Layout. unfold fill,disjoint in *;rewrite !write_outside by lia;reflexivity.
 Qed.
 Lemma rip e a b out : placement e -> read_word (fill e a b out) (sp e)=read_word (mem e) (sp e).
 Proof.
- intro P. apply PrepareChunk.Staging.read_block;intros i I;rewrite saved_slots by (auto;lia).
+ intro P. apply Basics.read_le_ext;intros i I;rewrite saved_slots by (auto;lia).
  unfold saved_memory;apply outside_spill;lia.
 Qed.
 Lemma pop_slot e a b out i r : placement e -> (i<5)%nat -> nth_error saved i=Some r ->
  read_word (fill e a b out) (sp e-8*(1+Z.of_nat i))=regs e r.
 Proof.
  intros P I N. rewrite <- (spilled_word (regs e) (mem e) (sp e) saved i r (proj1(initial_cpu _ P)) N).
- apply PrepareChunk.Staging.read_block;intros k K;apply saved_slots;auto;lia.
+ apply Basics.read_le_ext;intros k K;apply saved_slots;auto;lia.
 Qed.
 Lemma finish e a b out noise : placement e ->
  let '(ip,s):=resume e (fill e a b out) noise in
@@ -89,15 +104,3 @@ Proof.
  repeat split;intros r [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]];reflexivity.
 Qed.
 
-Lemma all_bytes e a b out : well_formed e -> byte_memory a -> byte_memory b ->
- (forall j,(j<count e)%nat -> 0<=out j<256) -> byte_memory (fill e a b out).
-Proof.
- intros [_ [_ M]] A B Out. unfold fill,saved_memory.
- apply write_bytes_well_formed;[|intros k K;apply Out;lia].
- apply write_bytes_well_formed;[|intros;apply B].
- apply write_bytes_well_formed;[|intros;apply A].
- assert (Spill:forall rs top xs m,byte_memory m -> byte_memory (spill rs m top xs)).
- { intros rs top xs;revert top;induction xs;intros top m Bytes;cbn;[exact Bytes|].
-   apply IHxs,write_bytes_well_formed;[exact Bytes|intros;apply word_byte_bound]. }
- now apply Spill.
-Qed.

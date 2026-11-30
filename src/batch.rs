@@ -3,8 +3,8 @@ use crate::input::VerifyInput;
 /// Number of verification lanes processed by one SIMD chunk.
 pub(crate) const SIMD_LANES: usize = 8;
 
-/// One input to the native batch driver. All five fields are individual
-/// machine words. The message pointer and length come from the same slice.
+/// Five-word temporary descriptor owned by the native batch driver. The driver can redirect a rejected row’s signature to a static
+/// encoding with an invalid scalar. The message pointer and length come from the same slice.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct BatchInput<'a> {
@@ -24,11 +24,11 @@ const _: () = {
     );
 };
 
-/// Borrow the inputs for one native call, sorting large mixed batches by
+/// Borrow the inputs for one native call, sorting multi-chunk mixed batches by
 /// SHA-512 block count. A single SIMD chunk fits on the stack.
 pub(crate) fn with_batch_inputs<T>(
     inputs: &[VerifyInput<'_>],
-    run: impl FnOnce(&[BatchInput<'_>]) -> T,
+    run: impl FnOnce(&mut [BatchInput<'_>]) -> T,
 ) -> T {
     let mut rows = inputs
         .iter()
@@ -42,31 +42,33 @@ pub(crate) fn with_batch_inputs<T>(
         });
     if inputs.len() <= SIMD_LANES {
         let Some(first) = rows.next() else {
-            return run(&[]);
+            return run(&mut []);
         };
         let mut inline = [first; SIMD_LANES];
         for (slot, row) in inline[1..].iter_mut().zip(rows) {
             *slot = row;
         }
-        return run(&inline[..inputs.len()]);
+        return run(&mut inline[..inputs.len()]);
     }
 
     let mut rows: Vec<_> = rows.collect();
-    if rows.len() >= 2 * SIMD_LANES {
-        let blocks = |row: &BatchInput<'_>| challenge_block_count(row.message_len);
-        let first = blocks(&rows[0]);
-        if rows[1..].iter().any(|row| blocks(row) != first) {
-            rows.sort_unstable_by_key(blocks);
-        }
+    let blocks = |row: &BatchInput<'_>| challenge_block_count(row.message_len);
+    let first = blocks(&rows[0]);
+    if rows[1..].iter().any(|row| blocks(row) != first) {
+        // The longest lane sets each chunk's cost. Fill complete chunks
+        // with the longest messages so the partial tail gets the shortest.
+        rows.sort_unstable_by_key(|row| core::cmp::Reverse(blocks(row)));
     }
-    run(&rows)
+    run(&mut rows)
 }
 
 /// SHA-512 block count for `R || A || M`, including padding and length trailer.
 /// Must stay in sync with the SIMD hasher.
 #[inline]
 pub(crate) fn challenge_block_count(message_len: usize) -> usize {
-    message_len.saturating_add(64 + 1 + 16).div_ceil(128)
+    // If the prefix, message and length field exactly fill a block, the
+    // padding bit needs another block.
+    message_len.saturating_add(64 + 16) / 128 + 1
 }
 
 #[cfg(test)]
@@ -88,19 +90,19 @@ mod tests {
         let long = [0u8; 200];
         for count in 0..=3 * SIMD_LANES + 1 {
             let mut inputs = inputs(count, b"short");
-            for input in inputs.iter_mut().step_by(2) {
+            for input in inputs.iter_mut().skip(1).step_by(2) {
                 input.message = &long;
             }
             with_batch_inputs(&inputs, |rows| {
                 let indices: Vec<_> = rows.iter().map(|row| row.output_index).collect();
-                if count < 2 * SIMD_LANES {
+                if count <= SIMD_LANES {
                     assert!(indices.iter().copied().eq(0..count));
-                } else {
-                    assert!(
-                        rows.windows(2)
-                            .all(|pair| pair[0].message_len <= pair[1].message_len)
-                    );
                 }
+                let long_chunks = rows
+                    .chunks(SIMD_LANES)
+                    .filter(|chunk| chunk.iter().any(|row| row.message_len == long.len()))
+                    .count();
+                assert_eq!(long_chunks, (count / 2).div_ceil(SIMD_LANES));
                 let mut sorted = indices;
                 sorted.sort_unstable();
                 assert!(sorted.into_iter().eq(0..count));

@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith NArith Strings.Byte Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.WordSemantics execution.WordBounds
- memory.FlatMemory memory.ByteMemory memory.MemoryGeometry memory.Alignment.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.Alignment.
 From SHA512 Require Import Spec Facts.
 From SHA512 Require Import Compression.
 From Ed25519Simd.Sha512Challenge Require Import Block Loader Lanes Frame Output Image Execution Rows.

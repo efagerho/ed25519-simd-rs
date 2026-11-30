@@ -1,8 +1,9 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions isa.ProgramLayout isa.QwordRegister isa.VectorMoves execution.WordBounds execution.WordSemantics
- execution.LinkedCalls execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
-From Machine Require execution.VectorSpills.
+From Machine Require Import sym.assembly.Instructions sym.assembly.ProgramLayout sym.assembly.QwordRegister sym.assembly.VectorMoves sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
+From Ed25519Simd.routes Require VectorSpills.
 From Ed25519Simd.FullLadder Require Import SeedPath.
 From Ed25519Simd.FullLadder Require Seed.
 Import ListNotations. Local Open Scope Z_scope.
@@ -39,9 +40,9 @@ Proof.
  - cbn [Seed.valid] in V;repeat rewrite andb_true_iff in V;destruct V as [[[_ _] Choice] I];apply Nat.ltb_lt in I.
    injection Run as <- <-;split;[exact AX|split;[|exact Rows]];intro r;cbn [vectors vector_dest Seed.step Seed.reg VectorSpills.registers VectorSpills.rows];unfold put;destruct (d=?r)%nat;[|apply G].
    apply orb_true_iff in Choice as [OutR|InR];[apply Nat.eqb_eq in OutR;subst b|apply Nat.eqb_eq in InR;subst b].
-   + change (Arithmetic.vpaddq (vectors s j a) (vector_load s j 3 (64*Z.of_nat i))=Arithmetic.vpaddq (Seed.reg l a) (Seed.out l i)).
+   + change (Bits.vpaddq (vectors s j a) (vector_load s j 3 (64*Z.of_nat i))=Bits.vpaddq (Seed.reg l a) (Seed.out l i)).
      rewrite (load_operand s 3 pt i j P Out I),G;f_equal;exact (Rows i I).
-   + change (Arithmetic.vpaddq (vectors s j a) (vector_load s j 4 (64*Z.of_nat i))=Arithmetic.vpaddq (Seed.reg l a) (input i)).
+   + change (Bits.vpaddq (vectors s j a) (vector_load s j 4 (64*Z.of_nat i))=Bits.vpaddq (Seed.reg l a) (input i)).
      rewrite (load_operand s 4 base i j B Stack I),G,(Src i I);reflexivity.
  - cbn [Seed.valid] in V;repeat rewrite andb_true_iff in V;destruct V as [[Eq I] _];apply Nat.eqb_eq in Eq;subst b.
    destruct(VectorSpills.one o off (width(Seed.StoreRow 3 i r)) (VectorSpills.Spill r i) 3 pt 20 j

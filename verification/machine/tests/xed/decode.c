@@ -39,7 +39,49 @@ static void describe(const xed_decoded_inst_t *ins) {
     puts("]}");
 }
 
-int main(void) {
+// Scalar and predicate fixtures check explicit operands. XED also describes
+// implicit flags and stack operands, which have no entry in the instruction.
+static void describe_explicit(const xed_decoded_inst_t *ins) {
+    const xed_inst_t *form = xed_decoded_inst_inst(ins);
+    printf("{\"op\":\"%s\",\"length\":%u,\"regs\":[",
+           xed_iclass_enum_t2str(xed_decoded_inst_get_iclass(ins)),
+           xed_decoded_inst_get_length(ins));
+    int count = 0;
+    for (unsigned i = 0; i < xed_inst_noperands(form); ++i) {
+        const xed_operand_t *operand = xed_inst_operand(form, i);
+        if (xed_operand_operand_visibility(operand) != XED_OPVIS_EXPLICIT) continue;
+        xed_reg_enum_t reg = xed_decoded_inst_get_reg(ins, xed_operand_name(operand));
+        if (reg != XED_REG_INVALID)
+            printf("%s\"%s\"", count++ ? "," : "", xed_reg_enum_t2str(reg));
+    }
+    putchar(']');
+    if (xed_decoded_inst_get_branch_displacement_width(ins))
+        printf(",\"rel\":%lld", (long long)xed_decoded_inst_get_branch_displacement(ins));
+    if (xed_decoded_inst_get_immediate_width(ins))
+        printf(",\"imm\":%llu", (unsigned long long)xed_decoded_inst_get_unsigned_immediate(ins));
+    if (xed_decoded_inst_number_of_memory_operands(ins) &&
+        !xed_decoded_inst_get_branch_displacement_width(ins)) {
+        // Stack accesses on PUSH, POP and RET are implicit. Only explicit
+        // memory expressions are compared to the fixture's address.
+        for (unsigned i = 0; i < xed_inst_noperands(form); ++i) {
+            const xed_operand_t *operand = xed_inst_operand(form, i);
+            if (xed_operand_name(operand) == XED_OPERAND_MEM0 &&
+                xed_operand_operand_visibility(operand) == XED_OPVIS_EXPLICIT) {
+                printf(",\"mem\":[\"%s\",\"%s\",%u,%lld,%u]",
+                       xed_reg_enum_t2str(xed_decoded_inst_get_base_reg(ins, 0)),
+                       xed_reg_enum_t2str(xed_decoded_inst_get_index_reg(ins, 0)),
+                       xed_decoded_inst_get_scale(ins, 0),
+                       (long long)xed_decoded_inst_get_memory_displacement(ins, 0),
+                       xed_decoded_inst_get_memory_operand_length(ins, 0));
+            }
+        }
+    }
+    puts("}");
+}
+
+int main(int argc, char **argv) {
+    int explicit = argc == 2 && strcmp(argv[1], "--explicit") == 0;
+    if (argc != 1 && !explicit) return 2;
     xed_tables_init();
     xed_state_t mode;
     xed_state_init2(&mode, XED_MACHINE_MODE_LONG_64, XED_ADDRESS_WIDTH_64b);
@@ -53,7 +95,9 @@ int main(void) {
         xed_decoded_inst_t ins;
         xed_decoded_inst_zero_set_mode(&ins, &mode);
         xed_error_enum_t err = xed_decode(&ins, bytes, (unsigned)(n / 2));
-        if (err == XED_ERROR_NONE) describe(&ins);
+        if (err == XED_ERROR_NONE) {
+            if (explicit) describe_explicit(&ins); else describe(&ins);
+        }
         else printf("{\"error\":\"%s\"}\n", xed_error_enum_t2str(err));
     }
     return ferror(stdin) ? 1 : 0;

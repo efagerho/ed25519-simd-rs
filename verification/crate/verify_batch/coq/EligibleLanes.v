@@ -1,7 +1,8 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine.core.theory Require BitWords.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.PrepareChunk Require CommonBytes Dispatch.
 From Curve25519 Require Scalar.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode.
@@ -9,10 +10,9 @@ From Ed25519 Require Import Optimized.
 From Ed25519Simd.VerifyBatch Require DecoderReturn DecoderEpilogue DecoderSpills KeyReturn PairReturn RootDecision ScalarInputs.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition code:list line := [(142,4%nat,ExtendByte 15 0);(146,3%nat,Shr32 0 8);(149,4%nat,StoreByte 0 (Address 13 None 72));
- (153,3%nat,And32 14 15);(156,3%nat,And32 14 0);(159,2%nat,Branch Equal (258-161))].
+Definition code : list line := ltac:(InstructionRoute.decoded_lines CommonBytes.symbol_bytes 142%nat 6%nat).
 Lemma linked_code : linked CommonBytes.symbol_bytes code.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. exact (proj1 (InstructionRoute.read_lines_linked CommonBytes.symbol_bytes 6 142 code eq_refl)). Qed.
 
 Definition eligible s a r:=Z.land (Z.land s a) r.
 Lemma masked_byte a b : 0<=b<256 -> 0<=Z.land a b<256.
@@ -52,7 +52,7 @@ Definition execute bias:=segment (bias+PrepareNative.common) CommonBytes.symbol_
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Definition candidate e j:=ScalarInputs.original_scalar e (BatchWindow.row e j)<Scalar.L /\
+Definition candidate e j:=ScalarReject.original_scalar e (BatchWindow.row e j)<Scalar.L /\
  RootDecision.decodes false e j /\ RootDecision.decodes true e j.
 Record post pol bias e p q:Prop:=Post {
  destination:ip q=bias+PrepareNative.common+next (regs(machine q) 14%nat);
@@ -72,17 +72,17 @@ Record post pol bias e p q:Prop:=Post {
  stack:regs(machine q) 4%nat=common_top pol e-104
 }.
 
-Theorem from_return pol bias e scalar d t : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_return pol bias e scalar d t : LoadedImage.environment pol bias e ->
  ScalarInputs.recoded e (machine scalar) -> caller_values e scalar d -> DecoderReturn.post pol bias e d t ->
  exists q,execute bias (DecoderReturn.returned t)=Some q /\ post pol bias e (DecoderReturn.returned t) q.
 Proof.
- intros P Image [Sc Digits] [Ptr [SM [Scratch Fallback]]] D.
+ intros Site [Sc Digits] [Ptr [SM [Scratch Fallback]]] D;pose proof Site as [P Image].
  set (p:=DecoderReturn.returned t);set (k:=DecoderReturn.points t);set (o:=bias+PrepareNative.common).
  set (s:=regs(machine scalar) 0%nat) in *.
  set (av:=regs(machine(PairReturn.returned k)) 13%nat);set (rv:=regs(machine(PairReturn.returned k)) 0%nat).
  pose proof(DecoderReturn.decoded _ _ _ _ _ D) as K;fold k in K.
  pose proof(proj1(PairReturn.signature_mask _ _ _ _ K)) as R;fold rv in R.
- assert (A:0<=av<256) by (unfold av;rewrite (PairReturn.key_mask _ _ _ _ K);exact (KeyReturn.valid_byte _ _ _ _ (PairReturn.key_result _ _ _ _ K))).
+ assert (A:0<=av<256) by (unfold av;rewrite (PairReturn.key_mask _ _ _ _ K);exact (FinishTrace.mask_byte _ _ _ _ _ _ (KeyReturn.finish_result _ _ _ _ (PairReturn.key_result _ _ _ _ K)))).
  assert (G:forall r,In r DecoderSpills.registers -> regs(machine p) r=regs(machine d) r) by exact (DecoderReturn.restores _ _ _ _ _ D).
  assert (Fit:word64(Rows.frame e+768+72)) by
    (destruct(stack_ok _ P) as [[L H] _];unfold Rows.frame,sp,word64 in *;lia).
@@ -94,8 +94,7 @@ Proof.
  assert (Safe:confined (writable e) [w]) by
    (constructor;[intros x X;left;change (Rows.frame e+768+72<=x<Rows.frame e+768+72+1) in X;unfold span,Rows.frame,sp in *;lia|constructor]).
  pose proof(DecoderReturn.writes _ _ _ _ _ D) as Acc;fold p in Acc.
- destruct(mapped_now _ _ _ Image _ _ _ Acc (in_common pol)) as [Map Sep].
- destruct(at_segment _ _ p o CommonBytes.symbol_bytes 6 142 _ _ Acc (DecoderReturn.resumes _ _ _ _ _ D) Map Sep Run Safe) as [End Paid].
+ destruct (CursorSegment.advance o CommonBytes.symbol_bytes 6 (LoadedImage.symbol_available Image (in_common pol)) Acc (DecoderReturn.resumes _ _ _ _ _ D) Run Safe) as [End Paid].
  set (q:=LinkedRun.finish o p (State (Running(next(eligible s av rv))) v (Some false),[w])) in *.
  assert (KeyBit:forall j,(j<8)%nat -> (Z.testbit av (Z.of_nat j)=true <-> RootDecision.decodes false e j))
    by exact (PairReturn.key_accepts _ _ _ _ K).
@@ -109,7 +108,7 @@ Proof.
  - exact (segment_wf _ _ _ p q (DecoderReturn.words _ _ _ _ _ D) End).
  - now rewrite M.
  - now rewrite M.
- - rewrite M,(Dispatch.flag_nonzero _ B);split;intros [j [J H]];exists j;split;try exact J;apply (Bits j J);exact H.
+ - rewrite M;exact (BitWords.nonzero_lanes 8 _ _ B Bits).
  - rewrite Sig;reflexivity.
  - now rewrite Sig.
  - apply Regs;discriminate.
@@ -130,31 +129,16 @@ Definition observe pol bias e d bank:=bind (DecoderReturn.observe pol bias e d b
 Definition checked_trace pol bias e d t:=
  DecoderReturn.post pol bias e d (decoded t) /\ post pol bias e (DecoderReturn.returned(decoded t)) (stopped t).
 
-Theorem from_decoder pol bias e scalar d bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e scalar d bank : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> BatchDecode.entry pol bias e d -> well_formed(machine d) ->
  ScalarInputs.recoded e (machine scalar) -> caller_values e scalar d ->
  exists t,observe pol bias e d bank=Some t /\ checked_trace pol bias e d t.
 Proof.
- intros P I Al E W S C;destruct(DecoderReturn.from_decoder _ _ _ _ bank P I Al E W) as [r [A D]].
- destruct(from_return _ _ _ _ _ _ P I S C D) as [q [B Q]];exists(Trace r q);split;
+ intros Site Al E W S C;destruct(DecoderReturn.from_decoder _ _ _ _ bank Site Al E W) as [r [A D]].
+ destruct(from_return _ _ _ _ _ _ Site S C D) as [q [B Q]];exists(Trace r q);split;
    [unfold observe;rewrite A;cbn [bind];now rewrite B|exact (conj D Q)].
 Qed.
 
-Lemma accepted_candidate pol e j : signature_accepts pol (read_input (mem e) (regs e 7%nat) (BatchWindow.row e j)) ->
- candidate e j.
-Proof.
- intro H;destruct(Optimized.accepted_eligible _ _ H) as [S [[r [RY _]] [a [[AY _] _]]]].
- split;[exact S|split];unfold RootDecision.decodes,BatchDecode.original_encoding;[exists (Affine.x a);rewrite <-AY;apply Affine.on_edwards|
-  exists (Affine.x r);rewrite <-RY;apply Affine.on_edwards].
-Qed.
-
-Corollary zero_rejects pol bias e p q : post pol bias e p q -> regs(machine q) 14%nat=0 ->
- forall j,(j<8)%nat -> (j<BatchWindow.remaining e)%nat -> ~signature_accepts pol (read_input (mem e) (regs e 7%nat) (BatchWindow.first+j)).
-Proof.
- intros T Zero j J Live Valid;rewrite <-(BatchWindow.own_row e j Live) in Valid.
- pose proof(proj2(bit _ _ _ _ _ T j J) (accepted_candidate pol e j Valid)) as Bit.
- now rewrite Zero,Z.bits_0 in Bit.
-Qed.
 End Iteration.
 
-Definition masks t:=FinishTrace.masks (PairReturn.signature (DecoderReturn.points(decoded t))).
+Definition masks t:=DecoderReturn.result_masks (decoded t).

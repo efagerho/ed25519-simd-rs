@@ -16,6 +16,8 @@ lane holds a 64-bit word. Every prefix stays within the 512-byte
 output and the 16 bytes immediately below entry RSP.
 [Trace and permission bounds](coq/Execution.v)
 
+The `core_return` field starts from the caller’s core registers and byte memory with both ELF symbols loaded. It checks the PUSH, the direct CALL to the certified reducer, the POP of the saved destination, the packed tail and RET on the same execution. Each of the eight output rows reconstructs its original lane modulo L. Every fetched instruction lies in one of the two symbols. Data reads are confined to the 512-byte input, the first 320 output bytes holding the reduced limbs, and the 24 stack bytes occupied by the saved pointer and both return addresses. Only the 512 output bytes and the sixteen private stack bytes are writable. [Native call](coq/CoreRun.v)
+
 ## What to audit
 
 1. Check the two linked symbols and their relative addresses against the
@@ -27,7 +29,7 @@ output and the 16 bytes immediately below entry RSP.
    significant. RDI designates a disjoint 512-byte output, with arbitrary byte
    alignment. Read `signed_digits` and the reconstruction equality in
    `run_correct`. The digit weights and the signed-byte range specify the
-   unique balanced encoding. [Candidate call](../../../src/wide/avx512ifma/post_hash.inc) · [Canonical scalar recoding](../../curve25519/SignedRadix16.v)
+   unique balanced encoding. [Candidate call](../../../src/wide/avx512ifma/zip215.S) · [Canonical scalar recoding](../../curve25519/SignedRadix16.v)
 3. Check the entry and return conditions. The SysV stack allows 16 private
    bytes below entry RSP for saved RDI and the nested return address. The
    code and buffers are disjoint from the stack. The theorem requires a

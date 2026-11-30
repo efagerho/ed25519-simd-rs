@@ -1,8 +1,11 @@
-From Machine Require execution.LocatedEvents execution.StoreInstructions memory.PackedWrites memory.WriteTrace.
+From Machine Require sym.regions.LocatedEvents sym.cursors.StoreInstructions sym.packing.PackedWrites core.theory.WriteTrace.
 From Coq Require Import List ZArith.
 From Curve25519 Require Import SignedRadix16.
-From Machine Require Import isa.ProgramLayout execution.LinkedCalls execution.Packed
-  memory.FlatMemory memory.ByteMemory memory.MemoryGeometry execution.WordSemantics abi.SysV.
+From Machine.core Require Bits State Step.
+From Machine.core.theory Require Program.
+From Machine Require sym.regions.RegionABI sym.regions.RegionAccess.
+From Machine Require Import sym.assembly.ProgramLayout sym.cursors.LinkedCalls sym.packing.Packed
+  sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry sym.cursors.WordSemantics sym.regions.RegionResult.
 From Ed25519Simd.Scalar Require Import ScalarSpec ScalarABI ScalarBytes.
 From Ed25519Simd.Scalar Require Program.
 From Ed25519Simd.Radix16 Require Import Program.
@@ -76,6 +79,25 @@ Definition signed_digits m dst lane :=
       (seq 0 64).
 Definition writable sp dst x := dst <= x < dst + 512 \/ sp - 16 <= x < sp.
 
+Definition store_policy c := RegionABI.buffers_policy
+  (State.reg c State.RDI) (State.reg c State.RDI+512) (State.reg c State.RSP-16) (State.reg c State.RSP).
+
+Definition permissions c pc bs target child :=
+ RegionAccess.G.Permissions (RegionAccess.in_regions [(pc,size bs);(target,size child)])
+  (RegionAccess.in_regions [(State.reg c State.RSI,512);(State.reg c State.RDI,320);(State.reg c State.RSP-16,24)]).
+
+(* Both loaded symbols share the entry registers, memory and store policy.
+   Each returned digit row decodes to the corresponding 512-bit input mod L. *)
+Definition native pc bs target callee_bytes := forall slide c,
+ let dst:=State.reg c State.RDI in let src:=State.reg c State.RSI in
+ Machine.core.theory.Program.loaded c (slide+pc) bs ->
+ Machine.core.theory.Program.loaded c (slide+target) callee_bytes ->
+ State.rip c=Bits.w64(slide+pc) ->
+ placement (State.reg c State.RSP) dst src (slide+pc) (size bs) (slide+target) (size callee_bytes) ->
+ exists n t,RegionAccess.G.run (permissions c (slide+pc) bs (slide+target) callee_bytes) (store_policy c) n c=Some t /\ SysV.returns_to c t /\
+ forall j,(j<8)%nat -> let ds:=signed_digits (State.byte t) dst j in
+ Forall (fun d=> -8<=d<8) ds /\ number 16 ds=lane_input (RegionABI.words c src) j mod L.
+
 Record digest_contract pc bs target callee_bytes : Prop := {
   wrapper_binding : image pc target = Some bs /\ forallb (valid 8) tail = true;
   reducer_binding : Blocks.image Ed25519Simd.Scalar.Program.scalar_program = callee_bytes;
@@ -108,5 +130,6 @@ Record digest_contract pc bs target callee_bytes : Prop := {
       (forall lane, (lane < 8)%nat ->
         let ds := signed_digits (mem out) dst lane in
         Forall (fun d => -8 <= d < 8) ds /\
-        number 16 ds = lane_input (ByteMemory.buffer_words (mem entry) src) lane mod L)
+        number 16 ds = lane_input (ByteRanges.buffer_words (mem entry) src) lane mod L);
+  core_return : native pc bs target callee_bytes
 }.

@@ -1,7 +1,7 @@
 From Coq Require Import ZArith List Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace memory.FlatMemory execution.WordBounds memory.ByteMemory.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.WordBounds sym.regions.ByteMemory.
 From Ed25519Simd.Scalar Require Import ScalarABI ScalarMemory ScalarBytes ScalarSpec FrameProof.
-From Ed25519Simd.Scalar Require Audit Program.
+From Ed25519Simd.Scalar Require Native Program.
 Import ListNotations. Open Scope Z_scope.
 Definition test_placement shift := Placement
  (fun r=>if Nat.eqb r stack then 0x10008 else if Nat.eqb r output then 0x4000+shift else 0x8000+shift)0x1000 (2^64-1).
@@ -29,15 +29,15 @@ Example wrong_return_rejected :
  ~concrete_entry(test_placement 0)8192(test_regs 0)(fun _ _=>0)(fun _=>1).
 Proof. intro E;pose proof(entry_return_word _ _ _ _ _ E)as H;discriminate. Qed.
 (* All eight qwords of every input lane decode to the maximal unsigned word. *)
-Example maximal_input_is_covered symbol_bytes : Audit.scalar_contract symbol_bytes ->
-  0 <= Z.of_nat (length symbol_bytes) <= 8192 ->
+Example maximal_input_is_covered size :
+  0 <= size <= 8192 ->
   exists after, forall j, (j < 8)%nat ->
     lane_output (buffer_words after (origin (test_placement 0) output)) j = (2^512-1) mod L.
 Proof.
- intros Cert Size.
+ intros Size.
  pose proof (concrete_entries_exist _ 0 Size ltac:(lia)) as Entry.
- destruct (Audit.run_concrete Cert _ _ _ None _ Entry) as [final [after Result]].
- exists after; intros j J. rewrite (proj1 (SysV.computed_output Result j J)).
- unfold lane_input, buffer_words, ByteMemory.buffer_words, read_word, test_bytes.
+ destruct (Native.region_result size _ _ _ None _ Entry) as [final [after Result]].
+ exists after; intros j J. rewrite (proj1 (RegionResult.computed_output Result j J)).
+ unfold lane_input, buffer_words, ByteRanges.buffer_words, read_word, test_bytes.
  reflexivity.
 Qed.

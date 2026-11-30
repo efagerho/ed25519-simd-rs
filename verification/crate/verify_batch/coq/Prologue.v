@@ -1,18 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.WordBounds execution.WordSemantics
- execution.StoreInstructions execution.ScalarBytes memory.WriteTrace memory.MemoryGeometry.
-From Machine Require execution.MappedFetch.
-From Ed25519Simd.VerifyBatch Require Import Image Rows Scatter Return EntryWrites.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.cursors.StoreInstructions sym.cursors.ScalarBytes core.theory.WriteTrace sym.regions.MemoryGeometry.
+From Machine Require sym.cursors.MappedFetch.
+From Ed25519Simd.VerifyBatch Require Import Image Rows Scatter Return.
+From Machine Require sym.cursors.InstructionRoute.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition saves_and_setup : list (Z*nat*ScalarBytes.instruction) :=
- [(0,3%nat,Test 6);(3,6%nat,Branch ScalarBytes.Equal (offset Empty-9));
-  (9,1%nat,SaveG 3);(10,2%nat,SaveG 12);(12,2%nat,SaveG 13);
-  (14,2%nat,SaveG 14);(16,2%nat,SaveG 15);(18,7%nat,Sub64 4 960);
-  (25,3%nat,CopyG 3 7);(28,3%nat,CopyG 12 6);(31,3%nat,CopyG 13 6);
-  (34,3%nat,CopyG 14 2);(37,3%nat,CopyG 15 1)].
+ ltac:(InstructionRoute.decoded_lines Image.local_code 0%nat 13%nat).
 Definition pointer_spills : list (Z*nat*ScalarBytes.instruction) :=
- [(40,8%nat,Store64 8 (Address 4 None 936));(48,8%nat,Store64 9 (Address 4 None 944))].
+ ltac:(InstructionRoute.decoded_lines Image.local_code 40%nat 2%nat).
 Definition listing := saves_and_setup ++ pointer_spills.
 Definition bound text := Forall (fun '(a,n,i)=>decode (skipn (Z.to_nat a) text)=Some(n,i)) listing.
 (* The postcondition can inspect the final state. Intermediate CPUs stay

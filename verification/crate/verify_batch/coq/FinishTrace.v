@@ -1,6 +1,6 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory memory.MemoryGeometry memory.FlatMemory.
-From Machine Require execution.MaskTransfer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory sym.regions.MemoryGeometry sym.regions.FlatMemory.
+From Machine Require sym.masks.MaskTransfer.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchDecode KeySquare NativeScale.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderFinish FinishProduct RootAccept RootCandidate RootAdjusted
  RootSign RowProduct ReturnedPoint ExtendedPoint.
@@ -12,6 +12,23 @@ Definition execute bias p bank:=bind (FinishProduct.finish bias p) (fun cmp=>
  bind (RootAccept.execute bias cmp bank) (fun '(valid,bits)=>bind (RootCandidate.execute bias valid) (fun candidate=>
  bind (RootAdjusted.execute bias candidate bits) (fun '(root,k)=>bind (RootSign.execute bias root k) (fun '(signed,m)=>
  option_map (Trace cmp valid bits candidate root signed m) (ReturnedPoint.execute bias signed)))))).
+(* The same trace exposes the reached operands, bank and return for either point. *)
+Lemma steps bias p ks t : execute bias p ks=Some t ->
+ FinishProduct.finish bias p=Some(test t) /\
+ RootAccept.execute bias (test t) ks=Some(validity t,test_masks t) /\
+ RootCandidate.execute bias (validity t)=Some(raw t) /\ exists k,
+ RootAdjusted.execute bias (raw t) (test_masks t)=Some(chosen t,k) /\
+ RootSign.execute bias (chosen t) k=Some(signed t,masks t) /\
+ ReturnedPoint.execute bias (signed t)=Some(returned t).
+Proof.
+ unfold execute;destruct (FinishProduct.finish _ _) eqn:A;[|discriminate];cbn [bind].
+ destruct (RootAccept.execute _ _ _) as [[q b]|] eqn:B;[|discriminate];cbn [bind].
+ destruct (RootCandidate.execute _ _) eqn:C;[|discriminate];cbn [bind].
+ destruct (RootAdjusted.execute _ _ _) as [[r k]|] eqn:D;[|discriminate];cbn [bind].
+ destruct (RootSign.execute _ _ _) as [[v m]|] eqn:E;[|discriminate];cbn [bind].
+ destruct (ReturnedPoint.execute _ _) eqn:F;intros [= <-];cbn;repeat split;auto;now exists k.
+Qed.
+
 Record post sig pol bias e p t : Prop:=Post {
  test_result:FinishProduct.post sig pol bias e p (test t);
  raw_result:RootCandidate.result sig pol bias e (validity t) (raw t);
@@ -23,7 +40,8 @@ Record post sig pol bias e p t : Prop:=Post {
  mask_bit:forall j,(j<8)%nat -> Z.testbit (regs(machine(returned t)) 0%nat) (Z.of_nat j)=RootAccept.bits sig e (machine(test t)) j /\
     test_masks t 4%nat j=Radix51Digits.high_test (vectors(machine(test t)) j) (-1);
  callee_registers:forall r,r<>0%nat -> r<>4%nat -> r<>8%nat -> r<>10%nat -> regs(machine(returned t)) r=regs(machine p) r;
- factor_pointer:regs(machine(validity t)) 6%nat=regs(machine(test t)) 6%nat;
+ validity_position:ip(validity t)=base bias+1076 /\ accounted e (writable e) (validity t);
+ validity_registers:forall r,r<>10%nat -> regs(machine(validity t)) r=regs(machine(test t)) r;
  validity_memory:mem(machine(validity t))=mem(machine(test t));
  sign_register:regs(machine(chosen t)) 9%nat=regs(machine p) 9%nat;
  y_memory:preserved (span (point e sig+320) 320) (mem(machine(test t))) (mem(machine(signed t)));
@@ -33,24 +51,24 @@ Record post sig pol bias e p t : Prop:=Post {
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem checked sig pol bias e p bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked sig pol bias e p bank : LoadedImage.environment pol bias e ->
  DecoderFinish.entry sig pol bias e p -> exists t,execute bias p bank=Some t /\ post sig pol bias e p t.
 Proof.
- intros P I Entry;destruct(FinishProduct.from_entry sig pol bias e p P I Entry) as [cmp [A Test]].
+ intros Site Entry;pose proof Site as [P I];destruct(FinishProduct.from_entry sig pol bias e p Site Entry) as [cmp [A Test]].
  destruct Entry as [_ [_ [_ [SP [DI [SI [Link _]]]]]]].
  destruct Test as [PC [Acc [W [G [Keep [C Math]]]]]].
- destruct(RootAccept.checked sig pol bias e cmp bank P I PC Acc ltac:(rewrite G by discriminate;exact DI)
+ destruct(RootAccept.checked sig pol bias e cmp bank Site PC Acc ltac:(rewrite G by discriminate;exact DI)
     (fun j=>C 1%nat j ltac:(lia))) as [v [k [B [At [Safe [_ [Memory [Reg [U [High [Byte Bits]]]]]]]]]]].
  pose proof(RootAccept.words _ _ _ _ _ W B) as WV.
  assert (R0:forall r,r<>8%nat -> r<>10%nat -> regs(machine v) r=regs(machine p) r) by
    (intros r R N;rewrite Reg,G by assumption;reflexivity).
  assert (CV:RowProduct.constants(machine v)) by (intros i j N;rewrite High by lia;apply C,N).
- destruct(RootCandidate.checked sig pol bias e v P I At Safe WV ltac:(rewrite R0 by discriminate;exact SP)
+ destruct(RootCandidate.checked sig pol bias e v Site At Safe WV ltac:(rewrite R0 by discriminate;exact SP)
   ltac:(rewrite R0 by discriminate;exact DI) ltac:(rewrite R0 by discriminate;exact SI) CV)
   as [x [D X]].
  assert (RX:forall r,r<>8%nat -> regs(machine x) r=regs(machine v) r) by
   (intros r R;rewrite (RootCandidate.regs_after _ _ _ _ _ _ X),(proj2(Nat.eqb_neq r 8) R);reflexivity).
- destruct(RootAdjusted.checked sig pol bias e x k P I (RootCandidate.next_call _ _ _ _ _ _ X)
+ destruct(RootAdjusted.checked sig pol bias e x k Site (RootCandidate.next_call _ _ _ _ _ _ X)
   (RootCandidate.writes _ _ _ _ _ _ X) (RootCandidate.words _ _ _ _ _ _ X)
   ltac:(rewrite RX,R0 by discriminate;exact SP) ltac:(rewrite RX,R0 by discriminate;exact DI)
   (RootCandidate.high _ _ _ _ _ _ X)
@@ -69,7 +87,7 @@ Proof.
  { rewrite <-Link;apply preserved_read with (outside:=fun z=>~(st-24<=z<st) /\ ~(a+960<=z<a+1280));[exact M0|].
    intros n N;change (0<=n<8) in N;pose proof(depth pol e);fold st in H0;destruct(scratch_stack _ P);
    unfold disjoint,a,point,point_offset in *;destruct sig;lia. }
- destruct(ReturnedPoint.checked sig pol bias e s P I End Paid WS
+ destruct(ReturnedPoint.checked sig pol bias e s Site End Paid WS
    ltac:(rewrite GSV,R0 by discriminate;exact SP) ltac:(rewrite GSV,R0 by discriminate;exact DI) CS Back) as [q [Last Out]].
  assert (Mask:regs(machine q) 0%nat=regs(machine v) 10%nat)
    by (rewrite (ReturnedPoint.mask _ _ _ _ _ _ Out),GSV by discriminate;apply Z.mod_small;lia).
@@ -85,7 +103,8 @@ Proof.
    + now rewrite Mask.
    + intros j J;rewrite Mask;apply Bits,J.
    + intros n Z Four Eight Ten;rewrite (ReturnedPoint.preserved_regs _ _ _ _ _ _ Out),GSV,R0 by assumption;reflexivity.
-   + apply Reg;discriminate.
+   + exact (conj At Safe).
+   + exact Reg.
    + exact Memory.
    + rewrite (RootAdjusted.gprs _ _ _ _ _ _ _ Adjust),RX,R0 by discriminate;reflexivity.
    + intros z Y;assert (Apart:~(st-24<=z<st)).

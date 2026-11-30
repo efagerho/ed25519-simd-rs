@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From ProofArithmetic Require Import Interval.
-From Machine Require Import isa.Instructions execution.WordBounds.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51 DeferredCarry FieldPolynomial.
 From Ed25519Simd Require Import FieldKernel FieldSymbolic.
 From Ed25519Simd.CachedAdd Require Import Kernels KernelInterface KernelCalls.
@@ -16,9 +16,6 @@ Definition paired_product (defer:bool) :=
   folded_product ++ (if defer then [] else normalize_left) ++ right_product.
 Definition pair_bound (defer:bool) reg :=
   if defer && Nat.ltb reg 5 then folded_column_bound else output_bound reg.
-
-Lemma ordinary_pair_is_carried : code Pair = paired_product false.
-Proof. vm_compute; reflexivity. Qed.
 
 Lemma pair_checked defer :
   FieldKernel.check_kernel (paired_product defer) (initial Pair) (hints Pair)
@@ -163,7 +160,7 @@ Proof.
     change (In (b,off) [(7%nat,640);(7%nat,704);(7%nat,768);(7%nat,832);(7%nat,896);
                         (8%nat,0);(8%nat,64);(8%nat,128);(8%nat,192);(8%nat,256)]) in H.
     cbn [In] in H. repeat destruct H as [H|H];try contradiction;
-      inversion H;subst;clear H;unfold models,loads;cbn [term lower upper I enclosure lower_bound upper_bound];
+      inversion H;subst;clear H;unfold models,loads,FieldKernel.aligned_values;cbn [term lower upper I enclosure lower_bound upper_bound];
       rewrite env_mem. all: split; [reflexivity|].
     all: first [exact (Zb 0%nat ltac:(lia)) | exact (Zb 1%nat ltac:(lia)) |
                 exact (Zb 2%nat ltac:(lia)) | exact (Zb 3%nat ltac:(lia)) |

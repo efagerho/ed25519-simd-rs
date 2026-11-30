@@ -1,5 +1,7 @@
+From Machine.core.theory Require StoreEvents.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.StoreInstructions memory.WriteTrace memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.StoreInstructions core.theory.WriteTrace sym.regions.FlatMemory.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* MOV [rsi+r9],r10b. RSI=100, R9=1 points one past a one-byte output.
@@ -10,7 +12,8 @@ Local Definition entry := CPU (fun r=>match r with
  | 6%nat=>100 | 9%nat=>1 | 10%nat=>7 | _=>0 end)
  (fun _ _=>0) None (fun _=>7).
 Example same_byte_escape :
- byte_encoding mov = Some [0x46;0x88;0x14;0x0e] /\
+ Encode.encode (Instr.MOVmr8 (Instr.Mem State.RSI (Some (State.R9, Instr.S1)) Instr.NoDisp) State.R10)
+   = [0x46;0x88;0x14;0x0e] /\
  let '(out,ws):=byte_step 32 mov entry in
  (forall a, mem out a=mem entry a) /\
  ~confined (fun x=>100<=x<101) ws.
@@ -34,7 +37,7 @@ Proof.
    destruct H as [w [W X]]. unfold confined in C;rewrite Forall_forall in C. specialize (C w W 56 X);change (0<=56<56) in C;lia.
 Qed.
 
-From Machine Require execution.ScalarBytes.
+From Machine Require sym.cursors.ScalarBytes.
 Local Definition ymm_store (aligned:bool) base :=
  let code:= [0xc5;if aligned then 0xfd else 0xfe;0x7f;0x04;0x0b] in
  let s:=CPU (fun r=>if Nat.eqb r 3 then base else 0) (fun _ _=>0) None (fun _=>0) in
@@ -69,7 +72,7 @@ Example aligned_zmm_literal :
  fetch 63=None /\ exists t,fetch 64=Some(t,[]) /\ vectors (ScalarBytes.cpu_state t) 7%nat 8%nat=0x0707070707070707.
 Proof. split;[reflexivity|eexists;split;reflexivity]. Qed.
 
-From Machine Require execution.MaskTransfer.
+From Machine Require sym.masks.MaskTransfer.
 Example sign_mask_clears_upper_bits :
  let s:=CPU (fun _=>0) (fun lane _=>if Nat.eqb lane 7 then 2^63 else 0) None (fun _=>0) in
  let '(t,k):=MaskTransfer.effect s (fun _ _=>true) (MaskTransfer.Signs 2 6) in
@@ -97,3 +100,21 @@ Example rip_broadcast_subtraction :
  vectors (ScalarBytes.cpu_state t) 0%nat 5%nat=2^64-1 /\
  vectors (ScalarBytes.cpu_state t) 7%nat 5%nat=6.
 Proof. eexists;repeat split;reflexivity. Qed.
+
+From Machine.core Require Step.
+From Machine Require sym.cursors.CoreWrites.
+
+Local Definition writer := State.State 0
+  (fun r=>match r with State.RSI=>100 | State.R9=>1 | State.R10=>7 | _=>0 end)
+  (fun _ _=>0) (fun _ _=>false) None None
+  (fun x=>nth (Z.to_nat x) [0x46;0x88;0x14;0x0e] 7).
+Local Definition deny_101:=State.Policy (fun x=>negb (x=?101)).
+Example core_same_value_store :
+ (exists t,Step.run State.open 1 writer=Some t /\ State.byte t 101=State.byte writer 101) /\
+ forall t ws,StoreEvents.trace writer 1 t ws -> ~confined (fun x=>State.writable deny_101 x=true) ws.
+Proof.
+ split;[eexists;split;reflexivity|]. intros t ws Path Safe.
+ apply StoreEvents.permitted_events in Safe.
+ pose proof (StoreEvents.policies _ _ _ _ Path deny_101) as Run.
+ cbv beta in Run;rewrite Safe in Run;vm_compute in Run;discriminate.
+Qed.

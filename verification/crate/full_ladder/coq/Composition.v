@@ -1,7 +1,7 @@
 From Ed25519Simd Require Import PointResults.
 From Coq Require Import ZArith List Lia Bool.
-From Machine Require Import execution.LinkedCalls execution.WordBounds memory.ByteMemory
- memory.FlatMemory memory.MemoryGeometry execution.WordSemantics.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.regions.ByteMemory
+ sym.regions.FlatMemory sym.regions.MemoryGeometry sym.cursors.WordSemantics.
 From Curve25519 Require Import Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.FullLadder Require Import Program Operands Seed Execution Native.

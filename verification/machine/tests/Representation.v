@@ -1,5 +1,6 @@
+From Machine.core Require Bits.
 From Coq Require Import ZArith List Lia.
-From Machine Require Import execution.Blocks memory.FlatMemory execution.WordBounds memory.ByteMemory isa.Shift.
+From Machine Require Import sym.regions.Blocks sym.regions.FlatMemory sym.regions.WordBounds sym.regions.ByteMemory.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -8,7 +9,7 @@ Open Scope Z_scope.
 Example serialization_requires_word_bound :
  map (word_byte 0) [0;1;2;3;4;5;6;7] =
  map (word_byte (2^64)) [0;1;2;3;4;5;6;7] /\
- vpsrlq 0 64 <> vpsrlq (2^64) 64 /\ ~ word64 (2^64).
+ Bits.vpsrlq 0 64 <> Bits.vpsrlq (2^64) 64 /\ ~ word64 (2^64).
 Proof. vm_compute; intuition discriminate. Qed.
 
 Example little_endian_high_bit :

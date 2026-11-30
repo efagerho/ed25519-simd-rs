@@ -1,8 +1,10 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.QwordBlock
- memory.ByteMemory memory.MemoryGeometry.
-From Machine Require execution.MaskedResult execution.MaskTransfer.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import QwordBlock.
+From Machine Require Import sym.regions.ByteMemory sym.regions.MemoryGeometry.
+From Machine Require sym.masks.MaskedResult sym.masks.MaskTransfer.
 From Ed25519Simd.Decode Require Scale.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare NativeScale.
 From Ed25519Simd.VerifyBatch Require DecoderFrame MaskSegment.
@@ -19,8 +21,8 @@ Definition need_sign s j:=xorb (Scale.parity_after (vectors s j)) (Z.testbit (re
 Lemma images:linked text (route 1163 parity) /\
  MR.assemble 1234 compare=Some(MaskSegment.bytes 1234 19) /\ length(MaskSegment.bytes 1234 19)=19%nat.
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
-Lemma add_comm a b : Arithmetic.vpaddq a b=Arithmetic.vpaddq b a.
-Proof. unfold Arithmetic.vpaddq;now rewrite Z.add_comm. Qed.
+Lemma add_comm a b : Bits.vpaddq a b=Bits.vpaddq b a.
+Proof. unfold Bits.vpaddq;now rewrite Z.add_comm. Qed.
 Lemma parity_bit load h : h 28%nat=19 ->
  negb(Z.land (lane load h parity 20%nat) 1=?0)=Scale.parity_after h.
 Proof.
@@ -37,8 +39,8 @@ Theorem checked pol bias e p bank : loaded pol bias (mem e) (writable e) -> ip p
 Proof.
  intros I PC Acc W C;set (o:=base bias) in *;set (s:=machine p) in *.
  destruct(QwordBlock.execute o _ _ _ s (LinkedRun.carry p) (proj1 images)) as [v [Run [G [M [_ Vec]]]]].
- destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text 11 1163 _ _ Acc PC Map Sep Run (Forall_nil _)) as [Start Paid].
+ destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map _].
+ destruct(CursorSegment.advance o text 11 (LoadedImage.symbol_available I (decode_in pol)) Acc PC Run (Forall_nil _)) as [Start Paid].
  set (mid:=LinkedRun.finish o p (State (Running 1234) v (LinkedRun.carry p),[])) in *.
  assert (MW:well_formed(machine mid)) by exact (segment_wf _ _ _ _ _ W Start).
  set (test:=fun j=>negb(Z.land (vectors v j 20%nat) (read_word (mem v) (word(o+0xb80)))=?0)).

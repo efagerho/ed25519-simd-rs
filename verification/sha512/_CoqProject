@@ -1,6 +1,7 @@
 -Q . SHA512
 Spec.v
 Facts.v
+BlockWords.v
 Vectors.v
 Compression.v
 LengthTrailer.v

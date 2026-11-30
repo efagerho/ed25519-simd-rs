@@ -1,8 +1,8 @@
-From Machine Require Import memory.ByteExecution.
+From Machine Require Import sym.regions.ByteExecution.
 From Coq Require Import List ZArith.
-From Machine Require Import abi.SysV execution.Blocks memory.MemoryTrace memory.FlatMemory.
+From Machine Require Import sym.regions.RegionResult sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory.
 From Ed25519Simd.Pow2 Require Import Pow2ABI.
-From Machine Require Export memory.MemoryGeometry.
+From Machine Require Export sym.regions.MemoryGeometry.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -36,15 +36,9 @@ Definition writable_byte loc x :=
  origin loc output <= x < origin loc output+640 \/
  entry_rsp loc-1936 <= x < entry_rsp loc-8.
 
-Definition flat_frame p code_size es (initial final : state) :=
- forall loc, valid_placement loc code_size ->
- byte_frame p loc mapped (writable_byte loc) (entry_rsp loc) es initial final.
-
-Definition memory_safe p code_size (initial final : state) :=
- exists fuel es,
-   record_path fuel p abi_layout (fst initial) = Some (fst final,es) /\
-   writes_only allowed_write es /\ balanced [(caller_slot,Caller)] es /\
-   flat_frame p code_size es initial final.
+Definition flat_frame p size := placed_frame p (fun loc=>valid_placement loc size) mapped writable_byte entry_rsp.
+Definition memory_safe p size := frame_safe p abi_layout allowed_write caller_slot (fun loc=>valid_placement loc size)
+ mapped writable_byte entry_rsp.
 
 (* Every byte of the 640-byte output at the entry RDI pointer is actually
    written along the returning execution. This has no arithmetic precondition
@@ -57,5 +51,3 @@ Definition output_initialized p (initial final : state) :=
 
 (* SysV AMD64 nonvolatile integer registers: RBX, RBP and R12 through R15.
    RSP has its own postcondition because RET consumes an eight-byte address. *)
-Definition saved_registers := SysV.sysv_saved.
-Definition registers_preserved := SysV.preserves_sysv.

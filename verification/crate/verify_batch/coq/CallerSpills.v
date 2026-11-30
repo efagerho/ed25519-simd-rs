@@ -1,17 +1,19 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.WordSemantics execution.WordBounds
- execution.StoreInstructions execution.ScalarBytes execution.MappedFetch execution.InstructionRoute memory.MemoryGeometry memory.ByteMemory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.StoreInstructions sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.MemoryGeometry sym.regions.ByteMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Rows Return Prologue.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition saved e m := forall x,sp e-40<=x<sp e -> m x=saved_memory e x.
 
-Definition guard : list line := [(0,3%nat,Test 6);(3,6%nat,Branch Equal (604-9))].
-Definition pushes : list line := [(9,1%nat,SaveG 3);(10,2%nat,SaveG 12);(12,2%nat,SaveG 13);
- (14,2%nat,SaveG 14);(16,2%nat,SaveG 15)].
+Definition saved_caller e s := saved e (mem s) /\ regs s 5%nat=regs e 5%nat.
+
+Definition guard : list line :=
+ Eval vm_compute in firstn 2 Prologue.saves_and_setup.
+Definition pushes : list line :=
+ Eval vm_compute in firstn 5 (skipn 2 Prologue.saves_and_setup).
 Definition setup : list line :=
- [(18,7%nat,Sub64 4 960);(25,3%nat,CopyG 3 7);(28,3%nat,CopyG 12 6);(31,3%nat,CopyG 13 6);
-  (34,3%nat,CopyG 14 2);(37,3%nat,CopyG 15 1)].
+ Eval vm_compute in skipn 7 Prologue.saves_and_setup.
 Lemma bound text : Prologue.bound text -> linked text guard /\ linked text pushes /\
  linked text setup /\ linked text pointer_spills.
 Proof.
@@ -52,7 +54,7 @@ Proof.
    destruct (IH (off+Z.of_nat(push_len r)) (top-8) mid c Code Tail ltac:(lia) Stack Regs)
       as [t [w [Run [M [End OtherRegs]]]]].
    exists t,(caller_stores ip off (Save r) s++w);split.
-   + cbn [length run];rewrite (EntryWrites.fetch_at ip text off s c (push_len r) _ Pos Bytes);cbn [step].
+   + cbn [length run];rewrite (ScalarBytes.fetch_at ip text off s c (push_len r) _ Pos Bytes);cbn [step].
      change (snd (caller_step ip off (Save r) s)) with mid;rewrite Run;reflexivity.
    + split.
      * rewrite M;cbn [spill];change (spill g (store_word (mem s) (word(regs s 4%nat-8)) (regs s r)) (top-8) rs=
@@ -88,10 +90,10 @@ Proof.
  rewrite SP,Z.add_0_r;unfold Rows.frame;fold (sp e);
  repeat match goal with |-context[word ?a]=>rewrite (word_fits a ltac:(unfold word64 in *;lia)) end.
  unfold commit;cbn [qword address size payload];split.
- - intros x X;rewrite !FlatMemory.write_outside by lia;reflexivity.
+ - intros x X;rewrite !ByteRanges.write_outside by lia;reflexivity.
  - split;apply read_word_encoded;intros k K.
-   + rewrite FlatMemory.write_outside by lia;apply FlatMemory.write_at,K.
-   + apply FlatMemory.write_at,K.
+   + rewrite ByteRanges.write_outside by lia;apply ByteRanges.write_at,K.
+   + apply ByteRanges.write_at,K.
 Qed.
 Definition table_arguments e m:=read_word m (Rows.frame e+936)=regs e 8%nat /\ read_word m (Rows.frame e+944)=regs e 9%nat.
 Lemma keep_tables e m m' : (forall x,Rows.frame e+936<=x<Rows.frame e+952 -> m' x=m x) ->

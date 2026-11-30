@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.MappedFetch execution.StoreHistory
- memory.FlatMemory memory.ByteMemory abi.SysV.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.MappedFetch sym.cursors.StoreHistory
+ sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.RegionResult.
 From Curve25519.group Require Import Affine Representation.
 From Ed25519Simd Require Import Wide51 PointResults.
 From Curve25519.group Require Import DoubleScalar.
@@ -36,16 +36,17 @@ Proof.
    pose proof(LA.cache_point _ _ _ _ _ (ladder_placement _ _ _ (child_layout _ _ P))) as Apart.
    unfold disjoint,allowed,TopPoint.region,point in *;lia.
 Qed.
-Definition phase slide s k p:=TopPoint.execute slide (base_of s) k p.
 Lemma step slide s k p : placement slide s -> ready slide s p -> ip p=slide+entry_pc+TopCall.start k ->
- exists q,phase slide s k p=Some q /\ TopPoint.result slide k (point s) (base_of s) p q /\ ready slide s q.
+ exists q,TopPoint.result slide k (point s) (base_of s) p q /\ ready slide s q.
 Proof.
  intros P R PC;destruct(code _ _ _ R) as [Code Leaf].
- destruct(TopPoint.checked slide k s p P PC (words _ _ _ R) (stack _ _ _ R) (ptr _ _ _ R) Code (Leaf k)) as [q [Run T]].
- exists q;split;[exact Run|split;[exact T|eapply next_ready;eassumption]].
+ destruct(TopPoint.checked slide k s p P PC (words _ _ _ R) (stack _ _ _ R) (ptr _ _ _ R) Code (Leaf k)) as [q T].
+ exists q;split;[exact T|eapply next_ready;eassumption].
 Qed.
-Definition execute slide base p:=bind (TopPoint.execute slide base TopCall.Four p) (fun a=>
- bind (TopPoint.execute slide base TopCall.Affine a) (TopPoint.execute slide base TopCall.Even)).
+Definition calls slide s p q:=exists d a,
+ TopPoint.result slide TopCall.Four (point s) (base_of s) p d /\
+ TopPoint.result slide TopCall.Affine (point s) (base_of s) d a /\
+ TopPoint.result slide TopCall.Even (point s) (base_of s) a q.
 Definition accumulator s q:=buffer_words (mem(machine q)) (point s).
 Record result slide s B A p q : Prop:=Result {
  next:ip q=slide+entry_pc+822;
@@ -59,12 +60,12 @@ Record result slide s B A p q : Prop:=Result {
 Theorem checked slide s B A p : placement slide s -> valid_inputs (slide+stage_pc) (pad_of s) s ->
  valid_tables s B A -> ready slide s p -> ip p=slide+entry_pc+768 -> loose_xyz (accumulator s p) ->
  seeded_xyz (accumulator s p) (fun j=>operand_point s B A j 31 S.Odd) ->
- exists q,execute slide (base_of s) p=Some q /\ result slide s B A p q.
+ exists q,calls slide s p q /\ result slide s B A p q.
 Proof.
  intros P V T Ready PC Bound Odd.
- destruct(step slide s TopCall.Four p P Ready PC) as [d [D [DR Dready]]].
- destruct(step slide s TopCall.Affine d P Dready (TopPoint.at_next _ _ _ _ _ _ DR)) as [a [C [AR Aready]]].
- destruct(step slide s TopCall.Even a P Aready (TopPoint.at_next _ _ _ _ _ _ AR)) as [q [E [ER Qready]]].
+ destruct(step slide s TopCall.Four p P Ready PC) as [d [DR Dready]].
+ destruct(step slide s TopCall.Affine d P Dready (TopPoint.at_next _ _ _ _ _ _ DR)) as [a [AR Aready]].
+ destruct(step slide s TopCall.Even a P Aready (TopPoint.at_next _ _ _ _ _ _ AR)) as [q [ER Qready]].
  pose proof(TopPoint.point _ _ _ _ _ _ DR) as Doubled.
  destruct(first_double _ _ _ Doubled Bound Odd) as [DB DQ].
  pose proof(RoundOperands.checked _ _ _ _ 31%nat _ S.Base B A V T ltac:(lia) (staged _ _ _ Dready)) as [BB BR].
@@ -73,7 +74,7 @@ Proof.
  pose proof(TopPoint.point _ _ _ _ _ _ ER) as Even.
  destruct(point_add _ _ _ _ _ _ _ Even (handoff_bounds _ _ AB) EB AQ EV) as [QB QQ].
  exists q;split.
- - unfold phase in D,C,E;unfold execute;now rewrite D;cbn [bind];rewrite C;cbn [bind].
+ - exists d,a;auto.
  - constructor;[exact (TopPoint.at_next _ _ _ _ _ _ ER)|exact Qready| | |exact QB| |exact ((proj1 Even) eq_refl)].
    + eapply StoreHistory.compose;[exact (TopPoint.writes _ _ _ _ _ _ DR)|].
      eapply StoreHistory.compose;[exact (TopPoint.writes _ _ _ _ _ _ AR)|exact (TopPoint.writes _ _ _ _ _ _ ER)].

@@ -1,5 +1,6 @@
+From Machine.core Require Bits.
 From Coq Require Import ZArith Znumtheory Bool Lia.
-From Machine Require Import isa.X86 isa.Shift memory.ByteMemory.
+From Machine Require Import sym.regions.ByteMemory.
 From Curve25519 Require Import Radix51 Radix51Digits.
 Local Open Scope Z_scope.
 
@@ -20,12 +21,12 @@ Proof. intros W J;destruct w as [|[|[|[|w]]]];try lia;
  do 8 (destruct j;[reflexivity|]);lia. Qed.
 Definition qword flat base w j := read_word flat (base+8*Z.of_nat(transpose w j)).
 Definition masked a := Z.land a (Z.ones 51).
-Definition splice a b right left := masked (Z.lor (vpsrlq a right) (vpsllq b left)).
+Definition splice a b right left := masked (Z.lor (Bits.vpsrlq a right) (Bits.vpsllq b left)).
 Definition unpack flat base lane :=
  let w n:=qword flat base n lane in
  five (masked(w 0%nat)) (splice (w 0%nat) (w 1%nat) 51 13)
   (splice (w 1%nat) (w 2%nat) 38 26) (splice (w 2%nat) (w 3%nat) 25 39)
-  (masked(vpsrlq (w 3%nat) 12)).
+  (masked(Bits.vpsrlq (w 3%nat) 12)).
 
 Lemma unpack_strict flat ptr j : field_bound (fun _=>radix-1) (unpack flat ptr j).
 Proof.
@@ -44,17 +45,17 @@ Lemma qword_ok flat base w j : byte_memory flat ->
 Proof.
  intros B W J. unfold qword,slice. rewrite transpose_ok by assumption.
  rewrite Z.shiftr_div_pow2 by lia. apply read_word_encoded. intros k K.
- unfold FlatMemory.word_byte. rewrite Z.div_div by (try apply Z.pow_nonzero;try apply Z.pow_pos_nonneg;lia).
+ unfold ByteRanges.word_byte. rewrite Z.div_div by (try apply Z.pow_nonzero;try apply Z.pow_pos_nonneg;lia).
  rewrite <-Z.pow_add_r by lia. replace (64*Z.of_nat w+8*k) with (8*(8*Z.of_nat w+k)) by ring.
  pose proof (read_le_byte 32 flat (base+32*Z.of_nat j) (Z.to_nat (8*Z.of_nat w+k)) B ltac:(lia)) as E.
- rewrite Z2Nat.id in E by lia. unfold encoded. unfold FlatMemory.word_byte in E. rewrite E.
+ rewrite Z2Nat.id in E by lia. unfold encoded. unfold ByteRanges.word_byte in E. rewrite E.
  f_equal;lia.
 Qed.
 
 Local Lemma splice_slice z offset (r l:nat) : (r+l=64)%nat -> (0<=offset) ->
  splice (slice z offset 64) (slice z (offset+64) 64) r l = slice z (offset+Z.of_nat r) 51.
 Proof.
- intros Total O. unfold splice,masked,vpsrlq,vpsllq,low64,slice. rewrite !Z.land_ones by lia.
+ intros Total O. unfold splice,masked,Bits.vpsrlq,Bits.vpsllq,Bits.low64,slice. rewrite !Z.land_ones by lia.
  apply Z.bits_inj;intro i. destruct (Z_lt_ge_dec i 0);[rewrite !Z.testbit_neg_r by lia;reflexivity|].
  rewrite !Z.testbit_mod_pow2 by lia. destruct (i <? 51) eqn:I;[apply Z.ltb_lt in I|reflexivity].
  cbn [andb]. rewrite Z.lor_spec,Z.shiftr_spec,Z.testbit_mod_pow2,Z.testbit_mod_pow2 by lia.
@@ -74,7 +75,7 @@ Proof.
  intros B J z. unfold unpack,sign. rewrite !qword_ok by (assumption || lia). fold z.
  change (64*Z.of_nat 0) with 0. change (64*Z.of_nat 1) with (0+64).
  change (64*Z.of_nat 2) with ((0+64)+64). change (64*Z.of_nat 3) with (((0+64)+64)+64).
- rewrite !splice_slice by lia. unfold slice,masked,vpsrlq.
+ rewrite !splice_slice by lia. unfold slice,masked,Bits.vpsrlq.
  rewrite !Z.land_ones, Z.mod_pow2_bits_low, Z.shiftr_spec by lia.
  rewrite !Z.shiftr_div_pow2 by lia.
  change (0+Z.of_nat 51) with 51. change (0+64+Z.of_nat 38) with 102.

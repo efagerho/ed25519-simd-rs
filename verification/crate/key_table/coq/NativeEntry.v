@@ -1,16 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions isa.QwordRegister execution.WordSemantics execution.WordBounds
- execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.ScalarWords execution.StoreInstructions
- execution.MappedFetch execution.InstructionRoute execution.CursorSegment abi.RegisterSpill memory.Alignment memory.ByteMemory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.StoreInstructions
+ sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.CursorSegment core.theory.RegisterSpill core.theory.Alignment sym.regions.ByteMemory core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require Frame.
-From Machine Require abi.FramePointer.
+From Ed25519Simd.routes Require FramePointer.
+From Ed25519Simd.KeyTable Require ObjectBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition saves:=FramePointer.pushes.
-Definition allocate:list line:=[(13,4%nat,AndImmediate 4 (-64));(17,7%nat,Sub64 4 960);
- (24,3%nat,CopyG 12 7);(27,7%nat,LeaG 13 (Address 6 None 1280));(34,3%nat,CopyG 14 13);
- (37,2%nat,Copy32 3 2);(39,3%nat,CopyG 0 13);(42,2%nat,Copy32 1 2);
- (44,6%nat,QwordOp(Alu(0%nat,Xor 0 0)))].
+Definition allocate:list line:=
+ ltac:(InstructionRoute.decoded_lines ObjectBytes.symbol_bytes 13%nat 9%nat).
 Definition image text:=linked text saves /\ linked text allocate.
 
 Definition save_area sp x:=sp-48<=x<sp.
@@ -62,7 +61,7 @@ Proof.
  - reflexivity.
  - reflexivity.
  - reflexivity.
- - intro j;unfold bits,Logic.vpxorq;rewrite Z.lxor_nilpotent;reflexivity.
+ - intro j;unfold bits;rewrite Z.lxor_nilpotent;reflexivity.
 Qed.
 
 Definition execute base text:=segment base text 16.
@@ -88,7 +87,7 @@ Proof.
  destruct(setup text base a (carry p) sp pt dst Code Fit D SA BP
    ltac:(congruence) ltac:(congruence) ltac:(congruence)) as [b [c [B [Args Mb]]]].
  pose proof(run_append _ _ _ _ _ A _ _ _ B) as Run;rewrite app_nil_r in Run.
- destruct(CursorSegment.checked root allowed (save_area sp) base text 16 p 0 _ _
+ destruct(CursorSegment.checked
    Image Region V ltac:(now rewrite Z.add_0_r) Run Safe) as [Step [Valid History]].
  eexists;split;[exact Step|constructor];[reflexivity|exact Valid|exact Args|exact (eq_trans Mb M)|exact History].
 Qed.

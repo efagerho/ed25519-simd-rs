@@ -1,6 +1,7 @@
 """Patch a release ELF and require rejection of the key-table theorem."""
 import argparse
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -71,7 +72,15 @@ Proof. vm_compute;discriminate. Qed.
         result = subprocess.run(["make", "-s", "-j4", "KeyTable/Object.vo"], cwd=work,
                                 capture_output=True, text=True)
         output = result.stdout + result.stderr
-        if not result.returncode or "Error: Unable to unify" not in output or "inconsistent assumptions" in output:
+        # Coq can print the local environment between “Error:” and the failed
+        # equation. Bind the failure to the component containing the changed code.
+        namespace = "Decode" if symbol == decoder.DECODER else "KeyTable"
+        diagnostic = "Unable to unify"
+        if label == "eighth multiple":
+            diagnostic = r'(?:Unable to unify|Found no subterm matching "digit =\? 8")'
+        proof_error = re.search(rf'File "\./{namespace}/[^"]+\.v", line [^\n]+:\nError:(?:(?!\nFile ").)*?{diagnostic}',
+                                output, re.DOTALL)
+        if not result.returncode or not proof_error or "inconsistent assumptions" in output:
             raise AssertionError(f"expected a proof failure for {label}: {output[-1800:]}")
         print(f"Public key-table theorem rejected {label}", flush=True)
 

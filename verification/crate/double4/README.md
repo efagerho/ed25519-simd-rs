@@ -29,6 +29,13 @@ Object.assembled_double4_correct : Audit.double4_contract ObjectBytes.symbol_byt
    saved RBP, the two private return slots, and all four permitted padding
    values. [Assembly](../../../src/wide/avx512ifma/double4.S) · [Shared point frame](../PointFrame.v) · [Entry witnesses](coq/EntryTests.v)
 
+The public theorem's `core_return` field runs from the ABI entry through
+RET under `Access.run`. The fetch permission covers the linked doubling symbol. Data reads are confined to the 1,280-byte point and the placed stack frame through the last byte of the caller’s return word. It reads the inputs from entry memory and checks
+the output in returned memory. The store policy covers the output and the
+private stack frame at every instruction. RIP returns to the original
+stack word, RSP advances by eight, and the SysV saved registers retain
+their entry values. [Core contract](coq/Audit.v) · [Execution proof](../../machine/sym/regions/RegionRun.v)
+
 Apply the [crate audit procedure](../README.md#what-to-audit) to this symbol.
 
 ## What the theorem guarantees

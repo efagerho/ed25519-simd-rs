@@ -1,6 +1,6 @@
 From ProofArithmetic Require Import Interval.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions.
 From Curve25519 Require Import Field Radix51 DeferredCarry.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import FieldPolynomial.
@@ -24,13 +24,9 @@ Definition input_bound k i :=
    end
  else 2^64-1.
 Definition needs_bias k := match k with PrepareAB | PrepareFG | PrepareEH=>true | _=>false end.
-Definition initial k i :=
- if Nat.eqb i 28 then I(C 19)19 19 else
- if Nat.eqb i 29 then I(C(radix-1))(radix-1)(radix-1) else
- if needs_bias k && Nat.leb 30 i && Nat.ltb i 32 then I(C(bias(i-30)))(bias(i-30))(bias(i-30))
- else I(regvar i)0(input_bound k i).
-Definition loads k (b:nat) d := I(memvar(Z.to_nat(d/64)))0
- (match k with PrepareAB | PrepareEH=>folded_column_bound | _=>split-1 end).
+Definition initial k := FieldKernel.input_register (input_bound k) (needs_bias k) bias.
+Definition right_bound k := match k with PrepareAB | PrepareEH=>folded_column_bound | _=>split-1 end.
+Definition loads k := FieldKernel.aligned_values (right_bound k).
 Definition hints (k:kernel) : list interval := [].
 Definition target k start :=
  match k with
@@ -51,22 +47,6 @@ Definition bound k i := match k with
  | Independent | Single=>folded_column_bound | _=>output_bound i end.
 Definition check_kernel k := FieldKernel.check_kernel
  (code k) (initial k) (hints k) (loads k) (output_starts k) (bound k) (target k).
-Local Opaque code hints loads.
-Theorem kernel_correct k : check_kernel k=true ->
- forall env load r,
- Forall (valid_hint env) (hints k) ->
- (forall b d, In (b,d) (loads_of (code k)) -> models env (loads k b d) (load b d)) ->
- (forall i, models env (initial k i) (r i)) ->
- forall start, In start (output_starts k) ->
- (forall i, (i<5)%nat -> 0<=run load (code k) r (start+i)%nat<=bound k (start+i)%nat) /\
- represents (pack (run load (code k) r) start) (val env (target k start)).
-Proof.
- unfold check_kernel; intros Check env load r H M R.
- assert (Mask : r 29%nat = radix-1) by (symmetry; exact (proj1 (R 29%nat))).
- exact (FieldKernel.kernel_correct (code k) (initial k) (hints k) (loads k)
-          (output_starts k) (bound k) (target k) Check env load r Mask H M R).
-Qed.
-Local Transparent code hints loads.
 
 Theorem PrepareAB_checked : check_kernel PrepareAB=true.
 Proof. vm_compute;reflexivity. Qed.

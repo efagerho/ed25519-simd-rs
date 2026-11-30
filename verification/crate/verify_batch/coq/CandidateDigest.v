@@ -1,8 +1,9 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.StoreInstructions execution.WordSemantics
- abi.SysV execution.PreservedRegister execution.WordBounds execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute
- memory.Alignment memory.FlatMemory memory.ByteMemory memory.WriteTrace.
-From Machine Require abi.FramePointer.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.StoreInstructions sym.cursors.WordSemantics
+ sym.regions.RegionResult sym.cursors.PreservedRegister sym.regions.WordBounds sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ core.theory.Alignment sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
+From Ed25519Simd.routes Require FramePointer.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require CandidateEntry.
 Import ListNotations. Local Open Scope Z_scope.
@@ -12,9 +13,10 @@ Definition origin pol bias:=bias+ScoreStart.candidate pol.
 Definition enter pol bias:=segment (origin pol bias) (ScoreStart.candidate_code pol) 8.
 Definition top e:=ScoreFrame.buffer e-8.
 Definition dst e:=top e-16-520.
-Definition saves:list line:=[(0,1%nat,SaveG 3);(1,2%nat,SaveG 12);(3,7%nat,Sub64 4 520)].
-Definition send pol:list line:=[(10,3%nat,CopyG 3 7);(13,3%nat,CopyG 12 6);(16,3%nat,CopyG 7 4);
- (19,5%nat,Load64 6 (Address 12 None 80));(24,5%nat,CallRelative(child-(ScoreStart.candidate pol+29)))].
+Definition saves:list line:=ltac:(InstructionRoute.decoded_lines (ScoreStart.candidate_code Zip215) 0%nat 3%nat).
+Definition send pol:list line:=match pol with
+ | Zip215=>ltac:(InstructionRoute.decoded_call (ScoreStart.candidate_code Zip215) 10%nat 5%nat
+                  (child-(ScoreStart.candidate Zip215+29))) end.
 Lemma image pol:linked (ScoreStart.candidate_code pol) saves /\ linked (ScoreStart.candidate_code pol) (send pol).
 Proof. destruct pol;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Lemma in_image pol:In (child,Radix16.LinkedBytes.symbol_bytes) (children pol).
@@ -42,13 +44,14 @@ Lemma invoke pol bias s c d ptr : regs s 4%nat=d -> regs s 6%nat=ptr -> 8<=d<2^6
  regs u 4%nat=d-8 /\ regs u 7%nat=d /\ regs u 6%nat=read_word (mem s) (ptr+80) /\
  regs u 3%nat=regs s 7%nat /\ regs u 12%nat=ptr.
 Proof.
- intros SP Ptr Fit A Target o;eexists;split.
- - apply (InstructionRoute.checked _ _ _ (proj2(image pol)));cbn [send follow step cpu_state cf loc option_map app effective
-    push push_words set set_regs with_words regs mem put Nat.eqb].
+ intros SP Ptr Fit A Target o;pose (src:=ScoreStart.candidate pol);destruct pol;eexists;split.
+ 1: match goal with |-context[ScoreStart.candidate_code ?m]=>
+   apply (InstructionRoute.checked _ _ _ (proj2(image m))) end;cbn [send follow step cpu_state cf loc option_map app effective
+    push push_words set set_regs with_words regs mem put Nat.eqb];fold src;
    rewrite SP,Ptr,!Z.add_0_r,(word_fits _ A),(word_fits (d-8)) by (unfold word64;lia).
-   replace (o+(24+Z.of_nat 5+(child-(ScoreStart.candidate pol+29)))) with (bias+child) by (unfold o,origin;ring).
-   rewrite (word_fits _ Target);replace (bias+child-o) with (child-ScoreStart.candidate pol) by (unfold o,origin;ring);reflexivity.
- - cbn [regs with_words set set_regs put Nat.eqb];repeat split;reflexivity.
+ 1: replace (o+(24+Z.of_nat 5+(child-(src+29)))) with (bias+child) by (unfold o,origin,src;ring);
+   rewrite (word_fits _ Target);replace (bias+child-o) with (child-src) by (unfold o,origin,src;ring);reflexivity.
+ all: cbn [regs with_words set set_regs put Nat.eqb];repeat split;reflexivity.
 Qed.
 Record entry pol bias e p q:Prop:=Entry {
  pc:ip q=bias+child; writes:accounted e (writable e) q; words:well_formed(machine q);
@@ -64,10 +67,10 @@ Record entry pol bias e p q:Prop:=Entry {
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem checked pol bias e p : placement e -> loaded pol bias (mem e) (writable e) -> CandidateEntry.entry pol bias e p ->
+Theorem checked pol bias e p : LoadedImage.environment pol bias e -> CandidateEntry.entry pol bias e p ->
  exists q,enter pol bias p=Some q /\ entry pol bias e p q.
 Proof.
- intros P I E;set (o:=origin pol bias);set (t:=top e);set (d:=dst e);set (ptr:=Rows.frame e+768).
+ intros Site E;pose proof Site as [P I];set (o:=origin pol bias);set (t:=top e);set (d:=dst e);set (ptr:=Rows.frame e+768).
  destruct(stack_ok _ P) as [[Low High] _];pose proof(Z.mod_pos_bound (ScoreFrame.top e-48) 64 ltac:(lia)) as Gap.
  assert (Fit:544<=t<2^64 /\ 8<=d<2^64 /\ word64(ptr+80)) by
    (unfold d,dst,t,top,ptr,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top,Rows.frame,sp,word64 in *;lia).
@@ -76,14 +79,14 @@ Proof.
    (proj1(proj2 Fit)) (proj2(proj2 Fit)) (mapped_word _ _ _ I _ _ (in_image pol) ltac:(vm_compute;reflexivity)))
    as [v [B [VS [DI [SI [BX R12]]]]]];fold o in B.
  pose proof(run_append _ _ _ _ _ A _ _ _ B) as Run.
- pose proof(CandidateEntry.writes _ _ _ _ E) as Acc;destruct(mapped_now _ _ _ I _ _ _ Acc (ScoreStart.candidate_image pol)) as [Map Sep].
+ pose proof(CandidateEntry.writes _ _ _ _ E) as Acc.
  set (ws:=spills o t (machine p)++[call_store o d]) in *.
  assert (Private:confined (fun x=>sp e-16384<=x<Rows.frame e) ws).
  { apply Forall_forall;intros w [<-|[<-|[<-|[]]]] x X;unfold touches in X;cbn [qword address size call_store] in X;
    change (Z.of_nat 8) with 8 in X;unfold d,dst,t,top,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top,Rows.frame,sp in *;lia. }
  assert (Safe:confined (writable e) ws).
  { eapply Forall_impl;[|exact Private];intros w H x X;left;specialize(H x X);unfold span,Rows.frame,sp in *;lia. }
- destruct(at_segment _ _ p o _ 8 0 _ _ Acc ltac:(rewrite Z.add_0_r;exact (CandidateEntry.at_call _ _ _ _ E)) Map Sep Run Safe) as [Next Paid].
+ destruct(CursorSegment.advance o _ 8 (off:=0) (p:=p) (LoadedImage.symbol_available I (ScoreStart.candidate_image pol)) Acc ltac:(rewrite Z.add_0_r;exact (CandidateEntry.at_call _ _ _ _ E)) Run Safe) as [Next Paid].
  assert (Mem:mem v=replay (mem(machine p)) ws) by exact (steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ Run)).
  assert (Read:read_word (mem u) (ptr+80)=Rows.frame e).
  { replace (ptr+80) with (Rows.frame e+848) by (unfold ptr;ring);etransitivity;[|exact (CandidateEntry.digest_ptr _ _ _ _ E)].

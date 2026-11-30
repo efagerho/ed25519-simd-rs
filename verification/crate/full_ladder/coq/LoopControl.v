@@ -1,12 +1,14 @@
 From Coq Require Import List Bool ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.ScalarBytes
- execution.ScalarWords execution.InstructionRoute execution.MappedFetch execution.StoreHistory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes
+ sym.cursors.ScalarWords sym.cursors.InstructionRoute sym.cursors.MappedFetch sym.cursors.StoreHistory core.theory.WriteTrace.
 From Ed25519Simd.FullLadder Require Import LinkedBytes LoopFrame.
 Import ListNotations. Local Open Scope Z_scope.
-Definition start_path:list line:=[(822,6%nat,Imm32 15 31)].
-Definition back_path:list line:=[(875,3%nat,Dec32 15);(878,2%nat,Branch Unequal (-52))].
+Definition start_path : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(symbol_bytes) 822%nat 1%nat).
+Definition back_path : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(symbol_bytes) 875%nat 2%nat).
 Lemma image:linked symbol_bytes start_path /\ linked symbol_bytes back_path.
-Proof. split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition start slide:=segment (slide+entry_pc) symbol_bytes 1.
 Definition advance slide:=segment (slide+entry_pc) symbol_bytes 2.
 Definition target n:=if Nat.eqb n 0 then 880 else 828.

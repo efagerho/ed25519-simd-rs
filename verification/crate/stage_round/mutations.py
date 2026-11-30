@@ -50,7 +50,7 @@ def run(elf, audit, work):
     shutil.copyfile(audit / "StageRound/Audit.v", dest / "Audit.v")
     shutil.copyfile(HERE / "coq/Counterexample.v", dest / "Counterexample.v")
     listing = (audit / "StageRound/Program.v").read_text()
-    for i, (label, old, new, old_op, new_op) in enumerate(MUTANTS):
+    for label, old, new, old_op, new_op in MUTANTS:
         damaged = assemble(work, replace_once(source, old, new))
         if len(damaged) != size or damaged == original:
             raise ValueError(f"expected a changed, equal-length symbol for {label}")
@@ -62,8 +62,6 @@ def run(elf, audit, work):
             stream.write(damaged)
         raw = dest / "MutantBytes.v"
         write_symbol_bytes(raw, symbol_bytes(binary, pc, size))
-        with raw.open("a") as stream:
-            stream.write(f"Definition mutation := {i}%nat.\n")
         (dest / "Program.v").write_text(replace_once(listing, old_op, new_op))
         for name in ("Program", "Audit", "MutantBytes", "Counterexample"):
             subprocess.run(["coqc", *component_flags("stage_round"), f"StageRound/{name}.v"],

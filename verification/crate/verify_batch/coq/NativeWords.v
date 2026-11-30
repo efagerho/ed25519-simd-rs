@@ -1,14 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.ScalarWords
- execution.WordBounds execution.VectorProcedure execution.CircuitFacts memory.ByteMemory.
-From Machine Require execution.MaskTransfer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.regions.WordBounds.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.masks.CircuitFacts sym.regions.ByteMemory.
+From Machine Require sym.masks.MaskTransfer sym.masks.MaskSim.
 From Ed25519Simd.VerifyBatch Require Import BatchDecode DecoderSave KeySquare
  SetupTail PairedSetup DecoderPower.
 From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderProduct DecoderUnpack.
 Local Open Scope Z_scope.
 
-From Machine Require execution.ProcedureWords.
+From Ed25519Simd.routes Require ProcedureWords.
 Include ProcedureWords.
 Lemma kernels bias : words(DecoderProduct.multiply_call bias) /\ words(square bias) /\ words(finish_setup bias).
 Proof.
@@ -19,9 +20,7 @@ Qed.
 
 Lemma mask_op op p bank q k : well_formed(machine p) -> MaskTransfer.tick op p bank=Some(q,k) -> well_formed(machine q).
 Proof.
- intro W;unfold MaskTransfer.tick;destruct(MaskTransfer.valid _);[|discriminate].
- destruct(list_eq_dec _ _ _);[|discriminate];destruct op as [index src|dst index];intro R;injection R as <- <-;[exact W|].
- apply set_wf;[exact W|];pose proof(proj1(MaskTransfer.kmov_value (bank index)));unfold word64;lia.
+ intros W T;exact (proj1 (MaskSim.tick_frame _ _ _ _ _ T W)).
 Qed.
 Lemma unpack_words bias p bank q k : well_formed(machine p) -> unpack bias p bank=Some(q,k) -> well_formed(machine q).
 Proof.

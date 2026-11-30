@@ -1,12 +1,14 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.FlatMemory memory.WriteTrace.
-From Machine Require execution.MaskedResult.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
+From Machine Require sym.masks.MaskedResult.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require PreparedReturn.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition branch:list line:=[(385,2%nat,Test32 0);(387,6%nat,Branch Equal (541-393))].
+Definition branch:list line:=
+ ltac:(InstructionRoute.decoded_lines Image.local_code 385%nat 2%nat).
 Definition mask_ops:=[MaskedResult.WidenBytes 0 4 832;MaskedResult.TestQ 1 0 0;MaskedResult.ZeroRow 0 1 4 704].
 Definition bound text:=linked text branch /\ MaskedResult.assemble 393 mask_ops=Some(firstn 22 (skipn 393 text)) /\ (415<length text)%nat.
 Definition execute o text p ks:=bind (segment o text 2 p) (fun a=>MaskedResult.execute o mask_ops a ks).
@@ -18,18 +20,18 @@ Context `{iteration:BatchWindow.t}.
 Definition length e s j:=if enabled e s j then descriptor (mem e) (regs e 7%nat) (BatchWindow.row e j) 24 else 0.
 
 Theorem checked o text e p ks : bound text -> placement e -> MemoryGeometry.fits64 o (Z.of_nat(List.length text)) ->
- mapped (mem e) o text -> (forall x,o<=x<o+Z.of_nat(List.length text) -> ~writable e x) ->
+ available e (writable e) o text ->
  ip p=o+385 -> regs(machine p) 0%nat=1 -> regs(machine p) 4%nat=Rows.frame e ->
  accounted e (writable e) p -> well_formed(machine p) -> WrapperInputs.layout e (mem(machine p)) ->
  exists q bank,execute o text p ks=Some(q,bank) /\ ip q=o+415 /\ MaskedResult.unchanged e (writable e) (tested p) q /\
  forall j,(j<8)%nat -> vectors(machine q) j 0%nat=length e (machine p) j.
 Proof.
- intros [Br [Enc Bound]] P [OL OH] Image Sep PC AX SP Acc W Layout;set (s:=machine p) in *.
+ intros [Br [Enc Bound]] P [OL OH] Image PC AX SP Acc W Layout;set (s:=machine p) in *.
  set (t:=with_zf s false).
  assert (R:run 2 (ScalarBytes.fetch o text) (State(Running 385) s (LinkedRun.carry p))=Some(State(Running 393) t (Some false),[])).
  { apply (InstructionRoute.checked _ _ _ Br);cbn [branch follow loc cpu_state cf step eval_condition flag with_zf option_map];now rewrite AX. }
- pose proof(image_after e (writable e) p o text Acc Image Sep) as Map.
- destruct(at_segment _ _ p o _ 2 385 _ _ Acc PC Map Sep R (Forall_nil _)) as [First A].
+ pose proof(proj1 (CursorSegment.current Image Acc)) as Map.
+ destruct(CursorSegment.advance o _ 2 Image Acc PC R (Forall_nil _)) as [First A].
  set (a:=LinkedRun.finish o p (State(Running 393) t (Some false),[])) in *.
  set (m:=fun j=>mem s (word(regs s 4%nat+832)+Z.of_nat j)).
  set (k:=MaskedResult.set_mask ks 1 8 (fun j=>negb(Z.land (m j) (m j)=?0))).

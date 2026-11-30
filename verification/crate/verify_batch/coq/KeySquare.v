@@ -1,9 +1,8 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.WordSemantics
- execution.WordBounds execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.FlatMemory
- memory.WriteTrace memory.MemoryGeometry execution.VectorProcedure.
-From Machine Require abi.StackFrame.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace sym.regions.MemoryGeometry.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require core.theory.StackFrame.
 From Curve25519 Require Import Radix51 Field.
 From Ed25519Simd.Decode Require Kernels DecoderBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode DecoderSave.
@@ -14,7 +13,7 @@ Definition base bias:=bias+DecoderFrame.origin.
 Definition link_slot pol e:=DecoderFrame.top (common_top pol e-112)-8.
 Definition set_rhs bias:=segment (base bias) text 1.
 Definition square bias:=then_run (set_rhs bias) (DecoderProduct.multiply_call bias).
-Definition lea_line:list line:=[(497,7%nat,LeaG 8 (Address 7 None 320))].
+Definition lea_line : list line := ltac:(InstructionRoute.decoded_lines text 497%nat 1%nat).
 Lemma image : linked text lea_line /\ ScalarBytes.decode (skipn 504 text)=Some(5%nat,CallRelative(0xa57-509)).
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
@@ -61,13 +60,13 @@ Proof.
  unfold disjoint in *;lia.
 Qed.
 
-Theorem from_saved signature pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_saved signature pol bias e p : LoadedImage.environment pol bias e ->
  saved signature bias e p -> frame signature pol bias e (machine p) ->
  (forall j i,(j<8)%nat -> (i<5)%nat -> digits signature e (machine p) j i=vectors(machine p) j i) ->
  exists q,square bias p=Some q /\ squared signature pol bias e q /\
  preserved (setup_untouched signature pol e) (mem(machine p)) (mem(machine q)).
 Proof.
- intros P M [PC [Acc [_ Raw]]] [DI [SP [Link [Constants Caller]]]] Data.
+ intros Site [PC [Acc [_ Raw]]] [DI [SP [Link [Constants Caller]]]] Data;pose proof Site as [P M].
  set (s:=machine p) in *;set (o:=base bias) in *;set (stack:=link_slot pol e) in *;change (regs s 4%nat=stack) in SP;change (read_word (mem s) stack=word(o+resume_offset signature)) in Link.
  destruct(layout signature pol e P) as [Room Fit Apart Live];fold stack in Room,Fit,Apart,Live.
  destruct(scratch_ok _ P) as [[SL SH] Al].
@@ -76,18 +75,17 @@ Proof.
  set (v:=set s 8 (address signature e)).
  assert (R:run 1 (ScalarBytes.fetch o text) (State (Running 497) s (carry p))=Some(State (Running 504) v (carry p),[])).
  { apply (checked _ _ _ (proj1 image));cbn [lea_line follow loc cf cpu_state step effective option_map];now rewrite Addr. }
- destruct(mapped_now _ _ _ M _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text _ 497 _ _ Acc PC Map Sep R (Forall_nil _)) as [Lea Paid].
+ destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available M (decode_in pol)) Acc PC R (Forall_nil _)) as [Lea Paid].
  set (mid:=LinkedRun.finish o p (State (Running 504) v (carry p),[])) in *.
  set (child:=push v (o+509));set (args:=DecoderProduct.arguments child).
  assert (V8:regs child 8%nat=address signature e) by reflexivity.
  assert (A:DecoderProduct.readable args child).
  { split;[rewrite V8;unfold address;replace 320 with (5*64) by reflexivity;rewrite Z.mod_add by lia;apply point_aligned,Al|
    split;[rewrite V8;unfold fits64,address,point,point_offset;destruct signature;lia|reflexivity]]. }
- destruct(DecoderProduct.call_at pol bias e 504 args P M ltac:(lia) ltac:(lia) (proj2 image) mid A eq_refl Paid
+ destruct(DecoderProduct.call_at pol bias e 504 args Site ltac:(lia) ltac:(lia) (proj2 image) mid A eq_refl Paid
     ltac:(change (bottom (DecoderProduct.area e)+24<=regs s 4%nat<=ceiling (DecoderProduct.area e));now rewrite SP))
    as [q [Call [At Done G Keep YY]]].
- destruct (StackFrame.call_frame v (o+509) (mem(machine q)) stack 24 SP Fit ltac:(lia) Keep)
+ destruct (StackFrame.call_frame (mem v) (o+509) (mem(machine q)) (regs v 4%nat) stack 24 SP Fit ltac:(lia) Keep)
    as [Pushed [Kept ReturnWord]].
  pose proof (digits_kept signature e stack 24 v child Apart Pushed) as AtPush.
  pose proof (digits_kept signature e stack 24 s (machine q) Apart Kept) as D.
@@ -125,13 +123,13 @@ Qed.
 
 Definition square_input bias p incoming:=bind (save_input bias p incoming) (fun '(q,k)=>
  option_map (fun t=>(t,k)) (square bias q)).
-Theorem from_setup signature pol bias e p incoming : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_setup signature pol bias e p incoming : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> setup signature pol bias e p ->
  exists q k,square_input bias p incoming=Some(q,k) /\ squared signature pol bias e q /\
  preserved (setup_untouched signature pol e) (mem(machine p)) (mem(machine q)).
 Proof.
- intros P M Al E;destruct(DecoderSave.from_setup signature _ _ _ _ incoming P M Al E) as [q [k [Setup [Saved [Frame [Data Keep]]]]]].
- destruct(from_saved signature _ _ _ _ P M Saved Frame Data) as [t [Run [Value More]]].
+ intros Site Al E;destruct(DecoderSave.from_setup signature _ _ _ _ incoming Site Al E) as [q [k [Setup [Saved [Frame [Data Keep]]]]]].
+ destruct(from_saved signature _ _ _ _ Site Saved Frame Data) as [t [Run [Value More]]].
  exists t,k;split;[unfold square_input;rewrite Setup;cbn [bind];now rewrite Run|split;[exact Value|intros x X;now rewrite More,Keep by exact X]].
 Qed.
 End Iteration.

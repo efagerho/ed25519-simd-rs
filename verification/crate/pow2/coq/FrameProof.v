@@ -1,8 +1,8 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace memory.FlatMemory execution.ExecutionProperties.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.ExecutionProperties.
 From Ed25519Simd.Pow2 Require Import Program Pow2ABI Pow2Memory.
 From Ed25519Simd.Pow2 Require Execution.
-From Machine Require Import memory.MemoryCoverage memory.ByteExecution.
+From Machine Require Import sym.regions.MemoryCoverage sym.regions.ByteExecution.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -76,10 +76,10 @@ Qed.
 
 Definition observe_frame (result : control * list event) :=
  let '(c,es) := result in
- (map (Blocks.gpr c) saved_registers, forallb write_ok es && check_stack [(caller_slot,Caller)] es).
+ (map (Blocks.gpr c) SysV.sysv_saved, forallb write_ok es && check_stack [(caller_slot,Caller)] es).
 Lemma frame_checked incoming :
  option_map observe_frame (record_path 1024 pow2_program abi_layout (initial_control incoming)) =
- Some (map (Blocks.gpr (initial_control incoming)) saved_registers,true).
+ Some (map (Blocks.gpr (initial_control incoming)) SysV.sysv_saved,true).
 Proof. vm_compute. reflexivity. Qed.
 
 
@@ -111,7 +111,7 @@ Qed.
 
 Theorem pow2_frame_correct size initial a b final :
  valid_pow2_entry initial a b -> returns pow2_program abi_layout initial final ->
- registers_preserved initial final /\ memory_safe pow2_program size initial final /\
+ RegionResult.preserves_sysv initial final /\ memory_safe pow2_program size initial final /\
  output_initialized pow2_program initial final.
 Proof.
  destruct initial as [c d]. intros [[incoming Init] _] Returns. cbn [fst] in Init; subst c.
@@ -126,7 +126,7 @@ Proof.
  destruct (record_path_sound _ _ _ _ _ _ R) as [P _].
  pose proof (path_returns _ _ _ _ _ _ P d) as Ends.
  pose proof (return_unique _ _ _ _ _ Returns Ends) as ->.
- split; [unfold registers_preserved, SysV.preserves_sysv; cbn [fst]; apply ext_in_map; exact Regs|]. split.
+ split; [unfold RegionResult.preserves_sysv; cbn [fst]; apply ext_in_map; exact Regs|]. split.
  - exists 1024%nat,es. split; [exact R|]. split; [exact W|]. split; [exact B|]. now apply trace_frame.
  - exists (output,0),1024%nat,es. split; [reflexivity|]. split; [exact R|].
    pose proof (Execution.control_path_checked incoming) as Path.

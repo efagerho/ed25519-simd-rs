@@ -1,9 +1,9 @@
-//! Shared setup for the two policy-specific profiling binaries.
+//! SIMD-0376 profiling inputs and timing loop.
 
 use std::time::Instant;
 
 use curve25519::ed_sigs::{SigningKey, VerificationKeyBytes};
-use ed25519_simd::{VerificationPolicy, Verifier, VerifyInput};
+use ed25519_simd::{Verifier, VerifyInput};
 use rand::{RngCore, SeedableRng, rngs::StdRng};
 
 fn signing_key_from_index(index: u64) -> SigningKey {
@@ -50,7 +50,7 @@ impl InvalidMode {
     }
 }
 
-pub fn run<P: VerificationPolicy>() {
+pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     let usage = format!(
         "usage: {} [keys] [iters] [msglen|mixed] [invalid_pct] \
@@ -130,8 +130,7 @@ pub fn run<P: VerificationPolicy>() {
         })
         .collect();
 
-    let selected_policy = P::POLICY;
-    let mut verifier = Verifier::<P>::new();
+    let mut verifier = Verifier::new();
     let mut out = vec![false; inputs.len()];
     let mut accepted = 0u64;
     verifier.verify_batch(&inputs, &mut out);
@@ -150,7 +149,7 @@ pub fn run<P: VerificationPolicy>() {
     let total_signatures = (iters * keys) as f64;
     let per_signature_ns = elapsed.as_nanos() as f64 / total_signatures;
     eprintln!(
-        "{selected_policy:?} keys={keys} iters={iters} msglen={msglen_label} \
+        "SIMD-0376 keys={keys} iters={iters} msglen={msglen_label} \
          invalid={invalid_pct}%/{} accepted={accepted} \
          total={:.2}s  {:.1} ns/sig  {:.0} sigs/s",
         invalid_mode.label(),

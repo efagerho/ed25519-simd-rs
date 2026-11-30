@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes execution.WordSemantics
- memory.FlatMemory memory.ByteMemory memory.WriteTrace execution.WordBounds memory.MemoryGeometry.
-From Machine Require execution.MappedFetch.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.WordSemantics
+ sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace sym.regions.WordBounds sym.regions.MemoryGeometry.
+From Machine Require sym.cursors.MappedFetch.
 From Ed25519Simd.Zip215 Require ScatterTrace ScatterBytes.
 Module S := ScatterTrace.
 Local Open Scope Z_scope.
@@ -42,7 +42,7 @@ Proof.
  destruct Stack as [SP Word]. pose proof(instruction_stack _ _ _ _ _ _ F) as A.
  assert (Mem:mem(cpu_state mid)=WriteTrace.replay (mem s) own).
  { apply (steps_memory o S.code (State (Running (S.offset l)) s c)).
-   rewrite <- (app_nil_r own) at 1;eapply advance;[exact F|constructor]. }
+   rewrite <- (app_nil_r own) at 1;eapply Trace.advance;[exact F|constructor]. }
  destruct mid as [[loc|ip] m carry];cbn [stack_position cpu_state ScalarBytes.loc] in *.
  - split;[congruence|rewrite <- Word]. eapply preserved_read
     with (outside:=fun x=>~S.output a n x).
@@ -113,11 +113,11 @@ Proof.
  - take S.Guard. take S.Byte. take S.Mask. take S.Write. take S.Shift. take S.Increment.
    lazymatch goal with |-terminates _ _ (State _ ?v ?carry)=>set (next:=v) end.
    assert (R8:regs next 8%nat=Z.of_nat(S j)).
-   { change (word (regs s 8%nat+1)=Z.of_nat(S j));rewrite J,word_fits;unfold WordBounds.word64;lia. }
+   { change (word (regs s 8%nat+1)=Z.of_nat(S j));rewrite J,word_fits;unfold BitWords.word64;lia. }
    assert (RCX:word(regs next 1%nat)=Z.of_nat total) by exact N.
    clearbody next. eapply more;[opcode S.More;reflexivity|].
    rewrite R8,RCX.
-   rewrite word_fits by (unfold WordBounds.word64;lia).
+   rewrite word_fits by (unfold BitWords.word64;lia).
    destruct a as [|a].
    + assert ((Z.of_nat (S j)<?Z.of_nat total)=false) by (apply Z.ltb_ge;lia).
      rewrite H;take S.Again;apply (done_at _ true).

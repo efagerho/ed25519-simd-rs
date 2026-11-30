@@ -1,5 +1,5 @@
 From Coq Require Import ZArith List.
-From Machine Require Import isa.Instructions memory.ByteMemory.
+From Machine Require Import sym.assembly.Instructions sym.regions.ByteMemory.
 From Ed25519Simd.Pow2 Require Audit.
 From Ed25519Simd.Decode Require Import Kernels Caller Chunks Image Glue.
 Local Open Scope Z_scope.

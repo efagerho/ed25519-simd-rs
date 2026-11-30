@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordSemantics execution.WordBounds execution.MappedFetch
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.MappedFetch
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.Decode Require HelperBytes.
 Import ListNotations. Local Open Scope Z_scope.
 

@@ -1,5 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.VectorProcedure memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory.
 From Ed25519Simd.KeyTable Require Image Fields.
 From Ed25519Simd.KeyTable Require TableColumn TableTranspose.
 From Ed25519Simd.KeyTable Require Import CallLayout.

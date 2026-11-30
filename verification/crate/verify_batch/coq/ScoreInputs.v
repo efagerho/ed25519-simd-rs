@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun abi.SysV memory.FlatMemory memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.RegionResult sym.regions.FlatMemory sym.regions.ByteMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Return.
-From Ed25519Simd.VerifyBatch Require HashLayout NativeHash.
+From Ed25519Simd.VerifyBatch Require HashLayout NativeHash ScoreBuffers.
 Local Open Scope Z_scope.
 
 (* Live across SHA. The R-validity byte is separate from the eight
@@ -29,25 +29,11 @@ Proof.
  - exact Meta.
  - exact Saved.
  - exact (WrapperInputs.tables _ _ Layout).
- - exact(PreparedReturn.next_descriptor _ _ _ _ _ R eq_refl).
+ - exact(PreparedReturn.next_descriptor _ _ _ _ _ R).
  - intros j J;destruct(PreparedReturn.flags _ _ _ _ _ R j J) as [Bit On];unfold PrepareOutputs.dest in *;
    replace (Rows.frame e+832) with (Rows.frame e+768+64) by ring;split;[exact Bit|rewrite <-HashLayout.candidate;exact On].
  - exact (ScoreBuffers.from_prepare _ _ _ _ _ R).
  - exact (PreparedReturn.decoded_r _ _ _ _ _ R).
-Qed.
-Lemma dalek o e p q : StrictReturn.result o e p q -> inputs Dalek e (machine q).
-Proof.
- intro R;constructor.
- - exact (conj (StrictReturn.scratch_reg _ _ _ _ R) (StrictReturn.outputs _ _ _ _ R)).
- - exact (StrictReturn.remaining _ _ _ _ R).
- - exact (StrictReturn.metadata _ _ _ _ R).
- - exact (StrictReturn.saved _ _ _ _ R).
- - exact (WrapperInputs.tables _ _ (StrictReturn.inputs _ _ _ _ R)).
- - exact(StrictReturn.next_descriptor _ _ _ _ R).
- - intros j J;destruct(StrictReturn.filtered _ _ _ _ R j J) as [Bit On];unfold FilterFlags.flag_ptr,PrepareOutputs.dest in *;
-   replace (Rows.frame e+832) with (Rows.frame e+768+64) by ring;split;[exact Bit|rewrite On;exact (StrictReturn.strong_lane _ _ _ _ R j J)].
- - exact (StrictReturn.buffers _ _ _ _ R).
- - exact (StrictReturn.decoded_r _ _ _ _ R).
 Qed.
 
 Lemma preserve pol e s u : inputs pol e s -> (forall r,In r sysv_saved -> regs u r=regs s r) ->
@@ -69,11 +55,5 @@ Lemma at_hash pol bias pc e p q : placement e -> inputs pol e (machine p) -> Has
 Proof.
  intros P Prep H;eapply preserve;[exact Prep|exact (HashEntry.saved _ _ _ _ _ H)| |];intros x X;apply (HashEntry.other_bytes _ _ _ _ _ H);
  destruct(scratch_stack _ P);unfold BatchWindow.external_byte,ScoreBuffers.region,span,Rows.frame,disjoint,sp in *;lia.
-Qed.
-Lemma after_hash pol bias o e q r next : placement e -> inputs pol e (machine q) -> NativeHash.returned pol bias o e q r ->
- NativeHash.ready bias o e q r next -> inputs pol e (machine next).
-Proof.
- intros P I R [_ _ Saved Mem _ _ _];apply (preserve _ _ _ _ I Saved);intros x X;rewrite Mem;
- apply (NativeHash.frame _ _ _ _ _ _ R);destruct(scratch_stack _ P);unfold BatchWindow.external_byte,ScoreBuffers.region,span,Rows.frame,disjoint,sp in *;lia.
 Qed.
 End Iteration.

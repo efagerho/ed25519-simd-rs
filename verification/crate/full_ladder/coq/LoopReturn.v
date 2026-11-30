@@ -1,13 +1,14 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.StoreHistory abi.FrameRestore
- memory.ByteMemory memory.MemoryGeometry memory.WriteTrace abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.StoreHistory.
+From Ed25519Simd.routes Require Import FrameRestore.
+From Machine Require Import sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace sym.regions.RegionResult.
 From Ed25519Simd.FullLadder Require Import LinkedBytes Audit LoopFrame.
 From Ed25519Simd.FullLadder Require LoopSlots.
 Import ListNotations. Local Open Scope Z_scope.
-Definition ret_path:list line:=[(894,1%nat,Ret)].
+Definition ret_path : list line :=
+ ltac:(InstructionRoute.decoded_lines constr:(symbol_bytes) 894%nat 1%nat).
 Lemma image:linked symbol_bytes (FrameRestore.path 880) /\ linked symbol_bytes ret_path.
-Proof. split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition execute slide:=segment (slide+entry_pc) symbol_bytes 8.
 Record result s p q:Prop:=Result {
  back:ip q=read_word (mem s) (top s); stack:regs(machine q) 4%nat=top s+8;

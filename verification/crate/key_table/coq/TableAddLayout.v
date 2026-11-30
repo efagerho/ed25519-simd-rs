@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.WordSemantics execution.WordBounds execution.LinkedCalls memory.FlatMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.CachedAdd Require CachedAddABI CachedAddMemory ObjectBytes.
 From Ed25519Simd.KeyTable Require CachedBytes.
 From Ed25519Simd.KeyTable Require TableProduct.
@@ -23,16 +23,16 @@ Proof.
 Qed.
 Lemma entry_sp bias e : PointFrame.entry_rsp (layout bias e) pad=CallLayout.stage e-8.
 Proof. unfold PointFrame.entry_rsp,layout,regions,pad,PointFrame.scratch;cbn [FlatMemory.origin];ring. Qed.
-Lemma valid (root:cpu) bias e : placement e -> loaded root bias e ->
+Lemma valid (root:cpu) bias e : CallLayout.environment root bias e ->
  CachedAddMemory.valid_placement true (layout bias e) size pad.
 Proof.
- intros P I;set (s:=CallLayout.stage e);set (pt:=CallLayout.point_ptr e).
+ intros [P I];set (s:=CallLayout.stage e);set (pt:=CallLayout.point_ptr e).
  destruct(CallLayout.depth e P) as [SL [SH Al]];fold s in SL,SH,Al;destruct(stack_fit _ P) as [L H].
  destruct(point_fit _ P) as [Low High];pose proof(CallLayout.point_stack _ P) as Apart.
  destruct(symbols _ _ _ I _ _ image) as [Fit [_ Sep]].
  change (fits64 (bias+origin) size) in Fit.
  assert (Part:forall a n,0<n -> (forall x,a<=x<a+n -> writable e x) -> disjoint a n (bias+origin) size).
- { intros a n Pos Area;apply apart;[exact Pos|vm_compute;reflexivity|intros x Code X;exact (Sep x Code (Area x X))]. }
+ { intros a n Pos Area;apply ByteRanges.disjoint_of_exclusion;[exact Pos|vm_compute;reflexivity|intros x Code X;exact (Sep x Code (Area x X))]. }
  assert (Point:disjoint pt 1280 (bias+origin) size) by (apply Part;[lia|intros;apply (permits _ P);right;left;assumption]).
  assert (Scratch:disjoint (s-1344-16) (1312+48) (bias+origin) size) by
    (apply Part;[lia|intros;apply (permits _ P);left;unfold span;lia]).

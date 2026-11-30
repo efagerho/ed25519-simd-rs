@@ -1,6 +1,6 @@
 From Ed25519Simd Require Import PointResults.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.regions.ByteMemory.
 From Curve25519 Require Import Radix51 group.Affine.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.FullLadder Require Import Program Operands Execution Native Composition.
@@ -68,7 +68,7 @@ Qed.
 Lemma staged_words n : (n<32)%nat -> words 440 (staged pc pad s n).
 Proof.
  intro N;destruct Inputs as [W P];specialize(P n N).
- pose proof(SA.stage_correct _ SO.assembled_stage_round_correct _ _ P (entry_wf _ _ _ _ W P)) as H.
+ pose proof(SA.stage_correct _ SO.component_checks _ _ P (entry_wf _ _ _ _ W P)) as H.
  unfold staged;cbv zeta in H;destruct(S.run pc (entry_for pad s n)) as [ip out].
  destruct H as [_ [_ [_ [_ [_ [_ [_ [M _]]]]]]]];intros i I;apply read_word_bound,M.
 Qed.

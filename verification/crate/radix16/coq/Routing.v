@@ -1,6 +1,6 @@
 From Curve25519 Require Import SignedRadix16.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Packed execution.LinkedCalls memory.FlatMemory isa.Shift.
+From Machine Require Import sym.packing.Packed sym.cursors.LinkedCalls sym.regions.FlatMemory.
 From Ed25519Simd Require Import Radix16Output.
 From Ed25519Simd.Scalar Require Import ScalarSpec.
 From Ed25519Simd.Radix16 Require Import Program Packing.

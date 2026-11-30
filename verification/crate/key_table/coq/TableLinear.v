@@ -1,6 +1,8 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.WordSemantics execution.WordBounds
- execution.ScalarBytes execution.VectorProcedure execution.QwordBlock execution.InstructionRoute execution.Dependencies.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.ScalarBytes.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Ed25519Simd.routes Require Import QwordBlock.
+From Machine Require Import sym.cursors.InstructionRoute sym.regions.Dependencies.
 From Ed25519Simd.KeyTable Require Fields ObjectBytes.
 From Ed25519Simd.Decode Require Power Kernels.
 From Ed25519Simd.KeyTable Require Import CallLayout.

@@ -1,7 +1,8 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds
- execution.LinkedCalls execution.LinkedRun execution.ScalarBytes execution.ScalarWords execution.MappedFetch
- execution.InstructionRoute execution.AlignedRows execution.RipBroadcasts memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import AlignedRows.
+From Ed25519Simd.routes Require Import RipBroadcasts.
+From Machine Require Import sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.Decode Require HelperBytes.
 From Ed25519Simd.KeyTable Require Fields.
 From Ed25519Simd.KeyTable Require TableKernels.
@@ -30,14 +31,14 @@ Record ready (root:cpu) e p q:Prop:=Ready {
  field_constants:forall j i,(i<4)%nat -> vectors(machine q) j (28+i)%nat=FieldLiterals.constant i
 }.
 
-Theorem checked (root:cpu) bias e p : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e p : CallLayout.environment root bias e ->
  ip p=CallLayout.base bias+124 -> accounted root (writable e) p -> well_formed(machine p) ->
  regs(machine p) 12%nat=CallLayout.point_ptr e ->
  exists q,setup bias p=Some q /\ ip q=CallLayout.base bias+TableKernels.site Fields.TwoDT /\
  accounted root (writable e) q /\ well_formed(machine q) /\ ready root e p q.
 Proof.
- intros P I PC Acc W R12;set (s:=machine p) in *;set (o:=CallLayout.base bias) in *;set (pt:=CallLayout.point_ptr e) in *.
- destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
+ intros [P I] PC Acc W R12;set (s:=machine p) in *;set (o:=CallLayout.base bias) in *;set (pt:=CallLayout.point_ptr e) in *.
+ destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map _].
  destruct(RipBroadcasts.load o _ _ _ _ _ s (LinkedRun.carry p) (proj1 sites)) as [a [A [GA [MA [FA [C _]]]]]].
  destruct(point_fit _ P) as [L H];pose proof(point_alignment _ P) as Align.
  assert (Aligned:(pt+960) mod 64=0).
@@ -49,8 +50,9 @@ Proof.
  change (124+10*Z.of_nat 4) with 164 in A.
  change (AlignedRows.after false 164 0 12 960 5) with 204 in B.
  pose proof(run_append _ _ _ _ _ (run_append _ _ _ _ _ A _ _ _ B) _ _ _ T) as Run.
- destruct(at_segment _ _ p o CallLayout.text 14 124 _ _ Acc PC Map Sep Run (Forall_nil _)) as [Step Paid].
- eexists;split;[exact Step|split;[reflexivity|split;[exact Paid|split;[exact (segment_wf _ _ _ _ _ W Step)|constructor]]]].
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (conj Acc W) PC Run (Forall_nil _)) as [Step [[Paid NextWords] _]].
+ eexists;split;[exact Step|split;[reflexivity|split;[exact Paid|split;[exact NextWords|constructor]]]].
  - exact (eq_trans GT (eq_trans GB GA)).
  - exact (eq_trans MT (eq_trans MB MA)).
  - exact (eq_trans FT (eq_trans FB FA)).

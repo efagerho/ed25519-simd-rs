@@ -1,7 +1,7 @@
 From Coq Require Import ZArith List Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.StoreHistory abi.SysV
- memory.FlatMemory memory.ByteMemory memory.WriteTrace.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.StoreHistory sym.regions.RegionResult
+ sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
+From Ed25519Simd.routes Require FramePointer.
 From Ed25519Simd.FullLadder Require Import LinkedBytes Program Operands Audit FirstStage.
 From Ed25519Simd.FullLadder Require StageEntry TopPair.
 Local Open Scope Z_scope.
@@ -40,7 +40,7 @@ Lemma first slide s u : placement slide s -> valid_inputs (slide+stage_pc) (pad_
 Proof.
  intros P V E;destruct(entry_inputs _ _ _ P E) as [G M].
  pose proof(placement_preserved _ _ _ _ G M ltac:(lia) _ _ (proj2 V 31%nat ltac:(lia))) as Layout.
- pose proof(SA.stage_correct _ SO.assembled_stage_round_correct _ _ Layout (StageEntry.stage_words _ _ _ E)) as Post.
+ pose proof(SA.stage_correct _ SO.component_checks _ _ Layout (StageEntry.stage_words _ _ _ E)) as Post.
  cbv zeta in Post;destruct(S.run _ _) as [pc v] in Post|-*;cbn [snd].
  destruct Post as [_ [_ [_ [_ [_ [Saved [F _]]]]]]].
  destruct(StageEntry.stage_arguments _ _ _ E) as [SP [DI [SI [DX [CX [R8 [I [BX [K [B S]]]]]]]]]].
@@ -56,3 +56,14 @@ Proof.
    destruct(source_regions _ _ P a n I') as [_ Sep];unfold SA.destination;rewrite Dst.
    unfold base_of,staging,pad_of,disjoint in *;pose proof(Z.mod_pos_bound (regs s 4%nat) 64 ltac:(lia));lia.
 Qed.
+
+From Machine.core Require State.
+From Machine Require sym.cursors.CursorRun.
+Definition native slide s p q:=forall pol,(forall x,writable s x -> State.writable pol x=true) ->
+ CursorRun.checked (permissions slide s) pol p q.
+Lemma compose slide s p q r : native slide s p q -> native slide s q r -> native slide s p r.
+Proof. intros A B pol Loan;eapply CursorRun.then_checked;[apply A|apply B];exact Loan. Qed.
+
+Lemma outside_image slide s a n : placement slide s -> In (a,n) images ->
+ forall x,slide+a<=x<slide+a+n -> ~writable s x.
+Proof. intros P I;destruct(loaded_images _ _ P a n I) as [_ [Point Stack]];unfold writable,top,disjoint in *;intros;lia. Qed.

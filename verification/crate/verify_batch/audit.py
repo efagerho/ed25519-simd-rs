@@ -1,4 +1,4 @@
-"""Check both Rust-facing signature verification theorems against one linked ELF."""
+"""Check the Rust-facing SIMD-0376 theorem against one linked ELF."""
 import argparse
 from pathlib import Path
 import re
@@ -10,18 +10,21 @@ import sys
 HERE = Path(__file__).resolve().parent
 VERIFY = HERE.parents[1]
 sys.path.insert(0, str(VERIFY))
-from crate.post_hash.build import load_callees, symbol_inputs
+from crate.post_hash.build import load_callees, proof_roots, symbol_inputs
 from elf import symbol_bytes
 from evidence import write_evidence
 from proof_build import ED25519_FLAGS, MASK_PROJECTS, compile_libraries, library_flags, stage_sources, write_project
 
 NS = "Ed25519Simd.VerifyBatch"
-ENTRIES = {"Zip": "ed25519_simd_zip215_verify_batch", "Dalek": "ed25519_simd_dalek_verify_batch"}
+ENTRIES = {
+    "Strict": "ed25519_simd_verify_batch",
+    "Point": "ed25519_simd_admissible_point",
+    "Zip": "ed25519_simd_zip215_verify_batch",
+}
 DEPENDENCIES = {
-    "prepare_chunk": ("PrepareChunk", "DalekPostHash", "PostHash", "Dalek", "SmallOrder", "KeyTable",
-                      "Decode", "Pow2", "FullLadder", "StageRound", "LadderStep", "Double4", "CachedAdd",
-                      "Radix16", "Scalar", "SignatureScalar"),
-    "zip215": ("Zip215", "Torsion"),
+    "prepare_chunk": ("PrepareChunk", "KeyTable", "SignatureScalar"),
+    "zip215": ("Zip215", "PostHash", "Torsion", "Decode", "Pow2",
+               "FullLadder", "StageRound", "LadderStep", "Double4", "CachedAdd", "Radix16", "Scalar"),
     "sha512_challenge": ("Sha512Challenge", "sha512"),
 }
 FLAGS = [*library_flags(), *ED25519_FLAGS, "-Q", "VerifyBatch", NS,
@@ -52,48 +55,87 @@ def table_inputs(elf, dest):
 
 
 def check_entries(work):
-    statements = []
-    lines = [f"Require {NS}.Object."]
-    for label, mode in (("Zip", "Zip215"), ("Dalek", "Dalek")):
-        theorem = f"{NS}.Object.assembled_{mode.lower()}_verify_batch_correct"
-        expected = (f"{NS}.Audit.batch_contract Ed25519.Equations.{mode} "
-                    f"{NS}.{label}Bytes.address {NS}.{label}Bytes.symbol_bytes")
-        lines += [f"Definition checked_{label} : {expected} := {theorem}.", f"Print Assumptions checked_{label}."]
-        statements.append(f"{theorem} : {expected}")
+    master = f"{NS}.Production.assembled_verify_batch_correct"
+    pc, text = f"{NS}.ZipBytes.address", f"{NS}.ZipBytes.symbol_bytes"
+    mode = "Ed25519.Equations.Zip215"
+    statement = f"{NS}.EntryContract.contract {NS}.StrictBytes.address"
+    lines = [f"Require {NS}.Production.", f"Definition checked : {statement} := {master}.",
+             "Print Assumptions checked.", "From Coq Require Import ZArith.",
+             "Local Open Scope Z_scope.", f"Require {NS}.CoreMachine {NS}.Admission."]
+    theorem = f"{NS}.CoreMachine.zip215_empty_batch_runs"
+    expected = (f"forall (bias : Z) (c : Machine.core.State.state), "
+                f"let e := Machine.sym.cursors.StateView.cpu c in "
+                f"{NS}.Audit.caller_conditions {mode} bias {pc} {text} e -> "
+                f"{NS}.Scatter.count e = 0%nat -> Machine.core.State.rip c = Machine.core.Bits.w64 (bias + {pc}) -> "
+                f"{NS}.Audit.empty_execution (bias + {pc}) {text} c")
+    lines += [f"Definition checked_empty : {expected} := {theorem}.", "Print Assumptions checked_empty."]
+    core = [f"{theorem} : {expected}"]
+    # Check the two verdict branches and the instruction-level handoffs.
+    for name in ("Object.cofactored_kernel_correct", "AdmissionAccess.kernel_bound", "AdmissionHandoff.execute", "AdmissionInputs.prepared", "PointClassifier.classify", "AdmissionCall.resumes", "AdmissionEmpty.returns", "AdmissionImage.checked", "CoreMachine.noncanonical_batches_return", "CoreMachine.screened_batches_return",
+                 "BatchRun.one", "BatchRun.loop", "DecoderCore.decoded_masks",
+                 "ScorePublishCore.window",
+                 "CoreMachine.policy_helpers_decode", "CoreMachine.prepare_pointers_run", "PowerReturn.from_entry",
+                 "ScalarCall.through_window", "HashCallCore.published", "HashCallCore.hashes", "LadderCore.returned", "ScoreBodyCore.scorer", "ScatterAccess.returned"):
+        lines.append(f"Print Assumptions {NS}.{name}.")
+        core.append(f"{NS}.{name}")
+    scalar = "Ed25519Simd.SignatureScalar.Object.assembled_signature_scalar_correct"
+    lines.append(f"Print Assumptions {scalar}.")
+    core.append(scalar)
     checked = Path("VerifyBatch/Checked.v")
     (work / checked).write_text("\n".join(lines) + "\n")
     assumptions = subprocess.check_output(["coqc", *FLAGS, str(checked)], cwd=work, text=True)
     (work / "assumptions.txt").write_text(assumptions)
-    if assumptions.splitlines() != ["Closed under the global context"] * 2:
+    if assumptions.splitlines() != ["Closed under the global context"] * (1 + len(core)):
         raise ValueError(f"unexpected assumptions in batch theorems: {assumptions}")
-    # Use Coq's conversion VM for the finite Edwards table check. Both roots
-    # and their complete dependencies still go through the standalone checker.
+    # Use Coq's conversion VM for the finite Edwards table check. The standalone
+    # checker replays the complete dependency closure.
     command = ["coqchk", "-bytecode-compiler", "yes", *FLAGS, "-silent", NS + ".Checked"]
     with (work / "coqchk.log").open("w") as log:
         subprocess.run(command, cwd=work, stdout=log, stderr=subprocess.STDOUT, check=True)
-    return {"theorem": "\n".join(statements), "entrypoints": statements, "assumptions": assumptions.strip(),
+    return {"theorem": f"{master} : {statement}", "entrypoints": [f"{master} : {statement}"], "core_machine": core,
+            "assumptions": assumptions.strip(),
             "coqchk": {"command": command, "exit_code": 0}}
 
 
-def replay(elf, work, deps, jobs):
+def link_project_sources(work):
+    """Edit checked-in modules in place while keeping ELF-derived inputs local."""
+    roots = {**proof_roots(), "VerifyBatch": HERE / "coq"}
+    for source in work.rglob("*.v"):
+        directory, *rest = source.relative_to(work).parts
+        checked_in = roots.get(directory, VERIFY / directory).joinpath(*rest)
+        if checked_in.is_file():
+            if source.read_bytes() != checked_in.read_bytes():
+                raise ValueError(f"project source differs from {checked_in}")
+            source.unlink()
+            source.symlink_to(checked_in)
+
+
+def replay(elf, work, deps, jobs, project_only=False):
     work.mkdir(parents=True, exist_ok=False)
-    compile_libraries(work, projects=MASK_PROJECTS)
+    if project_only:
+        stage_sources(VERIFY, work, MASK_PROJECTS)
+    else:
+        compile_libraries(work, projects=MASK_PROJECTS)
     stage_sources(VERIFY, work, ("ed25519",))
     dest = work / "VerifyBatch"
     shutil.copytree(HERE / "coq", dest)
     symbols, _ = symbol_inputs(elf, dest, ENTRIES)
     symbols.extend(table_inputs(elf, dest))
-    # A preparation audit contains only ZIP's shared scheduling modules.
-    # Load ZIP's complete proof from its own audit of this same executable.
     callees = load_callees(elf, work, deps, DEPENDENCIES, {}, sources_only=True)
+    if project_only:
+        link_project_sources(work)
     write_project(work, FLAGS, sorted(work.rglob("*.v")))
     subprocess.run(["coq_makefile", "-f", "_CoqProject", "-o", "Makefile"], cwd=work, check=True)
-    subprocess.run(["make", "-s", "-j", str(jobs), "VerifyBatch/Object.vo"], cwd=work, check=True)
+    if project_only:
+        print(f"Created editable Coq project in {work}")
+        return
+    subprocess.run(["make", "-s", "-j", str(jobs), "VerifyBatch/Production.vo", "VerifyBatch/CoreMachine.vo"],
+                   cwd=work, check=True)
     checks = check_entries(work)
     src = VERIFY.parent / "src"
     write_evidence(elf, work, "verify_batch", checks, symbols + callees,
                    [src / "wide/avx512ifma/verify_batch.S", src / "verifier/driver.rs", src / "batch.rs"], FLAGS)
-    print(f"Checked both production policy entry points in {elf}")
+    print(f"Checked the Rust-facing SIMD-0376 batch theorem in {elf}")
 
 
 if __name__ == "__main__":
@@ -102,8 +144,10 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--dependencies", type=Path, help="directory of component audits from the same ELF")
     parser.add_argument("--jobs", type=int, default=4, help="maximum parallel proof compilations")
+    parser.add_argument("--project-only", action="store_true",
+                        help="prepare an editable _CoqProject with the linked ELF inputs")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     work = args.output.resolve()
-    replay(args.elf.resolve(), work, (args.dependencies or work.with_name(work.name + "-dependencies")).resolve(), args.jobs)
+    replay(args.elf.resolve(), work, (args.dependencies or work.with_name(work.name + "-dependencies")).resolve(), args.jobs, args.project_only)

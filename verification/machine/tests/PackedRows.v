@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Strings.String.
-From Machine Require Import execution.Packed execution.LinkedCalls memory.ByteMemory tests.model.Oracle.
+From Machine Require Import sym.packing.Packed sym.cursors.LinkedCalls sym.regions.ByteMemory tests.model.Oracle.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition code := [Imm false 0; Broadcast false 0; AddRow 1 0 0; AddRow 17 0 1;

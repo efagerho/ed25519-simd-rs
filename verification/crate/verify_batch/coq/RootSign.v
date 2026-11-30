@@ -1,7 +1,9 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions isa.QwordRegister execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.MemoryGeometry.
-From Machine Require execution.MaskedResult execution.MaskTransfer.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.MemoryGeometry.
+From Machine Require sym.masks.MaskedResult sym.masks.MaskTransfer.
 From Curve25519 Require Import Radix51.
 From Curve25519 Require Radix51Digits.
 From Ed25519Simd.Decode Require Scale.
@@ -9,21 +11,21 @@ From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScala
 From Ed25519Simd.VerifyBatch Require DecoderFrame RootParity RowProduct MaskSegment.
 Import ListNotations. Local Open Scope Z_scope.
 Module MR:=MaskedResult.
-Definition prep:list line:=[(1253,10%nat,BroadcastRip 20 (0xba0-1263));(1263,6%nat,QwordOp(Alu(21%nat,Add 29 29)))].
+Definition prep : list line := ltac:(InstructionRoute.decoded_lines text 1253%nat 2%nat).
 Definition subs:=map (fun i=>MR.Subtract i 3 (if (i=?0)%nat then 20 else 21) i) (seq 0 5).
 Definition execute bias p bank:=bind (RootParity.execute bias p bank) (fun '(r,k)=>
  bind (segment (base bias) text 2 r) (fun t=>MR.execute (base bias) subs t k)).
 Lemma images:linked text prep /\ MR.assemble 1269 subs=Some(MaskSegment.bytes 1269 30) /\ length(MaskSegment.bytes 1269 30)=30%nat.
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition bias_low:=2*(radix-19).
-Definition bias_high:=Arithmetic.vpaddq (radix-1) (radix-1).
-Definition biases s:=vector_dest (vector_dest s 20 (fun _=>bias_low)) 21 (fun j=>Arithmetic.vpaddq (vectors s j 29%nat) (vectors s j 29%nat)).
-Definition adjusted s j i:=if RootParity.need_sign s j then Arithmetic.vpsubq
+Definition bias_high:=Bits.vpaddq (radix-1) (radix-1).
+Definition biases s:=vector_dest (vector_dest s 20 (fun _=>bias_low)) 21 (fun j=>Bits.vpaddq (vectors s j 29%nat) (vectors s j 29%nat)).
+Definition adjusted s j i:=if RootParity.need_sign s j then Bits.vpsubq
  (if (i=?0)%nat then bias_low else bias_high) (vectors s j i) else vectors s j i.
 
 Lemma apply_sign s bank o : (forall j,vectors s j 29%nat=radix-1) ->
  exists v,MR.evaluate o (biases s) bank subs=Some(v,bank) /\
- (forall j i,(i<5)%nat -> vectors v j i=if bank 3%nat j then Arithmetic.vpsubq
+ (forall j i,(i<5)%nat -> vectors v j i=if bank 3%nat j then Bits.vpsubq
   (if (i=?0)%nat then bias_low else bias_high) (vectors s j i) else vectors s j i) /\
  forall j r,(28<=r)%nat -> vectors v j r=vectors s j r.
 Proof.
@@ -47,14 +49,16 @@ Proof.
  set (vr:=machine r) in *.
  assert (Mask:forall j,vectors vr j 29%nat=radix-1) by
   (intro j;rewrite Unmoved by discriminate;exact (C 1%nat j ltac:(lia))).
- destruct(mapped_now _ _ _ I _ _ _ Paid (decode_in pol)) as [Map Sep].
+ destruct(mapped_now _ _ _ I _ _ _ Paid (decode_in pol)) as [Map _].
  pose proof(read_literal bias DecoderFrame.origin text 0xba0 bias_low (mem vr) Map
     (proj1(symbols _ _ _ _ I _ _ (decode_in pol))) ltac:(lia) ltac:(change (2984<=2984);lia) ltac:(vm_compute;reflexivity)) as Lit.
  assert (Run:run 2 (ScalarBytes.fetch o text) (State (Running 1253) vr (LinkedRun.carry r))=
   Some(State (Running 1269) (biases vr) (LinkedRun.carry r),[])).
  { apply (checked _ _ _ (proj1 images));cbn [prep follow step loc cpu_state qword_op cf option_map bits].
-   replace (o+(1253+Z.of_nat 10)+(0xba0-1263)) with (bias+DecoderFrame.origin+0xba0) by (unfold o,base;ring);rewrite Lit;reflexivity. }
- destruct(at_segment _ _ _ o text 2 1253 _ _ Paid At Map Sep Run (Forall_nil _)) as [Start More].
+   match goal with |- context [word ?addr] =>
+     replace addr with (bias+DecoderFrame.origin+0xba0) by (unfold o,base;ring) end.
+   rewrite Lit;reflexivity. }
+ destruct(CursorSegment.advance o text 2 (LoadedImage.symbol_available I (decode_in pol)) Paid At Run (Forall_nil _)) as [Start More].
  set (mid:=LinkedRun.finish o r (State (Running 1269) (biases vr) (LinkedRun.carry r),[])) in *.
  pose proof(segment_wf _ _ _ _ _ WR Start) as WM.
  destruct(apply_sign vr k o Mask) as [v [Eval [Digits High]]].

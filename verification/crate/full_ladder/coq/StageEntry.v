@@ -1,18 +1,17 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.MappedFetch execution.InstructionRoute execution.ScalarBytes execution.ScalarWords execution.StoreInstructions
- memory.Alignment memory.ByteMemory memory.FlatMemory memory.WriteTrace.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.StoreInstructions
+ core.theory.Alignment sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
+From Ed25519Simd.routes Require FramePointer.
 From Ed25519Simd.FullLadder Require Import LinkedBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition base top:=top-64-top mod 64-3520.
-Definition own:list line:=[(13,2%nat,SaveG 8);(15,2%nat,SaveG 9)].
-Definition setup:list line:=[(17,4%nat,AndImmediate 4 (-64));(21,7%nat,Sub64 4 3520);
- (28,3%nat,CopyG 3 7);(31,3%nat,CopyG 12 6);(34,3%nat,CopyG 13 2);(37,3%nat,CopyG 14 1);
- (40,3%nat,CopyG 7 4);(43,6%nat,Imm32 9 31);(49,5%nat,CallRelative (stage_pc-(entry_pc+54)))].
+Definition own : list line := ltac:(InstructionRoute.decoded_lines constr:(symbol_bytes) 13%nat 2%nat).
+Definition setup : list line :=
+ ltac:(InstructionRoute.decoded_call constr:(symbol_bytes) 17%nat 9%nat constr:(stage_pc-(entry_pc+54))).
 Lemma image:linked symbol_bytes FramePointer.pushes /\ linked symbol_bytes own /\ linked symbol_bytes setup.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition spill o top s:=[qword (word(o+13)) (top-56) (regs s 8%nat);qword (word(o+15)) (top-64) (regs s 9%nat)].
 Definition call_store o top:=qword (word(o+49)) (base top-8) (o+54).

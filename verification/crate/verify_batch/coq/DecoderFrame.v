@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.LinkedCalls execution.WordBounds
- execution.ScalarBytes execution.RipBroadcasts execution.InstructionRoute execution.MappedFetch execution.StoreInstructions
- memory.ByteMemory memory.WriteTrace memory.Alignment.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.ScalarBytes.
+From Ed25519Simd.routes Require Import RipBroadcasts.
+From Machine Require Import sym.cursors.InstructionRoute sym.cursors.MappedFetch sym.cursors.StoreInstructions sym.regions.ByteMemory core.theory.WriteTrace core.theory.Alignment.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -10,17 +10,16 @@ Definition origin := DecoderBytes.address.
 Definition helper := HelperBytes.address.
 Definition top sp := sp-40-(sp-40) mod 64-640.
 Definition slot sp x := sp-40<=x<sp.
-Definition saves : list line := [(0,1%nat,SaveG 5);(1,3%nat,CopyG 5 4);
- (4,1%nat,SaveG 3);(5,2%nat,SaveG 12);(7,2%nat,SaveG 13);(9,2%nat,SaveG 14)].
-Definition allocate : list line := [(11,4%nat,AndImmediate 4 (-64));(15,7%nat,Sub64 4 640);
- (22,3%nat,CopyG 3 7);(25,3%nat,Copy32 12 2)].
+Definition saves : list line := ltac:(InstructionRoute.decoded_lines constr:(code) 0%nat 6%nat).
+Definition allocate : list line := ltac:(InstructionRoute.decoded_lines constr:(code) 11%nat 4%nat).
 Definition at_literal (i:nat) := helper+0xde0+8*Z.of_nat i.
 Definition literal start (i:nat) := let pc:=start+10*Z.of_nat i in
  (pc,10%nat,BroadcastRip (28+i) (at_literal i-(origin+pc+10))).
 Definition constants start := map (literal start) (seq 0 4).
-Definition invoke_setup:list line := [(68,5%nat,CallRelative (244-73))].
+Definition invoke_setup : list line :=
+ ltac:(InstructionRoute.decoded_call constr:(code) 68%nat 1%nat constr:(244-73)).
 Lemma image : linked code saves /\ linked code allocate /\ linked code (constants 28) /\ linked code invoke_setup.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition args (a:cpu) (sp:Z) s :=
  regs s 4%nat=top sp /\ regs s 5%nat=sp-8 /\ regs s 7%nat=regs a 7%nat /\
@@ -86,7 +85,7 @@ Proof.
    cbn [invoke_setup follow step loc cpu_state cf option_map];unfold ready;
    cbn [push push_words with_words put Nat.eqb regs mem vectors];rewrite SP,(word_fits _ Bound).
    split;[repeat split;assumption|split].
-   + apply read_word_encoded;intros k K;apply FlatMemory.write_at,K.
+   + apply read_word_encoded;intros k K;apply ByteRanges.write_at,K.
    + split;[intros x X;change (top sp-8<=x<top sp-8+8) in X;lia|reflexivity].
 Qed.
 
@@ -119,7 +118,7 @@ Qed.
 From Ed25519Simd.Decode Require FieldLiterals.
 Include FieldLiterals.
 Lemma mapped_value m bias i : (i<4)%nat -> mapped m (bias+helper) HelperBytes.symbol_bytes ->
- WordBounds.word64 (bias+at_literal i) -> splat_value (bias+origin) m i=constant i.
+ BitWords.word64 (bias+at_literal i) -> splat_value (bias+origin) m i=constant i.
 Proof.
  intros I Map Fit;unfold splat_value.
  replace (bias+origin+at_literal i-origin) with (bias+at_literal i) by ring;rewrite (word_fits _ Fit).

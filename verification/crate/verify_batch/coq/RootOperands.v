@@ -1,12 +1,12 @@
 From Curve25519.group Require Import PointDecoding.
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
 From Curve25519 Require Import Field Radix51.
 From Curve25519.group Require Import PrimeField Affine Decompression.
 From Curve25519 Require Import Radix51Digits DecompressionRadix51.
 From Ed25519Simd.Decode Require Import Decode.
 From Ed25519Simd.VerifyBatch Require Import Policy BatchDecode KeySquare NativeScale RootDecision RootValue.
-From Ed25519Simd.VerifyBatch Require RootTest FinishProduct Selection.
+From Ed25519Simd.VerifyBatch Require RootTest FinishProduct.
 Local Open Scope Z_scope.
 
 (* The first multiply of the finish helper uses the live numerator in ZMM

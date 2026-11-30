@@ -12,25 +12,21 @@ Public theorem in `Ed25519Simd.LadderStep`. [Statement](coq/Audit.v) · [Proof](
 Object.assembled_ladder_step_correct : Audit.ladder_contract
 ```
 
-The theorem binds the wrapper and both callees to a single linked executable.
-It proves a unique modeled return to the original caller with RSP advanced
-by eight, SysV saved registers restored, and bytes outside the point and
-private stack preserved. Bounded inputs alone suffice for the coordinate
-formulas and reduced limb bounds.
-
-For the production caller, the mapped execution also returns an ordered log of
-every store in the wrapper and its five nested point calls. Replaying that log
-on the incoming memory gives the memory containing the Edwards sum. Each store
-lies inside the accumulator or the private stack. [Mapped return](coq/History.v)
+The theorem runs the three linked symbols on one core CPU from the first
+instruction through the wrapper’s RET. Every fetch is inside those symbols.
+Every read is inside the point, staged caches, private stack or caller’s return
+slot. Every store is inside the point or private stack. The run restores the
+six SysV saved registers, advances RSP by eight, and returns to the address
+read from the original stack. Bounded inputs suffice for the coordinate
+formulas and reduced limb bounds. [Checked call and return](../../machine/sym/regions/RegionABI.v) · [Read and write regions](coq/Audit.v)
 
 ## What to audit
 
-1. **The call targets.** In the retained `LadderStep/LinkedBytes.v` and
-   manifest, match the wrapper, double4, and cached-add addresses and bytes to
-   the same ELF. In `program`, follow all five calls in order. In `dispatch`,
-   check that each permitted target requires an execution of that callee
-   and replays its writes into the caller’s memory. The three symbols use a
-   common load bias. [Wrapper and contract](coq/Audit.v) · [Callee dispatch](coq/Callees.v) · [Linked audit](audit.py)
+1. **The call targets.** Match the wrapper, double4 and cached-add addresses
+   and bytes in the audit manifest to the same ELF. The caller maps those
+   three symbols at a common load bias. The core decodes each CALL from the
+   linked bytes, pushes its continuation and resumes on the CPU from the
+   callee’s RET. [Core caller proof](coq/CoreRun.v) · [Callee returns](coq/PointTraceCore.v) · [ELF extraction](audit.py)
 2. **The caller and staging.** Compare `placement_ok` with the call in the outer assembly loop.
    RDI points to the in-place 1,280-byte point. RSI points to a separate,
    64-byte-aligned 3,520-byte buffer with projective Odd at offset 0, affine
@@ -40,7 +36,7 @@ lies inside the accumulator or the private stack. [Mapped return](coq/History.v)
    routine selects signed entries and transposes their limbs before this
    theorem starts. The staging theorem proves which source word occupies each
    row and lane of those three operands. The [full-ladder theorem](../full_ladder/README.md) composes all 32 pairs.
-   [Staging theorem](../stage_round/README.md) · [Full ladder caller](../../../src/wide/avx512ifma/mul_s_base_minus_k_public.S) · [Assembly ABI](../../../src/wide/avx512ifma/ladder_step.S) · [Entry witnesses](coq/EntryTests.v)
+   [Staging theorem](../stage_round/README.md) · [Full ladder caller](../../../src/wide/avx512ifma/mul_s_base_minus_k_public.S) · [Assembly ABI](../../../src/wide/avx512ifma/ladder_step.S) · [Core entry witnesses](coq/NativeTests.v)
 3. **The schedule and group meaning.** Read `result_value` and `group_result`
    against `ladder_sum`. Four doublings precede the Odd addition and four more
    precede the Base addition, giving the weights 256, 16, 1, 1. The Odd
@@ -73,7 +69,8 @@ directory includes the generated sources, `LadderStep/LinkedBytes.v`, the two
 callee byte literals, `assumptions.txt`, and `coqchk.log`.
 The audit instantiates the public theorem on concrete input memory for
 both T modes and all four supported stack alignments. A separate base-point
-fixture checks the group interpretation in both modes. The second command checks
+fixture checks the group interpretation in both modes. The linked RET probe
+accepts an eight-byte return slot and rejects the same slot shortened by one byte. The second command checks
 an unchanged control and four mutations. One swaps the odd and base operands
 in the group claim while leaving the bytes and coordinate contract intact.
 Two others change both the bytes and the modeled instructions so that byte
@@ -81,16 +78,22 @@ equality succeeds before the execution proof fails.
 
 ## Proof boundaries
 
-[`LinkedCalls.v`](../../machine/execution/LinkedCalls.v) gives the wrapper instructions
+[`LinkedCalls.v`](../../machine/sym/cursors/LinkedCalls.v) gives the wrapper instructions
 their encoding and sequencing. The wrapper and leaf refinement execute overlapping
-register and stack instructions with the same [word and byte operations](../../machine/execution/WordSemantics.v).
+register and stack instructions with the same [word and byte operations](../../machine/sym/cursors/WordSemantics.v).
 The caller agreement theorems cover the relocated PC, registers, flags and memory. A
 call pushes its actual continuation. [`Callees.v`](coq/Callees.v) admits
 a return only with an execution of the linked callee's block interpreter
 and a replay of its memory events. [`Calls.v`](coq/Calls.v) applies one
 frame rule at all five call sites. [`Execution.v`](coq/Execution.v)
 tracks the live registers, saved stack slots, and original staged memory.
-The field kernels are proved in the callee theorems.
+For each checked invocation, the core fetches the callee bytes and runs
+through RET. The caller can resume with the exact volatile and saved registers,
+ZMM lanes, bytes and opmask bank from that return. The arithmetic proof uses
+that same returned memory. The wrapper proof follows its three pushes, all five
+calls, pops and final RET. The public result takes its coordinates and Edwards
+point from the memory reached by that execution. The outer ladder and the
+experimental private-entry fixture also use the schedule certificate. [Schedule certificate](coq/ScheduleProof.v) · [Wrapper return](coq/CoreRun.v)
 
 The hardware comparison includes the ladder differential and SysV ABI tests.
 The [shared audit surface](../../README.md#shared-audit-surface) describes the

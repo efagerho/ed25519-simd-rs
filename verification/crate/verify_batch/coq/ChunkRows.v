@@ -1,23 +1,17 @@
+From Machine.core.theory Require Basics.
 From Coq Require Import Bool List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordBounds execution.WordSemantics
- execution.ScalarBytes execution.MappedFetch memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
-From Ed25519Simd.VerifyBatch Require Import Policy Rows Return Image EntryWrites Prologue TailWrites.
-From Machine Require isa.Instructions.
-From Machine Require execution.InstructionRoute.
-From Ed25519Simd.PrepareChunk Require Staging.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
+From Ed25519Simd.VerifyBatch Require Import Policy Rows Return Image Prologue TailWrites.
+From Machine Require sym.assembly.Instructions.
+From Machine Require sym.cursors.InstructionRoute.
 From Ed25519Simd.VerifyBatch Require TailCopy IndexStores.
 Import ListNotations.
 Local Open Scope Z_scope.
 Module Selection.
 Import Instructions.
 Definition listing : list (Z*nat*ScalarBytes.instruction) :=
- [(56,4%nat,CompareImm 12 8);(60,6%nat,Branch ScalarBytes.Below (offset Tail-66));
-  (66,12%nat,StoreImmediate (Address 4 None 928) 8);(78,4%nat,Sub64 12 8);
-  (610,8%nat,Store64 12 (Address 4 None 928));(618,3%nat,CopyG 6 3);
-  (621,4%nat,LeaG 0 (Address 12 (Some (12%nat,4)) 0));
-  (625,5%nat,LeaG 7 (Address 3 (Some (0%nat,8)) (-40)));
-  (630,4%nat,LeaG 3 (Address 4 None 0));(634,3%nat,Zero32 12);(637,2%nat,Zero32 1);
-  (679,5%nat,ScalarBytes.Jump (offset Stage-684))].
+ ltac:(InstructionRoute.decoded_path Image.local_code ([(56,4);(610,7);(679,1)]%nat)).
 Definition bound text := Forall (fun '(a,n,i)=>Prologue.at_offset text a n i) listing.
 Lemma pad_code text : bound text ->
  InstructionRoute.linked text TailCopy.start /\ InstructionRoute.linked text TailCopy.jump.
@@ -49,7 +43,7 @@ Definition reached e st := loc st=Running (offset Stage) /\ caller_registers e (
 Local Ltac ins_at a :=
  match goal with D:Prologue.at_offset ?text a ?n ?op |- _=>
   eapply Prologue.more;
-  [rewrite (EntryWrites.fetch_at _ text a _ _ n op ltac:(lia) D);cbn [ScalarBytes.step];reflexivity| |]
+  [rewrite (ScalarBytes.fetch_at _ text a _ _ n op ltac:(lia) D);cbn [ScalarBytes.step];reflexivity| |]
  end.
 Lemma after_tail ip text e s c : bound text -> TailWrites.bound text -> placement e ->
  caller_registers e s -> Prologue.segment ip text e 88 (offset Tail) s c (fun t=>reached e t /\ regs(cpu_state t) 12%nat=0).
@@ -95,14 +89,14 @@ Proof.
  intros B Pad P SP. pose proof B as Ops;unfold bound,listing in Ops.
  do 4 (let D:=fresh "ins" in apply Forall_cons_iff in Ops as [D Ops];cbv beta iota in D).
  destruct (word (regs s 12%nat) <? 8) eqn:Below.
- - eapply Prologue.more;[rewrite (EntryWrites.fetch_at ip text 56 _ _ _ _ ltac:(lia) ins);
+ - eapply Prologue.more;[rewrite (ScalarBytes.fetch_at ip text 56 _ _ _ _ ltac:(lia) ins);
     cbn [ScalarBytes.step];rewrite Below;reflexivity|constructor|].
    ins_at 60;[constructor|].
    lazymatch goal with |-Prologue.segment _ _ _ _ _ ?s ?c _ =>
     destruct (after_tail ip text e s c B Pad P SP) as [t [ws [R [W [End Left]]]]];
     exists t,ws;split;[exact R|split;[exact W|split;[exact End|split;[apply Z.ltb_lt in Below;lia|unfold Prologue.rows_left;now rewrite Below]]]]
    end.
- - eapply Prologue.more;[rewrite (EntryWrites.fetch_at ip text 56 _ _ _ _ ltac:(lia) ins);
+ - eapply Prologue.more;[rewrite (ScalarBytes.fetch_at ip text 56 _ _ _ _ ltac:(lia) ins);
     cbn [ScalarBytes.step];rewrite Below;reflexivity|constructor|].
    ins_at 60;[constructor|]. ins_at 66.
    + cbn [effective with_zf regs];rewrite (proj1 SP),Z.add_0_r.
@@ -136,7 +130,8 @@ Record selected e first n s t:Prop:=Selected {
  count_slot:read_word (mem t) (Rows.frame e+928)=active n;
  above:forall x,Rows.frame e+936<=x -> mem t x=mem s x;
  bytes:words e first n t;
- next_base:(8<=n)%nat -> regs t 3%nat=base e first
+ next_base:(8<=n)%nat -> regs t 3%nat=base e first;
+ padded_base:(n<8)%nat -> regs t 3%nat=Rows.frame e
 }.
 
 Theorem choose ip text e first n s c:Selection.bound text -> TailWrites.bound text -> placement e ->
@@ -162,7 +157,7 @@ Proof.
  - destruct(Selection.pad_code _ Select) as [Start Jump];destruct(TailCopy.staged ip text (Rows.frame e) (base e first) (Z.of_nat n)
      (mem e) s c Start Jump Tail ltac:(lia) Fit FF Away (proj1 Frame) BX Count Bytes Original) as [u [cf' [writes [TailRun [Base [Data [Active HighMem]]]]]]].
    change (run 90 (ScalarBytes.fetch ip text) (State(Running 56) s c)=Some(State(Running 82) t cf,ws)) in Run.
-   rewrite Run in TailRun;injection TailRun as <- <- <-;constructor;[exact St|exact Left| | |exact HighMem| |lia].
+   rewrite Run in TailRun;injection TailRun as <- <- <-;constructor;[exact St|exact Left| | |exact HighMem| |lia|auto].
    + rewrite Base;split;[unfold fits64 in *;lia|unfold IndexStores.allowed_inputs,disjoint;lia].
    + rewrite Active;unfold active;rewrite Nat.min_l by lia;reflexivity.
    + intros j k J K;rewrite Base,Data by assumption;unfold TailCopy.source,base,lane.
@@ -172,7 +167,7 @@ Proof.
       as [u [cu [w [Raw [Active HighMem]]]]].
    change (run 4 (ScalarBytes.fetch ip text) (State(Running 56) s c)=Some(State(Running 82) t cf,ws)) in Run.
    rewrite Run in Raw;injection Raw as <- <- <-.
-   constructor;[exact St|exact Left| | |exact HighMem| |auto].
+   constructor;[exact St|exact Left| | |exact HighMem| |auto|lia].
    + rewrite Base;split;[unfold fits64 in *;lia|unfold IndexStores.allowed_inputs,disjoint in *;lia].
    + rewrite Active;unfold active;rewrite Nat.min_r by lia;reflexivity.
    + intros j k J K;rewrite Base;unfold lane;rewrite Nat.min_l by lia;unfold base;rewrite Nat2Z.inj_add.
@@ -186,7 +181,7 @@ Lemma selected_word e first n s t : selected e first n s t ->
  read_word (mem t) (regs t 3%nat+40*Z.of_nat j+off)=
  read_word (mem e) (base e (lane first n j)+off).
 Proof.
- intros Selected j off J K;apply PrepareChunk.Staging.read_block;intros k B.
+ intros Selected j off J K;apply Basics.read_le_ext;intros k B.
  rewrite <-(Z.add_assoc (regs t 3%nat+40*Z.of_nat j) off k),<-(Z.add_assoc (base e (lane first n j)) off k).
  apply (bytes _ _ _ _ _ Selected j);[exact J|change (0<=k<8) in B;lia].
 Qed.

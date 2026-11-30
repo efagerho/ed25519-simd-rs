@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.WordSemantics
- execution.ScalarBytes execution.StoreInstructions execution.WordBounds memory.MemoryGeometry
- memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics
+ sym.cursors.ScalarBytes sym.cursors.StoreInstructions sym.regions.WordBounds sym.regions.MemoryGeometry
+ sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.Zip215 Require Caller.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -56,7 +56,7 @@ Definition confined_prefix text := forall o s carry ws last,
  match loc last with Running _=>exists next writes,fetch o text last=Some(next,writes)
                     | Returned _=>True end.
 
-Local Ltac successor_at :=
+Ltac successor_at :=
  let rec choose xs := lazymatch xs with
  | ?l::?t => first [exists l;split;[reflexivity|] | choose t]
  end in choose constr:([Count;Limit;Above;Clear;Test;Empty;Index;Compare;Guard;Byte;

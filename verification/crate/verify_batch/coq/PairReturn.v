@@ -1,15 +1,15 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory memory.MemoryGeometry.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory sym.regions.MemoryGeometry.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchDecode KeySquare.
 From Ed25519Simd.VerifyBatch Require DecoderFinish DecoderFrame RootDecision KeyReturn ReturnedPoint RootAccept
- SignedRoot SignatureFinish FinishTrace.
+ SignatureFinish FinishTrace.
 Local Open Scope Z_scope.
 
 Record trace:=Trace { key:KeyReturn.trace; sig_entry:cursor; signature:FinishTrace.trace }.
 Definition returned t:=FinishTrace.returned(signature t).
 Definition observe pol bias e p bank:=bind (KeyReturn.observe pol bias e p bank) (fun r=>
  bind (SignatureFinish.enter bias (KeyReturn.returned r)) (fun s=>option_map (Trace r s)
-  (FinishTrace.execute bias s (SignedRoot.after_masks(KeyReturn.signed r))))).
+  (FinishTrace.execute bias s (FinishTrace.masks(KeyReturn.finished r))))).
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
@@ -26,13 +26,13 @@ Record post pol bias e t : Prop:=Post {
   Z.testbit (regs(machine(returned t)) 0%nat) (Z.of_nat j)=RootAccept.bits true e (machine(FinishTrace.test(signature t))) j
 }.
 
-Theorem from_decoder pol bias e p bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e p bank : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> BatchDecode.entry pol bias e p -> well_formed(machine p) ->
  exists t,observe pol bias e p bank=Some t /\ post pol bias e t.
 Proof.
- intros P I Al E W;destruct(KeyReturn.from_decoder _ _ _ _ bank P I Al E W) as [r [A R]].
- destruct(SignatureFinish.checked _ _ _ _ P I R) as [s [B [Entry [Mask Keep]]]].
- destruct(FinishTrace.checked true pol bias e s (SignedRoot.after_masks(KeyReturn.signed r)) P I Entry) as [rs [C Done]].
+ intros Site Al E W;destruct(KeyReturn.from_decoder _ _ _ _ bank Site Al E W) as [r [A R]].
+ destruct(SignatureFinish.checked _ _ _ _ Site R) as [s [B [Entry [Mask Keep]]]].
+ destruct(FinishTrace.checked true pol bias e s (FinishTrace.masks(KeyReturn.finished r)) Site Entry) as [rs [C Done]].
  pose proof(FinishTrace.coordinates _ _ _ _ _ _ Done) as Out.
  assert (K:regs(machine(FinishTrace.returned rs)) 13%nat=regs(machine(KeyReturn.returned r)) 0%nat)
    by (rewrite (FinishTrace.callee_registers _ _ _ _ _ _ Done) by discriminate;exact Mask).

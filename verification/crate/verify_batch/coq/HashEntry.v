@@ -1,16 +1,23 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions isa.VectorMoves execution.WordSemantics execution.WordBounds execution.LinkedCalls abi.SysV execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.FlatMemory memory.WriteTrace.
+From Machine Require sym.cursors.CursorSegment.
+From Machine.core Require Instr.
+From Machine.core.theory Require BlockWalk.
+From Machine Require Import sym.assembly.Instructions sym.assembly.VectorMoves sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.regions.RegionResult sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.Sha512Challenge Require ObjectBytes Output.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require HashLengths.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition callee:=Sha512Challenge.ObjectBytes.address.
-Definition path pc:list line:=[(415,8%nat,VectorMove(VectorMoves.Output 0 4 704));(423,4%nat,LeaG 7 (Address 4 None 0));
- (427,7%nat,LeaG 6 (Address 15 None 256));(434,3%nat,CopyG 2 15);(437,8%nat,LeaG 1 (Address 4 None 640));
- (445,8%nat,LeaG 8 (Address 4 None 704));(453,5%nat,CallRelative(callee-(pc+458)))].
-Definition bound pc text:=HashLengths.bound text /\ linked text (path pc) /\ (458<List.length text)%nat.
+Definition path pc:list line:=
+ (ltac:(InstructionRoute.decoded_lines Image.local_code 415%nat 6%nat) : list line) ++
+ [(453,5%nat,CallRelative (callee-(pc+458)))].
+Definition arguments:=Eval vm_compute in
+ match BlockWalk.decode_block 9 [(0,Image.local_code)] 393 with Some ops=>ops|None=>[] end.
+Definition call pc:=arguments++[(5%nat,Instr.CALL (callee-(pc+458)))].
+Definition bound pc text:=HashLengths.bound text /\ linked text (path pc) /\ (458<List.length text)%nat /\
+ BlockWalk.decode_block 10 [(0,text)] 393=Some(call pc).
 Lemma in_image pol:In (callee,Sha512Challenge.ObjectBytes.symbol_bytes) (children pol).
 Proof. apply in_or_app;left;do 3 right;left;reflexivity. Qed.
 Definition send o text:=segment o text 7.
@@ -50,15 +57,15 @@ Record entry bias pc e p q:Prop:=Entry {
  saved:forall r,In r sysv_saved -> regs(machine q) r=regs(machine p) r;
  other_bytes:preserved (fun x=>~span (Rows.frame e-8) 8 x /\ ~span (Rows.frame e+704) 64 x) (mem(machine p)) (mem(machine q))
 }.
-Theorem checked pol bias pc text e p ks : bound pc text -> placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked pol bias pc text e p ks : bound pc text -> LoadedImage.environment pol bias e ->
  MemoryGeometry.fits64 (bias+pc) (Z.of_nat(List.length text)) -> mapped (mem e) (bias+pc) text ->
  (forall x,bias+pc<=x<bias+pc+Z.of_nat(List.length text) -> ~writable e x) ->
  ip p=bias+pc+385 -> regs(machine p) 0%nat=1 -> regs(machine p) 4%nat=Rows.frame e -> regs(machine p) 15%nat=scratch e ->
  accounted e (writable e) p -> well_formed(machine p) -> WrapperInputs.layout e (mem(machine p)) ->
  exists q bank,execute bias pc text p ks=Some(q,bank) /\ entry bias pc e p q.
 Proof.
- intros [Lengths [Call Extent]] P I Fit Image Sep PC AX SP DS Acc W Layout;set (o:=bias+pc) in *;set (t:=Rows.frame e) in *.
- destruct(HashLengths.checked o text e p ks Lengths P Fit Image Sep PC AX SP Acc W Layout) as [a [ak [Ready [AP [A V]]]]].
+ intros [Lengths [Call [Extent _]]] Site Fit Image Sep PC AX SP DS Acc W Layout;pose proof Site as [P I];set (o:=bias+pc) in *;set (t:=Rows.frame e) in *.
+ destruct(HashLengths.checked o text e p ks Lengths P Fit (conj Image Sep) PC AX SP Acc W Layout) as [a [ak [Ready [AP [A V]]]]].
  pose proof(MaskedResult.registers_after _ _ _ _ A) as G;change (regs(machine a)=regs(machine p)) in G.
  pose proof(MaskedResult.memory_after _ _ _ _ A) as M;change (mem(machine a)=mem(machine p)) in M.
  pose proof(MaskedResult.accounted_after _ _ _ _ A) as Paid.
@@ -71,7 +78,7 @@ Proof.
  assert (StoreSafe:confined (writable e) ws).
  { constructor;[intros x X;left;change (t+704<=x<t+704+64) in X|constructor;[intros x X;left;change (t-8<=x<t-8+8) in X|constructor]];
     unfold t,span,Rows.frame,sp in *;lia. }
- destruct(at_segment _ _ a o text 7 415 _ ws Paid AP (image_after e (writable e) a o text Paid Image Sep) Sep Run StoreSafe) as [Sent All].
+ destruct(CursorSegment.advance o text 7 (conj Image Sep) Paid AP Run StoreSafe) as [Sent All].
  assert (Outside:preserved (fun x=>~span (t-8) 8 x /\ ~span (t+704) 64 x) (mem(machine p)) (mem(cpu_state last))).
  { intros x [B K];rewrite Bytes;unfold link_store,length_store,commit;cbn [qword vector address size payload];rewrite !write_outside by (unfold span in *;lia);now rewrite M. }
  eexists;exists ak;split;[unfold execute;fold o;rewrite Ready;cbn [bind];unfold send;now rewrite Sent|constructor].

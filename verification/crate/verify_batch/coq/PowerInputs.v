@@ -1,7 +1,7 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Curve25519.group Require Decompression.
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.ScalarWords memory.ByteMemory memory.MemoryGeometry memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarWords sym.regions.ByteMemory sym.regions.MemoryGeometry sym.regions.FlatMemory.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import Radix51Digits DecompressionRadix51.
@@ -22,19 +22,19 @@ From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
 Theorem from_decoder pol bias e p bank t :
- placement e -> loaded pol bias (mem e) (writable e) -> (bias+DecoderFrame.origin) mod 64=0 ->
+ LoadedImage.environment pol bias e -> (bias+DecoderFrame.origin) mod 64=0 ->
  BatchDecode.entry pol bias e p -> well_formed(machine p) -> DecoderPower.observe bias p bank=Some t -> inputs e t.
 Proof.
- intros P Image Al E W.
- destruct(BatchDecode.from_decoder pol bias e p P Image E) as [first [A0 KeySetup]].
- destruct(SetupTail.from_setup false pol bias e first bank P Image Al KeySetup) as [key [A1 [KeySq KeyDone]]].
+ intros Site Al E W;pose proof Site as [P Image].
+ destruct(BatchDecode.from_decoder pol bias e p Site E) as [first [A0 KeySetup]].
+ destruct(SetupTail.from_setup false pol bias e first bank Site Al KeySetup) as [key [A1 [KeySq KeyDone]]].
  pose proof(segment_wf _ _ _ _ _ W A0) as W1.
  destruct(setup_fields false _ _ _ P Image _ _ _ Al KeySetup W1 A1) as [Key _].
- destruct(switch _ _ _ _ P Image KeyDone) as [second [A2 [SigSetup KeepKey]]].
+ destruct(switch _ _ _ _ Site KeyDone) as [second [A2 [SigSetup KeepKey]]].
  pose proof(segment_wf _ _ _ _ _ (NativeWords.input_words_after _ _ _ _ W1 A1) A2) as W2.
- destruct(SetupTail.from_setup true pol bias e second (masks key) P Image Al SigSetup) as [sig [A3 [SigSq SigDone]]].
+ destruct(SetupTail.from_setup true pol bias e second (masks key) Site Al SigSetup) as [sig [A3 [SigSq SigDone]]].
  destruct(setup_fields true _ _ _ P Image _ _ _ Al SigSetup W2 A3) as [Sig Rest].
- destruct(DecoderPower.from_setup _ _ _ _ P Image SigDone) as [entry [A4 [_ Call]]].
+ destruct(DecoderPower.from_setup _ _ _ _ Site SigDone) as [entry [A4 [_ Call]]].
  unfold DecoderPower.observe,observe_pair,SetupTail.observe;rewrite A0;cbn [bind];rewrite A1;cbn [bind];
  rewrite A2;cbn [bind];rewrite A3;cbn [bind option_map signature_r];rewrite A4;intro Eq;injection Eq as <-.
  assert (Scratch:forall which x,point_bytes e which x ->

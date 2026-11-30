@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import execution.LinkedCalls execution.IndexedLoads execution.WordSemantics
- memory.PackedWrites memory.WriteTrace memory.ByteMemory memory.FlatMemory memory.MemoryGeometry abi.SysV.
+From Machine Require Import sym.cursors.LinkedCalls sym.packing.IndexedLoads sym.cursors.WordSemantics
+ sym.packing.PackedWrites core.theory.WriteTrace sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry sym.regions.RegionResult.
+From Machine.core Require State.
 From Curve25519 Require Import Scalar SignedRadix16.
 From ProofArithmetic Require Import Radix.
 From Ed25519Simd.SignatureScalar Require Import Program.
@@ -20,7 +21,7 @@ Record placement s pc size ro : Prop := {
  ret_fits : source s (regs s 4%nat) 8;
  next_sp_fits : regs s 4%nat+8 < 2^64
 }.
-Definition mapped s a bs := forall i,(i<length bs)%nat -> mem s (a+Z.of_nat i)=nth i bs 0.
+Definition mapped s := State.bytes_at (mem s).
 Definition reads_inputs s := forall a n, In (a,n) (loads (summary inputs)) ->
  exists j,(j<8)%nat /\ ((n=8%nat /\ eval s a=regs s 6%nat+8*Z.of_nat j) \/
                           (n=32%nat /\ eval s a=ptr s j)).
@@ -41,6 +42,39 @@ Definition digit_start pc size slide :=
 Definition digit_writes pc size ro slide entry incoming :=
  PackedWrites.trace (digit_start pc size slide)
    (prepared ro slide entry incoming) Packed.initial Radix16Output.write_digits.
+
+From Machine.core Require Bits Step.
+From Machine.core.theory Require Program Access.
+Module Guard := Machine.core.Access.
+Module GuardFacts := Machine.core.theory.Access.
+From Machine Require sym.cursors.Related.
+
+Definition output_policy s := State.Policy (fun x=>
+ (LinkedCalls.regs s 7%nat<=?x) && (x<?LinkedCalls.regs s 7%nat+512)).
+
+(* A call fetches only the symbol. Data loads can address the pointer table,
+   its eight scalar slices, the 32-byte order or the saved return word. *)
+Definition inputs_readable e x :=
+ GuardFacts.within (regs e 6%nat) 64 x ||
+ existsb (fun j=>GuardFacts.within (ptr e j) 32 x) (seq 0 8).
+Definition access e origin (code:list Z) order :=
+ Guard.Permissions (GuardFacts.within origin (Z.of_nat(length code)))
+   (fun x=>inputs_readable e x || GuardFacts.within order 32 x || GuardFacts.within (regs e 4%nat) 8 x).
+
+Definition core_return_spec pc code ro literal := forall slide e c carry ks,
+ placement e (slide+pc) (Z.of_nat(length code)) (slide+ro) ->
+ well_formed e -> mapped e (slide+ro) literal -> Related.related e carry ks c ->
+ Machine.core.theory.Program.loaded c (slide+pc) code -> State.rip c=Bits.w64 (slide+pc) ->
+ exists n t, Guard.run (access e (slide+pc) code (slide+ro)) (output_policy e) n c=Some t /\
+ State.rip t=read_word (LinkedCalls.mem e) (LinkedCalls.regs e 4%nat) /\
+ State.reg t State.RSP=State.reg c State.RSP+8 /\
+ (forall g,In (Correspond.gn g) sysv_saved -> State.reg t g=State.reg c g) /\
+ (forall x,~output e x -> State.byte t x=State.byte c x) /\
+ 0<=State.reg t State.RAX<256 /\
+ forall j,(j<8)%nat -> let x:=scalar e j in
+ let ds:=map (fun k=>signed_byte (State.byte t (State.reg c State.RDI+64*Z.of_nat j+Z.of_nat k))) (seq 0 64) in
+ (Z.testbit (State.reg t State.RAX) (Z.of_nat j)=true <-> x<L) /\
+ (if x <? L then Forall (fun d=> -8<=d<8) ds /\ number 16 ds=x else ds=repeat 0 64).
 
 Record signature_scalar_contract pc code ro literal : Prop := {
  linked_code : image pc ro = Some code /\ forallb IndexedLoad.valid inputs=true /\
@@ -69,5 +103,6 @@ Record signature_scalar_contract pc code ro literal : Prop := {
      let x:=scalar entry j in let ds:=digits out (regs entry 7%nat) j in
      (Z.testbit (regs out 0%nat) (Z.of_nat j)=true <-> x<L) /\
      (if x <? L then Forall (fun d=> -8<=d<8) ds /\ number 16 ds=x
-      else ds=repeat 0 64))
+      else ds=repeat 0 64));
+ core_return : core_return_spec pc code ro literal
 }.

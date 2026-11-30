@@ -1,31 +1,23 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute
- memory.FlatMemory memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
-From Machine Require execution.PreservedRegister.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
+From Machine Require sym.cursors.PreservedRegister.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.Decode Require DecoderBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition common := CommonBytes.address.
 Definition decoder := DecoderBytes.address.
-Definition start : list line :=
- [(65,2%nat,Test32 0);(67,6%nat,Branch Equal (260-73));(73,3%nat,Copy32 14 0);(76,2%nat,Zero32 1)].
-Definition copies : list line :=
- [(78,3%nat,Load64 7 (Address 15 None 0));(81,4%nat,Load64 6 (Address 15 None 64));
-  (85,4%nat,LoadY 0 (Address 7 None 0));(89,4%nat,LoadY 1 (Address 6 None 0));
-  (93,5%nat,StoreAlignedY 0 (Address 3 (Some (1%nat,1)) 0));
-  (98,9%nat,StoreAlignedY 1 (Address 3 (Some (1%nat,1)) 256))].
-Definition increment : list line :=
- [(107,4%nat,Add64 15 8);(111,3%nat,Add32 1 32);(114,6%nat,Compare32 1 256);
-  (120,2%nat,Branch Unequal (78-122))].
+Definition start : list line := ltac:(InstructionRoute.decoded_lines CommonBytes.symbol_bytes 65%nat 4%nat).
+Definition copies : list line := ltac:(InstructionRoute.decoded_lines CommonBytes.symbol_bytes 78%nat 6%nat).
+Definition increment : list line := ltac:(InstructionRoute.decoded_lines CommonBytes.symbol_bytes 107%nat 4%nat).
 Definition call : list line :=
- [(122,7%nat,LeaG 7 (Address 3 None 1024));(129,3%nat,LeaG 6 (Address 3 None 0));
-  (132,5%nat,Imm32 2 2);(137,5%nat,CallRelative (decoder-(common+142)))].
+ ltac:(InstructionRoute.decoded_call constr:(CommonBytes.symbol_bytes) 122%nat 4%nat constr:(decoder-(common+142))).
 
 Lemma code : linked CommonBytes.symbol_bytes start /\ linked CommonBytes.symbol_bytes copies /\
  linked CommonBytes.symbol_bytes increment /\ linked CommonBytes.symbol_bytes call.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 
 Definition run_common slide := ScalarBytes.fetch (slide+common) CommonBytes.symbol_bytes.
 Definition holds frame dst table mask j s :=
@@ -130,16 +122,30 @@ Definition source_view (original m:bytes) (ptr:nat->bool->Z) := forall j sig k,(
 Definition staged (original m:bytes) dst (ptr:nat->bool->Z) lanes := forall j sig k,(j<lanes)%nat -> 0<=k<32 ->
  m(dest dst j sig+k)=original(ptr j sig+k).
 
+(* Keep the pointer-table invariant at each visit to the copy loop. This is
+   also the operand information needed to check the physical loads. *)
+Fixpoint row_reads slide table ptr fuel st : Prop := match fuel with
+ | O=>loc st=Running 122
+ | S k=>loc st=Running 78 /\ exists j,(j<8)%nat /\
+   regs(cpu_state st) 15%nat=table+8*Z.of_nat j /\ table_view (mem(cpu_state st)) table ptr /\
+   forall mid ws,run 10 (run_common slide) st=Some(mid,ws) -> row_reads slide table ptr k mid
+ end.
+
+Definition copy_route slide table ptr s cf :=
+ forall mid ws,run 4 (run_common slide) (State (Running 65) s cf)=Some(mid,ws) ->
+ row_reads slide table ptr 8 mid.
+
 Lemma fill slide frame dst table mask original ptr : fits64 dst 512 -> dst mod 32=0 ->
  fits64 table 128 -> disjoint dst 512 table 128 ->
  (forall j (sig:bool),(j<8)%nat -> fits64 (ptr j sig) 32 /\ disjoint dst 512 (ptr j sig) 32) ->
  forall fuel j s c,(fuel+j=8)%nat -> holds frame dst table mask j s -> byte_memory(mem s) ->
  table_view (mem s) table ptr -> source_view original (mem s) ptr -> staged original (mem s) dst ptr j ->
  exists t cf ws,run (10*fuel) (run_common slide) (State (Running (loop_pc j)) s c)=Some(State (Running 122) t cf,ws) /\
- holds frame dst table mask 8 t /\ staged original (mem t) dst ptr 8 /\ confined (fun x=>dst<=x<dst+512) ws.
+ holds frame dst table mask 8 t /\ staged original (mem t) dst ptr 8 /\ confined (fun x=>dst<=x<dst+512) ws /\
+ row_reads slide table ptr fuel (State (Running (loop_pc j)) s c).
 Proof.
  intros D Align T Sep Range fuel;induction fuel as [|fuel IH];intros j s c Count G B Tab Orig Done.
- - replace j with 8%nat in * by lia;do 3 eexists;split;[reflexivity|split;[exact G|split;[exact Done|constructor]]].
+ - replace j with 8%nat in * by lia;do 3 eexists;split;[reflexivity|split;[exact G|split;[exact Done|split;[constructor|reflexivity]]]].
  - assert (J:(j<8)%nat) by lia.
    pose proof(Range j false J) as [[AL AU] _];pose proof(Range j true J) as [[BL BU] _].
    pose proof(Tab j false J) as Key;cbn in Key;rewrite Z.add_0_r in Key.
@@ -161,11 +167,16 @@ Proof.
    { intros i sig k R K;rewrite Flat,Pair;unfold dest. destruct (Nat.eq_dec i j) as [->|Ne].
      - rewrite pair_at by assumption. destruct sig;apply Orig;assumption.
      - rewrite pair_out;[apply Done;lia|destruct sig;lia|destruct sig;lia]. }
-   destruct (IH (S j) v cv ltac:(lia) Next Byte Tab' Orig' Done') as [endst [flags [tail [R [H [Data Safe]]]]]].
-   exists endst,flags,(w++tail);split;[|split;[exact H|split;[exact Data|apply Forall_app;auto]]].
+   destruct (IH (S j) v cv ltac:(lia) Next Byte Tab' Orig' Done') as [endst [flags [tail [R [H [Data [Safe Reads]]]]]]].
+   exists endst,flags,(w++tail).
    unfold loop_pc at 1;rewrite (proj2 (Nat.eqb_neq j 8) ltac:(lia)).
-   replace (10*S fuel)%nat with (10+10*fuel)%nat by lia.
-   exact (run_append _ 10 _ _ _ One _ _ _ R).
+   split.
+   + replace (10*S fuel)%nat with (10+10*fuel)%nat by lia.
+     exact (run_append _ 10 _ _ _ One _ _ _ R).
+   + split;[exact H|split;[exact Data|split;[apply Forall_app;auto|]]].
+     unfold loop_pc;rewrite (proj2 (Nat.eqb_neq j 8) ltac:(lia)).
+     split;[reflexivity|];exists j;split;[exact J|split;[exact (proj1(proj2(proj2(proj2 G))))|split;[exact Tab|]]].
+     intros mid ws Step;change (6+4)%nat with 10%nat in One;rewrite One in Step;injection Step as <- <-;exact Reads.
 Qed.
 
 Lemma dispatch slide s c frame dst mask table :
@@ -201,14 +212,15 @@ Theorem to_decoder slide frame dst table original ptr s c :
  byte_memory (mem s) -> table_view (mem s) table ptr -> source_view original (mem s) ptr ->
  exists t ws,run 88 (run_common slide) (State (Running 65) s c)=Some(t,ws) /\
  handed slide frame dst original ptr t /\ confined (fun x=>dst<=x<dst+512 \/ frame-8<=x<frame) ws /\
- regs(cpu_state t) 13%nat=regs s 13%nat /\ regs(cpu_state t) 14%nat=regs s 0%nat mod 2^32 /\ regs(cpu_state t) 3%nat=dst /\ regs(cpu_state t) 12%nat=regs s 12%nat.
+ regs(cpu_state t) 13%nat=regs s 13%nat /\ regs(cpu_state t) 14%nat=regs s 0%nat mod 2^32 /\ regs(cpu_state t) 3%nat=dst /\ regs(cpu_state t) 12%nat=regs s 12%nat /\
+ copy_route slide table ptr s c.
 Proof.
  intros Nonzero SP BX R15 Fit Al Table Apart Stack Target Sep Inputs Bytes Ptr Original.
  destruct(started slide s c frame dst table Nonzero SP BX R15) as [u [Start [Held M]]].
  destruct(fill slide frame dst table _ original ptr ltac:(unfold fits64 in *;lia) Al Table Apart Inputs
    8 0 u (Some false) eq_refl Held ltac:(now rewrite M) ltac:(unfold table_view;now rewrite M)
    ltac:(unfold source_view;now rewrite M) ltac:(intros j b k J;lia))
-   as [v [cv [body [Copies [V [Data W]]]]]].
+   as [v [cv [body [Copies [V [Data [W Reads]]]]]]].
  destruct(dispatch slide v cv frame dst _ table V Fit Stack Target) as [t [tail [Call [IP [DI [SI [DX [Top [Ret Safe]]]]]]]]].
  assert (Sel:forall r,r=12%nat \/ r=13%nat -> regs(cpu_state t) r=regs s r).
  { intros r Index;pose proof(PreservedRegister.run_keeps_at r _ CommonBytes.symbol_bytes ltac:(vm_compute;reflexivity) 4 65 _ _ _ _ ltac:(destruct Index as [->| ->];vm_compute;reflexivity) Start) as H.
@@ -219,9 +231,11 @@ Proof.
    (rewrite (PreservedRegister.run_keeps_at 14 _ CommonBytes.symbol_bytes ltac:(vm_compute;reflexivity) 4 122 _ _ _ _ ltac:(vm_compute;reflexivity) Call);exact (proj1(proj2(proj2 V)))).
  assert (Scratch:regs(cpu_state t) 3%nat=dst) by
    (rewrite (PreservedRegister.run_keeps_at 3 _ CommonBytes.symbol_bytes ltac:(vm_compute;reflexivity) 4 122 _ _ _ _ ltac:(vm_compute;reflexivity) Call);exact (proj1(proj2 V))).
+ assert (Route:copy_route slide table ptr s c).
+ { intros mid ws First;rewrite Start in First;injection First as <- <-;exact Reads. }
  exists t,(body++tail);split.
  - exact (run_append _ 84 _ _ _ (run_append _ 4 _ _ _ Start 80 _ _ Copies) 4 _ _ Call).
- - split;[|split;[|exact (conj (Sel 13%nat (or_intror eq_refl)) (conj Mask (conj Scratch (Sel 12%nat (or_introl eq_refl)))))];apply Forall_app;split;eapply Forall_impl;[|exact W| |exact Safe];intros w H x X;auto].
+ - split;[|split;[|exact (conj (Sel 13%nat (or_intror eq_refl)) (conj Mask (conj Scratch (conj (Sel 12%nat (or_introl eq_refl)) Route))))];apply Forall_app;split;eapply Forall_impl;[|exact W| |exact Safe];intros w H x X;auto].
    unfold handed;repeat (split;[assumption|]). intros j sig k J K;rewrite <- (Data j sig k J K).
    pose proof(steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ Call)) as M'.
    cbn [cpu_state] in M';rewrite M';apply (WriteTrace.frame _ _ Safe).

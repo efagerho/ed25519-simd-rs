@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.ScalarBytes
- execution.ScalarWords execution.MappedFetch execution.InstructionRoute execution.WordBounds execution.WordSemantics
- memory.FlatMemory memory.ByteMemory memory.WriteTrace abi.SysV.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes
+ sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace sym.regions.RegionResult.
 From Ed25519Simd.FullLadder Require Import LinkedBytes.
 From Ed25519Simd.LadderStep Require LinkedBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -12,12 +12,11 @@ Definition start k:Z:=match k with Four=>768 | Affine=>776 | Even=>802 end.
 Definition next k:Z:=match k with Four=>776 | Affine=>802 | Even=>822 end.
 Definition target k:=match k with Four=>L.double4_pc | _=>L.cached_pc end.
 Definition displacement k:=target k-(entry_pc+next k).
-Definition code k:list line:=let off:=start k in
- [(off,3%nat,CopyG 7 3)]++
- (match k with Four=>[] | Affine=>[(off+3,8%nat,LeaG 6 (Address 4 None 1280));
-    (off+11,5%nat,Imm32 2 1);(off+16,5%nat,Imm32 1 1)]
- | Even=>[(off+3,8%nat,LeaG 6 (Address 4 None 2240));(off+11,2%nat,Zero32 2);(off+13,2%nat,Zero32 1)] end)++
- [(next k-5,5%nat,CallRelative(displacement k))].
+Definition code (k:site):list line:=match k with
+ | Four=>ltac:(InstructionRoute.decoded_call symbol_bytes 768%nat 2%nat (displacement Four))
+ | Affine=>ltac:(InstructionRoute.decoded_call symbol_bytes 776%nat 5%nat (displacement Affine))
+ | Even=>ltac:(InstructionRoute.decoded_call symbol_bytes 802%nat 5%nat (displacement Even))
+ end.
 Lemma image k:linked symbol_bytes (code k).
 Proof. destruct k;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 

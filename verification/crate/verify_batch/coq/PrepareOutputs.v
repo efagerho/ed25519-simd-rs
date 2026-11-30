@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions isa.VectorMoves execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute memory.ByteMemory memory.FlatMemory memory.WriteTrace abi.SysV.
-From Machine Require execution.MaskedResult.
+From Machine Require Import sym.assembly.Instructions sym.assembly.VectorMoves sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace sym.regions.RegionResult.
+From Machine Require sym.masks.MaskedResult.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require PrepareVectors TableUnwind.
 Import ListNotations. Local Open Scope Z_scope.
@@ -25,11 +25,11 @@ Record stored f bias e p q:Prop:=Stored {
  bytes_after:mem(machine q)=commit (mem(machine p)) (event f (PrepareVectors.origin bias) e (machine p));
  log_after:log q=log p++[event f (PrepareVectors.origin bias) e (machine p)]
 }.
-Lemma store_checked pol bias e p f : placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma store_checked pol bias e p f : LoadedImage.environment pol bias e ->
  ip p=PrepareVectors.origin bias+off f -> accounted e (writable e) p -> well_formed(machine p) ->
  regs(machine p) 13%nat=dest e -> exists q,store bias p=Some q /\ stored f bias e p q.
 Proof.
- intros P I PC Acc W D;set (o:=PrepareVectors.origin bias) in *;set (s:=machine p) in *;set (w:=event f o e s).
+ intros Site PC Acc W D;pose proof Site as [P I];set (o:=PrepareVectors.origin bias) in *;set (s:=machine p) in *;set (w:=event f o e s).
  destruct(stack_ok _ P) as [[L H] _].
  assert (A:word(regs s 13%nat+0)=dest e /\ word(regs s 13%nat+64)=dest e+64)
   by (rewrite D,Z.add_0_r;split;apply word_fits;unfold dest,Rows.frame,sp,word64 in *;lia).
@@ -40,8 +40,7 @@ Proof.
  assert (Safe:confined (writable e) [w]).
  { constructor;[|constructor];intros x X;left;destruct f;unfold w,event,touches,vector,qword in X;cbn [address size] in X;
    unfold dest,span,Rows.frame,sp in *;lia. }
- destruct(mapped_now _ _ _ I _ _ _ Acc (in_common pol)) as [Map Sep].
- destruct(at_segment _ _ p o _ 1 _ _ _ Acc PC Map Sep R Safe) as [Next Paid].
+ destruct (CursorSegment.advance o _ 1 (LoadedImage.symbol_available I (in_common pol)) Acc PC R Safe) as [Next Paid].
  eexists;split;[exact Next|constructor];try reflexivity;[exact Paid|exact (segment_wf _ _ _ _ _ W Next)].
 Qed.
 
@@ -65,22 +64,22 @@ Record result pol bias e caller p q:Prop:=Result {
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem checked pol bias e before caller p ks : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked pol bias e before caller p ks : LoadedImage.environment pol bias e ->
  EligibleLanes.post pol bias e before caller -> TableUnwind.returned pol bias e caller p ->
  exists q bank,execute bias p ks=Some(q,bank) /\ result pol bias e caller p q.
 Proof.
- intros P I E T;pose proof(TableUnwind.registers _ _ _ _ _ T) as G.
+ intros Site E T;pose proof (LoadedImage.site_image Site) as I;pose proof(TableUnwind.registers _ _ _ _ _ T) as G.
  assert (D:regs(machine p) 13%nat=dest e) by (rewrite G by (cbn;tauto);exact (EligibleLanes.prepared_address _ _ _ _ _ E)).
- destruct(PrepareVectors.pointer_values pol bias e p ks P I (TableUnwind.pc _ _ _ _ _ T)
+ destruct(PrepareVectors.pointer_values pol bias e p ks Site (TableUnwind.pc _ _ _ _ _ T)
   (TableUnwind.writes _ _ _ _ _ T) (TableUnwind.words _ _ _ _ _ T)
   ltac:(rewrite G by (cbn;tauto);exact (EligibleLanes.scratch_base _ _ _ _ _ E))) as [a [ak [PointerRun [AP [A V]]]]].
- destruct(store_checked pol bias e a Pointers P I AP (MaskedResult.accounted_after _ _ _ _ A) (MaskedResult.words_after _ _ _ _ A)
+ destruct(store_checked pol bias e a Pointers Site AP (MaskedResult.accounted_after _ _ _ _ A) (MaskedResult.words_after _ _ _ _ A)
    ltac:(rewrite (MaskedResult.registers_after _ _ _ _ A);exact D)) as [b [First B]].
  destruct(PrepareVectors.flag_values pol bias e b ak I (next_pc _ _ _ _ _ B) (accounted_after _ _ _ _ _ B) (valid_words _ _ _ _ _ B))
     as [c [ck [FlagsRun [CP [C F]]]]].
  assert (Back:regs(machine c)=regs(machine p)) by
    (now rewrite (MaskedResult.registers_after _ _ _ _ C),(regs_after _ _ _ _ _ B),(MaskedResult.registers_after _ _ _ _ A)).
- destruct(store_checked pol bias e c Flags P I CP (MaskedResult.accounted_after _ _ _ _ C) (MaskedResult.words_after _ _ _ _ C)
+ destruct(store_checked pol bias e c Flags Site CP (MaskedResult.accounted_after _ _ _ _ C) (MaskedResult.words_after _ _ _ _ C)
     ltac:(now rewrite Back)) as [q [Second Q]].
  exists q,ck;split;[unfold execute;rewrite PointerRun;cbn [bind];rewrite First;cbn [bind];rewrite FlagsRun;cbn [bind];now rewrite Second|constructor].
  - exact (next_pc _ _ _ _ _ Q).
@@ -104,12 +103,12 @@ Qed.
 
 Definition observe bias p ks:=bind (TableUnwind.observe bias p ks) (fun '(a,ak)=>execute bias a ak).
 
-Theorem from_eligible pol bias e before p ks : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_eligible pol bias e before p ks : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> EligibleLanes.post pol bias e before p -> regs(machine p) 14%nat<>0 ->
  exists q bank a,observe bias p ks=Some(q,bank) /\ result pol bias e p a q.
 Proof.
- intros P I Al E Live;destruct(TableUnwind.from_eligible _ _ _ _ _ ks P I Al E Live) as [a [ak [Run A]]].
- destruct(checked _ _ _ _ _ _ ak P I E A) as [q [bank [Emit Post]]].
+ intros Site Al E Live;destruct(TableUnwind.from_eligible _ _ _ _ _ ks Site Al E Live) as [a [ak [Run A]]].
+ destruct(checked _ _ _ _ _ _ ak Site E A) as [q [bank [Emit Post]]].
  exists q,bank,a;split;[unfold observe;rewrite Run;exact Emit|exact Post].
 Qed.
 End Iteration.

@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.StoreInstructions execution.InstructionRoute execution.MappedFetch
- memory.ByteMemory memory.MemoryGeometry memory.FlatMemory memory.WriteTrace.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.StoreInstructions sym.cursors.InstructionRoute sym.cursors.MappedFetch
+ sym.regions.ByteMemory sym.regions.MemoryGeometry sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare.
 From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderProduct.
@@ -39,10 +39,10 @@ Qed.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem at_setup pol bias e p q : placement e -> loaded pol bias (mem e) (writable e) -> BatchDecode.entry pol bias e p ->
+Theorem at_setup pol bias e p q : LoadedImage.environment pol bias e -> BatchDecode.entry pol bias e p ->
  inner bias p=Some q -> retained pol e (machine p) (mem(machine q)).
 Proof.
- intros P I [PC [Acc [_ [_ [_ [SP _]]]]]] Call;set (s:=machine p) in *;set (sp:=top pol e) in *;fold sp in SP.
+ intros Site [PC [Acc [_ [_ [_ [SP _]]]]]] Call;pose proof Site as [P I];set (s:=machine p) in *;set (sp:=top pol e) in *;fold sp in SP.
  set (o:=base bias) in *;set (c:=LinkedRun.carry p).
  destruct(Return.stack_ok _ P) as [[L H] _].
  assert (Stack:Return.sp e-1200<=top pol e<Return.sp e-1000) by (unfold top,common_top,Rows.frame,Return.sp;destruct pol;lia).
@@ -61,8 +61,7 @@ Proof.
    - eapply Forall_impl;[|exact Front];intros f F x X;specialize(F x X);left;unfold span,DecoderFrame.slot in *;fold sp in Stack;lia.
    - eapply Forall_impl;[|exact Last];intros f F x X;specialize(F x X);left;unfold span,DecoderFrame.top in *;
      pose proof(Z.mod_pos_bound (sp-40) 64 ltac:(lia));fold sp in Stack;lia. }
- destruct(mapped_now _ _ _ I _ _ _ Acc (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ p o text 15 0 _ _ Acc ltac:(rewrite Z.add_0_r;exact PC) Map Sep All Safe) as [Exec _].
+ destruct (CursorSegment.advance o text 15 (LoadedImage.symbol_available I (decode_in pol)) Acc ltac:(rewrite Z.add_0_r;exact PC) All Safe) as [Exec _].
  change (segment o text 15 p=Some q) in Call;rewrite Call in Exec;injection Exec as ->.
  pose proof(steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ C)) as V;change (mem v=WriteTrace.replay (mem d) [w]) in V.
  intros x X;change (mem v x=spill (regs s) (mem s) sp registers x);rewrite V,(WriteTrace.frame _ _ Last),MD,MB,Mem;[reflexivity|].

@@ -3,7 +3,7 @@
 use core::convert::TryFrom;
 
 use curve25519::ed_sigs::{Signature, SigningKey, VerificationKey, VerificationKeyBytes};
-use ed25519_simd::{PUBLIC_KEY_LEN, RuntimeVerifier, SIGNATURE_LEN, VerifyInput, VerifyPolicy};
+use ed25519_simd::{PUBLIC_KEY_LEN, SIGNATURE_LEN, Verifier, VerifyInput};
 
 pub fn hex_vec(s: &str) -> Vec<u8> {
     hex::decode(s).expect("valid test vector hex")
@@ -15,41 +15,37 @@ pub fn hex_array<const N: usize>(s: &str) -> [u8; N] {
     out
 }
 
-pub fn verify(policy: VerifyPolicy, input: VerifyInput<'_>) -> bool {
-    let mut verifier = RuntimeVerifier::with_policy(policy);
+pub fn verify(input: VerifyInput<'_>) -> bool {
+    let mut verifier = Verifier::new();
     let mut out = [false];
     verifier.verify_batch(&[input], &mut out);
     out[0]
 }
 
-pub fn verify_batch(policy: VerifyPolicy, inputs: &[VerifyInput<'_>]) -> Vec<bool> {
-    let mut verifier = RuntimeVerifier::with_policy(policy);
+pub fn verify_batch(inputs: &[VerifyInput<'_>]) -> Vec<bool> {
+    let mut verifier = Verifier::new();
     let mut out = vec![false; inputs.len()];
     verifier.verify_batch(inputs, &mut out);
     out
 }
 
-pub fn solana_ed25519_verify_zebra(
+pub fn simd0376_reference(
     public_key: [u8; PUBLIC_KEY_LEN],
     signature: [u8; SIGNATURE_LEN],
     message: &[u8],
 ) -> bool {
+    let admissible = |bytes: [u8; 32]| {
+        curve25519::edwards::CompressedEdwardsY(bytes)
+            .decompress()
+            .is_some_and(|p| p.compress().to_bytes() == bytes && !p.is_small_order())
+    };
+    if !admissible(public_key) || !admissible(*signature.first_chunk().unwrap()) {
+        return false;
+    }
     let vk_bytes = VerificationKeyBytes::from(public_key);
     let sig = Signature::from(signature);
     VerificationKey::try_from(vk_bytes)
         .and_then(|vk| vk.verify_zebra(&sig, message))
-        .is_ok()
-}
-
-pub fn solana_ed25519_verify_dalek(
-    public_key: [u8; PUBLIC_KEY_LEN],
-    signature: [u8; SIGNATURE_LEN],
-    message: &[u8],
-) -> bool {
-    let vk_bytes = VerificationKeyBytes::from(public_key);
-    let sig = Signature::from(signature);
-    VerificationKey::try_from(vk_bytes)
-        .and_then(|vk| vk.verify_dalek(&sig, message))
         .is_ok()
 }
 

@@ -1,7 +1,8 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import isa.Instructions execution.WordBounds execution.WordSemantics execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.MappedFetch execution.InstructionRoute
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch sym.cursors.InstructionRoute
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare DecoderPower DecoderResume.
 From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderProduct.
@@ -9,10 +10,11 @@ Import ListNotations. Local Open Scope Z_scope.
 
 Definition power_offset (sig:bool):=if sig then 320 else 0.
 Definition return_offset (sig:bool):=if sig then 222 else 190.
-Definition first_call:list line := [(166,2%nat,Jump 8);(176,3%nat,CopyG 7 3);(179,3%nat,CopyG 6 4);
- (182,3%nat,Copy32 9 13);(185,5%nat,CallRelative (901-190))].
+Definition first_call : list line :=
+ ltac:(let path := constr:(ltac:(InstructionRoute.decoded_path constr:(text) constr:([(166,1)%nat; (176,4)%nat])) : list line) in
+       InstructionRoute.name_call path constr:(901-190)).
 Lemma first_bytes : linked text first_call.
-Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Definition enter bias:=segment (base bias) text 9.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
@@ -25,12 +27,12 @@ Definition entry (sig:bool) pol bias e p:=
  (forall j,(j<8)%nat -> Z.testbit (regs s 9%nat) (Z.of_nat j)=Z.testbit (original_encoding sig e j) 255) /\
  forall i j,(i<4)%nat -> vectors s j (28+i)%nat=DecoderFrame.constant i.
 
-Theorem from_power pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_power pol bias e p : LoadedImage.environment pol bias e ->
  DecoderResume.ready pol bias e p -> exists q,enter bias p=Some q /\ entry false pol bias e q /\
  preserved (fun x=>~span (link_slot pol e) 8 x) (mem(machine p)) (mem(machine q)) /\
  forall j,(j<8)%nat -> Z.testbit (regs(machine q) 14%nat) (Z.of_nat j)=Z.testbit (original_encoding true e j) 255.
 Proof.
- intros P Image [PC [Acc [W [SP [[BX [BP Count]] [Key Sig]]]]]].
+ intros Site [PC [Acc [W [SP [[BX [BP Count]] [Key Sig]]]]]];pose proof Site as [P Image].
  set (s:=machine p) in *;set (o:=base bias) in *;set (st:=link_slot pol e) in *.
  destruct(DecoderFrame.load_constants true o s (LinkedRun.carry p)) as [v [Run [Regs [Memory Values]]]].
  pose proof(depth pol e) as Deep;fold st in Deep;destruct(Return.stack_ok _ P) as [[Lo Hi] _].
@@ -47,9 +49,8 @@ Proof.
    replace (o+901-o) with 901 by ring;reflexivity. }
  assert (Safe:confined (writable e) [w]) by
    (constructor;[intros x X;change (st<=x<st+8) in X;left;unfold span;lia|constructor]).
- destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map Sep].
  pose proof(run_append _ 4 _ _ _ Run 5 _ _ Jump) as All.
- destruct(at_segment _ _ _ o text 9 126 _ _ Acc PC Map Sep All Safe) as [Next Paid].
+ destruct(CursorSegment.advance o text 9 (LoadedImage.symbol_available Image (decode_in pol)) Acc PC All Safe) as [Next Paid].
  assert (WF:well_formed child) by exact (segment_wf _ _ _ _ _ W Next).
  assert (M:mem child=store_word (mem s) st (o+190)).
  { unfold child,args;cbn [push push_words with_words set set_regs regs mem put Nat.eqb];now rewrite Push,Memory. }

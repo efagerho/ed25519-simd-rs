@@ -59,10 +59,11 @@ def compile_step(elf, work):
                   "Definition double4_pc := DoubleBytes.private_pc.\n"
                   "Definition cached_pc := AddBytes.private_pc.\n")
     flags = [*FLAGS, "-Q", "LadderStep", "Ed25519Simd.LadderStep"]
-    for name in (*ladder.MODULES, "EntryTests"):
+    for name in (*ladder.OBJECT_MODULES, "Object", "EntryTests"):
         if name != "LinkedBytes":
             source = {"PointMode": HERE / "coq/PointMode.v",
-                      "Callees": HERE / "coq/StepCallees.v"}.get(name, ladder.HERE / "coq" / (name + ".v"))
+                      "Callees": HERE / "coq/StepCallees.v",
+                      "Object": HERE / "coq/StepObject.v"}.get(name, ladder.HERE / "coq" / (name + ".v"))
             shutil.copyfile(source, dest / (name + ".v"))
         subprocess.run(["coqc", *flags, "LadderStep/" + name + ".v"], cwd=work, check=True)
     return flags, ("ed25519_simd_ladder_step_ifma", pc, raw)
@@ -76,9 +77,12 @@ def audit(elf, work, component):
         flags, step = compile_step(elf, work)
         symbols.insert(0, step)
     if component == "full_ladder":
-        flags, full = product.compile_full(elf, work, flags)
+        flags, full = product.compile_full(elf, work, flags, product.SCHEDULE_MODULES)
+        shutil.copyfile(HERE / "coq/ProductObject.v", work / "FullLadder/Object.v")
+        subprocess.run(["coqc", *flags, "FullLadder/Object.v"], cwd=work, check=True)
         symbols[:0] = full
-    checks = check_object(work, flags, component)
+    theorem = component if component == "deferred_point" else "deferred_" + component
+    checks = check_object(work, flags, theorem)
     assembly = double_reference.SOURCE.parent
     sources = dict.fromkeys((*double_reference.SOURCES, *add_reference.SOURCES,
                              assembly / "ladder_step.S", product.SOURCE, product.STAGE_SOURCE,

@@ -1,4 +1,4 @@
-From Machine Require Import execution.Blocks.
+From Machine Require Import sym.regions.Blocks.
 From Ed25519Simd.Point Require Import Double DoubleBytes Add AddBytes Frame Concrete.
 
 Record deferred_point_contract : Prop := {

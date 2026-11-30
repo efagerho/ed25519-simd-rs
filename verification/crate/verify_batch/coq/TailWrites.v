@@ -1,19 +1,15 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.ScalarBytes execution.LinkedCalls execution.WordSemantics
- execution.WordBounds memory.WriteTrace memory.FlatMemory.
-From Machine Require execution.MappedFetch.
-From Ed25519Simd.VerifyBatch Require Import Image Rows Return EntryWrites Prologue.
+From Machine Require Import sym.assembly.Instructions sym.cursors.ScalarBytes sym.cursors.LinkedCalls sym.cursors.WordSemantics
+ sym.regions.WordBounds core.theory.WriteTrace sym.regions.FlatMemory.
+From Machine Require sym.cursors.MappedFetch.
+From Ed25519Simd.VerifyBatch Require Import Image Rows Return Prologue.
+From Machine Require sym.cursors.InstructionRoute.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* The counter in ECX advances by 40 until eight complete descriptors have
    been written. RSI and its source bytes can take arbitrary values here. *)
 Definition listing : list (Z*nat*ScalarBytes.instruction) :=
- [(0,4%nat,LoadY 0 (Address 6 None 0));(4,4%nat,Load64 0 (Address 6 None 32));
-  (8,5%nat,StoreY 0 (Address 3 (Some (1%nat,1)) 0));
-  (13,5%nat,Store64 0 (Address 3 (Some (1%nat,1)) 32));
-  (18,4%nat,LeaG 0 (Address 6 None 40));(22,3%nat,Compare 6 7);
-  (25,4%nat,MoveBelow 6 0);(29,3%nat,Add32 1 40);
-  (32,6%nat,Compare32 1 320);(38,2%nat,Branch ScalarBytes.Unequal (-40))].
+ ltac:(InstructionRoute.decoded_lines (skipn (Z.to_nat (Image.offset Pad)) Image.local_code) 0%nat 10%nat).
 Definition bound text := Forall (fun '(a,n,i)=>
  ScalarBytes.decode (skipn (Z.to_nat (offset Pad+a)) text)=Some(n,i)) listing.
 Definition caller_registers e s := regs s 4%nat=Rows.frame e /\ Prologue.context_registers e s.
@@ -40,7 +36,7 @@ Qed.
 Local Ltac one d :=
  match goal with D:ScalarBytes.decode (skipn (Z.to_nat (offset Pad+d)) ?text)=Some(?n,?op) |- _=>
   eapply Prologue.more;
-  [rewrite (EntryWrites.fetch_at _ text (offset Pad+d) _ _ n op
+  [rewrite (ScalarBytes.fetch_at _ text (offset Pad+d) _ _ n op
      ltac:(change (0<=639+d);lia) D);cbn [ScalarBytes.step];reflexivity| |]
  end.
 Lemma iteration ip text e j s c : bound text -> placement e -> (j<8)%nat -> pointers e j s ->
@@ -71,7 +67,7 @@ Proof.
  all: destruct V as [B [C SP]];cbn [regs flag with_zf];rewrite C.
  all: rewrite !Z.mod_small by lia.
  all: eapply Prologue.more;
- [rewrite (EntryWrites.fetch_at ip text (offset Pad+38) _ _ _ _ ltac:(change (0<=677);lia) ins8);
+ [rewrite (ScalarBytes.fetch_at ip text (offset Pad+38) _ _ _ _ ltac:(change (0<=677);lia) ins8);
   cbn [ScalarBytes.step eval_condition flag with_zf option_map];reflexivity|constructor|].
  all: apply Prologue.finish;unfold state_after,end_of;cbn [loc cpu_state];split;[|split;[exact B|split;assumption]].
  all: destruct (Nat.eqb_spec (S j) 8) as [E|N].

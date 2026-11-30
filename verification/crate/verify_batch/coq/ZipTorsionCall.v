@@ -1,18 +1,19 @@
-From Machine Require execution.CursorSegment.
+From Machine Require sym.cursors.CursorSegment.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.LinkedCalls execution.LinkedRun execution.WordSemantics execution.WordBounds
- execution.ScalarBytes execution.InstructionRoute execution.ScalarWords execution.StoreHistory execution.MappedFetch
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace abi.SysV.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.ScalarBytes sym.cursors.InstructionRoute sym.cursors.ScalarWords sym.cursors.StoreHistory sym.cursors.MappedFetch
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace sym.regions.RegionResult.
+From Ed25519Simd.routes Require FramePointer.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require ZipResume.
 Import ListNotations. Local Open Scope Z_scope.
 Local Notation pc:=(ScoreSetup.callee Zip215).
 Local Notation text:=(ScoreSetup.code Zip215).
 Local Notation target:=Decode.HelperBytes.address.
-Definition path:list line:=[(51,3%nat,CopyG 7 4);(54,3%nat,CopyG 6 3);(57,5%nat,CallRelative(target-(pc+62)))].
+Definition path : list line :=
+ ltac:(InstructionRoute.decoded_call constr:(text) 51%nat 3%nat constr:(target-(pc+62))).
 Lemma code:linked text path.
-Proof. repeat constructor;vm_compute;reflexivity || discriminate. Qed.
+Proof. InstructionRoute.certify_linked. Qed.
 Lemma child_image:In (target,Decode.HelperBytes.symbol_bytes) (children Zip215).
 Proof. apply in_or_app;left;do 7 right;left;reflexivity. Qed.
 Definition execute bias:=segment (bias+pc) text 3.
@@ -25,14 +26,14 @@ Record called bias parent e caller q:Prop:=Called {
  stack:regs(machine q) 4%nat=ScoreFrame.buffer e-8; point:regs(machine q) 7%nat=ScoreFrame.buffer e;
  decoded:regs(machine q) 6%nat=BatchDecode.point e true;
  link:read_word (mem(machine q)) (ScoreFrame.buffer e-8)=bias+pc+62;
- frame:ScoreSaved.frame bias parent e caller (machine q); outputs:StrictScoreFrame.outputs e (machine q);
+ frame:ScoreSaved.frame bias parent e caller (machine q); outputs:ScoreSaved.outputs e (machine q);
  mask:ZipResume.live e (machine q); eligibility:ZipResume.flags e (machine q); operands:ScorePoint.points Zip215 e (machine q)
 }.
 
-Theorem checked bias parent e caller p : placement e -> loaded Zip215 bias (mem e) (writable e) ->
+Theorem checked bias parent e caller p : LoadedImage.environment Zip215 bias e ->
  ZipResume.ready bias parent e caller p -> exists q,execute bias p=Some q /\ called bias parent e caller q.
 Proof.
- intros P I Before;set (s:=machine p);set (base:=ScoreFrame.buffer e);set (o:=bias+pc).
+ intros Site Before;pose proof Site as [P I];set (s:=machine p);set (base:=ScoreFrame.buffer e);set (o:=bias+pc).
  pose proof(ZipResume.stack _ _ _ _ _ Before) as SP;fold s base in SP.
  pose proof(ZipResume.decoded _ _ _ _ _ Before) as BX;fold s in BX.
  set (u:=push (set (set s 7 base) 6 (regs s 3%nat)) (o+62)).
@@ -48,8 +49,8 @@ Proof.
    replace (bias+target-o) with (target-pc) by (unfold o;ring);reflexivity. }
  assert (Loan:forall x,slot e x -> writable e x) by (intros x X;left;unfold slot,span,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top,Rows.frame,sp in *;lia).
  assert (Safe:confined (slot e) [w]) by (constructor;[intros x X;change (base-8<=x<base-8+8) in X;unfold slot;fold base;lia|constructor]).
- destruct (CursorSegment.checked e (writable e) (slot e) o text 3 p 51 _ _
-   (LoadedImage.symbol_available _ _ _ _ _ _ I (ScoreSetup.image Zip215)) Loan
+ destruct (CursorSegment.checked
+   (LoadedImage.symbol_available I (ScoreSetup.image Zip215)) Loan
    (conj (ZipResume.writes _ _ _ _ _ Before) (ZipResume.words _ _ _ _ _ Before))
    (ZipResume.at_return _ _ _ _ _ Before) Run Safe) as [Next [[Paid Words] Hist]].
  pose proof(StoreHistory.preserves _ _ _ Hist) as Preserve.
@@ -65,12 +66,12 @@ Proof.
  - change (read_word (mem u) (base-8)=bias+pc+62);rewrite Mem;apply write_read_word.
    destruct(proj1(symbols _ _ _ _ I _ _ (ScoreSetup.image Zip215))) as [L H];change (bias+pc+93<=2^64) in H;unfold word64,o;lia.
  - eapply ScoreSaved.keep;[exact (ZipResume.frame _ _ _ _ _ Before)|reflexivity|intros x X;apply Preserve;unfold slot,ScoreSaved.area,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top,Rows.frame,Return.sp in *;lia].
- - apply (StrictScoreFrame.keep_outputs _ s u (ZipResume.outputs _ _ _ _ _ Before) Kept).
+ - apply (ScoreSaved.keep_outputs _ s u (ZipResume.outputs _ _ _ _ _ Before) Kept).
  - exact (ZipResume.mask _ _ _ _ _ Before).
  - intros j J;cbv zeta;rewrite Preserve;[exact (ZipResume.eligibility _ _ _ _ _ Before j J)|].
    unfold slot,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top in *;lia.
  - eapply ScorePoint.keep_points;[|exact (ZipResume.operands _ _ _ _ _ Before)].
-   intros x X;apply Preserve;destruct(scratch_stack _ P);unfold FlatMemory.disjoint,slot,span,
+   intros x X;apply Preserve;destruct(scratch_stack _ P);unfold ByteRanges.disjoint,slot,span,
      BatchDecode.point,BatchDecode.point_offset,ScoreFrame.buffer,FramePointer.bottom,ScoreFrame.top,Rows.frame,sp in *;lia.
 Qed.
 End Iteration.

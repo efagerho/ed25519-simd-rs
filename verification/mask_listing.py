@@ -143,6 +143,6 @@ def linked_program(binary, symbols, dest):
         definitions.append(f"Definition {definition} := [\n" + ";\n".join(parts) + "\n].\n")
     (dest / "Program.v").write_text(
         "From Coq Require Import List ZArith.\n"
-        "From Machine Require Import isa.Instructions execution.MaskTrace.\n"
+        "From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace.\n"
         "Import ListNotations. Open Scope Z_scope.\n" + "".join(definitions))
     return [(name, start, raw) for name, start, raw, _ in regions]

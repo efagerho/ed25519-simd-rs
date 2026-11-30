@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory sym.regions.FlatMemory.
 From Curve25519 Require Import SignedRadix16 group.Affine group.Representation.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.StageRound Require Program Audit Object ObjectBytes.
@@ -58,7 +58,7 @@ Proof.
  pose proof(SA.pair_range _ _ _ P) as N.
  change (MemoryGeometry.fits64 (regs s 4%nat+staging pad) 3520) in D;
  change (MemoryGeometry.fits64 (regs s 4%nat+staging pad-8) 8) in R;change (0<=Z.of_nat n<32) in N.
- unfold entry_for;repeat apply set_wf;try exact W;unfold WordBounds.word64,MemoryGeometry.fits64 in *;lia.
+ unfold entry_for;repeat apply set_wf;try exact W;unfold BitWords.word64,MemoryGeometry.fits64 in *;lia.
 Qed.
 Lemma source_limb pc pad s n k i j : valid_inputs pc pad s -> (n<32)%nat ->
  (i<SA.columns k)%nat -> (j<8)%nat ->
@@ -66,7 +66,7 @@ Lemma source_limb pc pad s n k i j : valid_inputs pc pad s -> (n<32)%nat ->
  table_row s j (affine k) (weight s j n k) i.
 Proof.
  intros [W P] N I J;specialize(P n N).
- pose proof (SA.stage_correct _ SO.assembled_stage_round_correct _ _ P (entry_wf _ _ _ _ W P)) as H.
+ pose proof (SA.stage_correct _ SO.component_checks _ _ P (entry_wf _ _ _ _ W P)) as H.
  cbv zeta in H;destruct (S.run pc (entry_for pad s n)) as [ip t] eqn:Run in H.
  destruct H as [_ [_ [_ [_ [_ [_ [_ [_ H]]]]]]]];specialize(H k i j I J).
  unfold slice,staged,cell,buffer_words,table_row;rewrite Run;cbn [snd].

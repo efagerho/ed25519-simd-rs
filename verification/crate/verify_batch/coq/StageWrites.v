@@ -1,9 +1,9 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordSemantics execution.WordBounds
- execution.ScalarBytes execution.MappedFetch execution.FrameInstructions memory.MemoryGeometry
- memory.ByteMemory memory.FlatMemory memory.WriteTrace.
-From Machine Require isa.VectorMoves isa.IndexedLoad isa.Move.
-From Ed25519Simd.VerifyBatch Require Import Image Rows Return EntryWrites Prologue Routing.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.FrameInstructions sym.regions.MemoryGeometry
+ sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
+From Machine Require sym.assembly.VectorMoves sym.assembly.IndexedLoad.
+From Ed25519Simd.VerifyBatch Require Import Image Rows Return Prologue Routing.
 From Ed25519Simd.VerifyBatch Require Import DescriptorStores.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -24,7 +24,6 @@ Definition entered_with ip delta e remaining t :=
  regs (cpu_state t) 6%nat=Rows.frame e+512 /\ regs (cpu_state t) 1%nat=Rows.frame e+768 /\
  regs (cpu_state t) 7%nat=Return.scratch e /\ Prologue.output_registers e (cpu_state t) /\
  regs(cpu_state t) 12%nat=remaining.
-Definition entered ip delta e:=entered_with ip delta e (Prologue.rows_left (regs e 6%nat)).
 
 Definition body_prefix := inputs++publish++indices++[(7%nat,Add64 3 320)].
 Lemma setup_args origin text off s c e : decoded text off setup -> 0<=off -> placement e ->

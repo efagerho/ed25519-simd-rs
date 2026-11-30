@@ -1,11 +1,11 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun execution.WordBounds abi.SysV
- memory.FlatMemory memory.ByteMemory memory.WriteTrace.
-From Machine Require abi.FramePointer.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.regions.RegionResult
+ sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
+From Ed25519Simd.routes Require FramePointer.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage.
-From Ed25519Simd.VerifyBatch Require ScorePoint.
+From Ed25519Simd.VerifyBatch Require ScorePoint ScoreSaved.
 Local Open Scope Z_scope.
 
 From Ed25519Simd.VerifyBatch Require BatchWindow.
@@ -20,7 +20,7 @@ Record ready bias pc e caller q:Prop:=Ready {
  words:well_formed(machine q); writes:accounted e (writable e) q;
  stack:regs(machine q) 4%nat=ScoreFrame.buffer e;
  decoded:regs(machine q) 3%nat=BatchDecode.point e true;
- mask:live e (machine q); outputs:StrictScoreFrame.outputs e (machine q);
+ mask:live e (machine q); outputs:ScoreSaved.outputs e (machine q);
  frame:ScoreSaved.frame bias pc e caller (machine q);
  eligibility:flags e (machine q); operands:ScorePoint.points Zip215 e (machine q)
 }.
@@ -45,7 +45,7 @@ Proof.
  - rewrite Restore,BX,Keep by (simpl;tauto || discriminate);exact Ptr.
  - intros j J;rewrite Restore,Mask,Keep by (simpl;tauto || discriminate).
    rewrite Z.mod_pow2_bits_low with (n:=8) by lia;apply (ScoreCall.validity _ _ _ _ _ _ _ C),J.
- - unfold StrictScoreFrame.outputs;rewrite (Restore 13%nat),(Restore 14%nat),(Restore 15%nat) by (simpl;tauto).
+ - unfold ScoreSaved.outputs;rewrite (Restore 13%nat),(Restore 14%nat),(Restore 15%nat) by (simpl;tauto).
    now rewrite R13,R14,R15,!Keep by discriminate.
  - apply (ScoreSaved.from_call _ _ _ _ _ _ _ _ C).
    + rewrite Restore,BP by (simpl;tauto);exact (ScoreFrame.fp _ _ _ _ _ F).

@@ -1,50 +1,49 @@
-From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.ByteMemory memory.MemoryGeometry memory.FlatMemory.
+(* The key and R finish on the same instructions with different input rows. *)
+From Coq Require Import List ZArith.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.RegionCursor.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchDecode KeySquare.
-From Ed25519Simd.VerifyBatch Require DecoderFrame DecoderFinish RootTest Selection RootCandidate RootDecision
- SignedRoot ReturnedPoint ExtendedPoint.
+From Ed25519Simd.VerifyBatch Require DecoderFrame PowerWrites DecoderFinish RootTest RootDecision FinishTrace.
 Local Open Scope Z_scope.
 
-Record trace:=Trace { signed:SignedRoot.trace; returned:cursor }.
-Definition observe pol bias e p bank:=bind (SignedRoot.observe pol bias e p bank) (fun r=>
- option_map (Trace r) (ReturnedPoint.execute bias (SignedRoot.at_store r))).
+Record trace:=Trace { power:PowerWrites.checkpoints; start:cursor; finished:FinishTrace.trace }.
+Definition returned t:=FinishTrace.returned(finished t).
+Definition comparison t:=RootTest.Trace (power t) (start t) (FinishTrace.test(finished t)).
+Definition observe pol bias e p bank:=bind (PowerWrites.observe pol bias e p bank) (fun r=>
+ bind (DecoderFinish.enter bias (resumed(PowerWrites.after_power r))) (fun key=>
+ option_map (Trace r key) (FinishTrace.execute bias key (PowerWrites.return_masks r)))).
+
+Lemma observed_test pol bias e p bank t : observe pol bias e p bank=Some t ->
+ RootTest.observe pol bias e p bank=Some(comparison t).
+Proof.
+ unfold observe,RootTest.observe;destruct (PowerWrites.observe _ _ _ _ _) as [r|];[|discriminate];cbn [bind].
+ destruct (DecoderFinish.enter _ _) as [key|];[|discriminate];cbn [bind].
+ destruct (FinishTrace.execute _ _ _) as [f|] eqn:Done;intros [= <-].
+ now rewrite (proj1(FinishTrace.steps _ _ _ _ Done)).
+Qed.
+
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
-Context `{iteration:BatchWindow.t}.
+Context {iteration:BatchWindow.t}.
 Record post pol bias e t:Prop:=Post {
- signed_result:SignedRoot.post pol bias e (signed t);
- native_return:ReturnedPoint.result false pol bias e (SignedRoot.at_store(signed t)) (returned t);
- valid_byte:0<=regs(machine(returned t)) 0%nat<256;
- accepts:forall j,(j<8)%nat -> (Z.testbit (regs(machine(returned t)) 0%nat) (Z.of_nat j)=true <-> RootDecision.decodable e j);
- frame:preserved (ExtendedPoint.protected false pol e) (mem(machine(SignedRoot.begin(signed t)))) (mem(machine(returned t)))
+ test_result:RootTest.post pol bias e (comparison t);
+ finish_result:FinishTrace.post false pol bias e (start t) (finished t)
 }.
 
-Theorem from_decoder pol bias e p bank : placement e -> loaded pol bias (mem e) (writable e) ->
+Lemma accepts pol bias e t : post pol bias e t -> forall j,(j<8)%nat ->
+ (Z.testbit (regs(machine(returned t)) 0%nat) (Z.of_nat j)=true <-> RootDecision.decodable e j).
+Proof.
+ intros [T F] j J;unfold returned;rewrite (proj1(FinishTrace.mask_bit _ _ _ _ _ _ F j J));exact (RootDecision.bits _ _ _ _ T j J).
+Qed.
+
+Theorem from_decoder pol bias e p bank : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> BatchDecode.entry pol bias e p -> well_formed(machine p) ->
  exists t,observe pol bias e p bank=Some t /\ post pol bias e t.
 Proof.
- intros P I Al Entry W;destruct(SignedRoot.from_decoder _ _ _ _ bank P I Al Entry W) as [r [A S]].
- pose proof(RootCandidate.selection _ _ _ _ (SignedRoot.raw _ _ _ _ S)) as D;pose proof(Selection.test_result _ _ _ _ D) as T.
- pose proof(RootTest.finish_arguments _ _ _ _ T) as [_ [_ [_ [SP [DI [SI [Link _]]]]]]].
- set (st:=link_slot pol e) in *.
- assert (Back:read_word (mem(machine(SignedRoot.at_store r))) st=base bias+DecoderFinish.return_offset false).
- { rewrite <-Link;apply preserved_read with (outside:=SignedRoot.protected pol e);[exact (SignedRoot.before_x _ _ _ _ S)|].
-   intros k B;change (0<=k<8) in B;pose proof(depth pol e);fold st in H;destruct(scratch_stack _ P);
-   unfold SignedRoot.protected,point,point_offset,disjoint;fold st;unfold disjoint in *;lia. }
- destruct(ReturnedPoint.checked false pol bias e (SignedRoot.at_store r) P I (SignedRoot.start_store _ _ _ _ S)
-  (SignedRoot.writes _ _ _ _ S) (SignedRoot.words _ _ _ _ S)
-  ltac:(rewrite (SignedRoot.register _ _ _ _ S) by discriminate;exact SP)
-  ltac:(rewrite (SignedRoot.register _ _ _ _ S) by discriminate;exact DI) (SignedRoot.high _ _ _ _ S) Back)
-  as [q [B Out]].
- pose proof(Selection.mask_byte _ _ _ _ D) as Narrow.
- assert (Mask:regs(machine q) 0%nat=regs(machine(Selection.selection(RootCandidate.decision(SignedRoot.candidate r)))) 10%nat).
- { rewrite (ReturnedPoint.mask _ _ _ _ _ _ Out),(SignedRoot.byte _ _ _ _ S);apply Z.mod_small;lia. }
- exists(Trace r q);split;[unfold observe;rewrite A;cbn [bind];now rewrite B|constructor];cbn [returned signed].
- - exact S.
- - exact Out.
- - now rewrite Mask.
- - intros j J;rewrite Mask;exact (proj1(Selection.accepts_key _ _ _ _ D j J)).
- - intros x X;rewrite (ReturnedPoint.untouched _ _ _ _ _ _ Out x X);apply (SignedRoot.before_x _ _ _ _ S).
-   unfold SignedRoot.protected,ExtendedPoint.protected in *;lia.
+ intros Site Al Entry W;destruct(RootTest.from_decoder _ _ _ _ bank Site Al Entry W) as ([r key cmp] & Seen & T).
+ destruct (RootTest.observed_steps _ _ _ _ _ _ Seen) as [Power [Enter Test]].
+ destruct (FinishTrace.checked false _ _ _ key (PowerWrites.return_masks r) Site (RootTest.finish_arguments _ _ _ _ T)) as (f & Go & F).
+ cbn [RootTest.power RootTest.finish_entry RootTest.at_test] in Power,Enter,Test.
+ rewrite (proj1(FinishTrace.steps _ _ _ _ Go)) in Test;injection Test as <-.
+ exists (Trace r key f);split;[unfold observe;rewrite Power;cbn [bind];rewrite Enter;cbn [bind];now rewrite Go|constructor;assumption].
 Qed.
 End Iteration.

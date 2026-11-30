@@ -1,6 +1,7 @@
+From Machine.core Require Bits.
 From Curve25519 Require Import SignedRadix16.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Arithmetic isa.Shift isa.X86 execution.Packed execution.LinkedCalls memory.ByteMemory.
+From Machine Require Import sym.packing.Packed sym.cursors.LinkedCalls sym.regions.ByteMemory.
 From Ed25519Simd Require Import Radix16Output.
 From Ed25519Simd.Scalar Require Import ScalarSpec.
 Local Open Scope Z_scope.
@@ -13,11 +14,11 @@ Definition packed i j :=
      (LeftQ (biased (S i) j) (52-12*i)).
 Definition limb_words s := buffer_words (mem s) (regs s 7%nat).
 
-Local Lemma small_add a b : 0<=a+b<2^64 -> vpaddq a b=a+b.
-Proof. unfold vpaddq,low64. rewrite Z.land_ones by lia. apply Z.mod_small. Qed.
+Local Lemma small_add a b : 0<=a+b<2^64 -> Bits.vpaddq a b=a+b.
+Proof. unfold Bits.vpaddq,Bits.low64. rewrite Z.land_ones by lia. apply Z.mod_small. Qed.
 Local Lemma pack_add a b shift :
- vpaddq a (vpsllq b shift) = (a + b*2^Z.of_nat shift) mod 2^64.
-Proof. unfold vpaddq,vpsllq,low64. rewrite !Z.land_ones, Z.shiftl_mul_pow2,
+ Bits.vpaddq a (Bits.vpsllq b shift) = (a + b*2^Z.of_nat shift) mod 2^64.
+Proof. unfold Bits.vpaddq,Bits.vpsllq,Bits.low64. rewrite !Z.land_ones, Z.shiftl_mul_pow2,
  Z.add_mod_idemp_r by lia. reflexivity. Qed.
 
 Ltac four i := destruct i as [|[|[|[|i]]]]; try lia.
@@ -68,14 +69,14 @@ Proof.
  { induction k; intro K.
    - change (0<=value s (biased 0 j)<2^53). rewrite H by lia; unfold b;
      specialize(Bound 0%nat ltac:(lia));unfold B in *;lia.
-   - change (0<=vpaddq (value s (biased (S k) j)) (vpsrlq (value s (carried k j)) 52)<2^53).
-     rewrite H by lia;unfold b,vpsrlq;rewrite Z.shiftr_div_pow2 by lia.
+   - change (0<=Bits.vpaddq (value s (biased (S k) j)) (Bits.vpsrlq (value s (carried k j)) 52)<2^53).
+     rewrite H by lia;unfold b,Bits.vpsrlq;rewrite Z.shiftr_div_pow2 by lia.
      specialize(IHk ltac:(lia)); apply carry_bound in IHk;specialize(Bound (S k) K);unfold B in *;
      change (Z.of_nat 52) with 52;rewrite small_add by lia;lia. }
  assert (Succ:forall k,(S k<5)%nat -> value s (carried (S k) j)=
    b (S k)+value s (carried k j)/2^52).
- { intros k K; change (vpaddq (value s (biased (S k) j)) (vpsrlq (value s (carried k j)) 52)=b (S k)+value s (carried k j)/2^52).
-   rewrite H by lia;unfold vpsrlq;rewrite Z.shiftr_div_pow2 by lia.
+ { intros k K; change (Bits.vpaddq (value s (biased (S k) j)) (Bits.vpsrlq (value s (carried k j)) 52)=b (S k)+value s (carried k j)/2^52).
+   rewrite H by lia;unfold Bits.vpsrlq;rewrite Z.shiftr_div_pow2 by lia.
    change (Z.of_nat 52) with 52;apply small_add. specialize(C k ltac:(lia)); apply carry_bound in C;
    specialize(Bound (S k) K);unfold B,b in *;lia. }
  rewrite <-drop_bias by exact I.

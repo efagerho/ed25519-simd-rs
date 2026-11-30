@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Znumtheory Lia.
-From Machine Require Import execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- memory.ByteMemory memory.FlatMemory memory.MemoryGeometry abi.SysV.
-From Machine Require execution.StoreHistory.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry sym.regions.RegionResult.
+From Machine Require sym.cursors.StoreHistory.
 From Ed25519Simd.KeyTable Require NativeBuilder NativeTable CallLayout Audit Object.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require TableEntry TableParentFrame.
@@ -39,8 +39,7 @@ Proof.
  intros P t;destruct(stack_ok _ P) as [[L H] S];destruct(scratch_ok _ P) as [[B E] A];pose proof(scratch_stack _ P) as Sep.
  assert (SP:t mod 16=8).
  { unfold t,TableEntry.frame,common_top,Rows.frame;fold (sp e);destruct pol.
-   - replace (sp e-1000-8-0-112) with (sp e+(-70)*16) by ring;now rewrite Z.mod_add by lia.
-   - replace (sp e-1000-8-16-112) with (sp e+(-71)*16) by ring;now rewrite Z.mod_add by lia. }
+   - replace (sp e-1000-8-0-112) with (sp e+(-70)*16) by ring;now rewrite Z.mod_add by lia. }
  assert (Pt:(TableEntry.point e) mod 64=0).
  { unfold TableEntry.point;replace (scratch e+1024) with (scratch e+16*64) by ring;now rewrite Z.mod_add by lia. }
  assert (Dst:(TableEntry.tables e) mod 8=0).
@@ -54,11 +53,12 @@ Qed.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Theorem from_eligible pol bias e before p ks:placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem checked_call pol bias e before p ks:LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> EligibleLanes.post pol bias e before p -> regs(machine p) 14%nat<>0 ->
- exists q bank,observe bias p ks=Some(q,bank) /\ returned pol bias e p q.
+ exists q bank,observe bias p ks=Some(q,bank) /\ returned pol bias e p q /\
+ exists a,TableEntry.enter bias p=Some a /\ TableEntry.entry pol bias e p a /\ NativeBuilder.return_under bias (Return.store_policy e) a ks q bank.
 Proof.
- intros P I Al E Live;destruct(TableEntry.checked _ _ _ _ _ P I E Live) as [a [Enter A]].
+ intros Site Al E Live;pose proof Site as [P I];destruct(TableEntry.checked _ _ _ _ _ Site E Live) as [a [Enter A]].
  destruct(TableEntry.arguments _ _ _ _ _ A) as [SP [DI [SI DX]]].
  set (l:=NativeBuilder.buffers a).
  assert (View:l=CallLayout.Layout (TableEntry.frame pol e) (TableEntry.point e) (TableEntry.tables e)
@@ -70,13 +70,17 @@ Proof.
    destruct(mapped_now _ _ _ I _ _ _ (TableEntry.writes _ _ _ _ _ A) Child) as [Map Sep].
    split;[exact (proj1(symbols _ _ _ _ I _ _ Child))|split;[exact Map|]].
    intros x Code X;apply (Sep x Code),(loan pol e P x),X. }
- destruct(KeyTable.Audit.native_eight _ _ _ _ _ _ _ _ KeyTable.Object.assembled_key_table_correct bias a ks
+ destruct(KeyTable.Object.cursor_call bias a ks
    (TableEntry.address _ _ _ _ _ A) DX (TableEntry.words _ _ _ _ _ A)
    ltac:(fold l;rewrite View;exact Place) Al Image)
-   as [q [bank [Run Q]]].
+   as [q [bank [Run [Q Core]]]].
  destruct Q as [PC W Stack Regs Trace Parent Data];fold l in PC,Stack,Trace,Parent,Data;rewrite View in PC,Stack,Trace,Parent,Data;
    cbn [CallLayout.sp CallLayout.point_ptr CallLayout.table_ptr CallLayout.private CallLayout.writable] in *.
- exists q,bank;split;[unfold observe;now rewrite Enter|constructor].
+ exists q,bank;split;[unfold observe;now rewrite Enter|split].
+ 2:{ exists a;split;[exact Enter|split;[exact A|]]. apply Core.
+     intros x X;apply (proj2 (Return.store_policy_spec e x)),(loan pol e P x).
+     fold l in X;now rewrite View in X. }
+ constructor.
  - now rewrite PC,(TableEntry.link _ _ _ _ _ A).
  - apply (StoreHistory.account _ _ _ _ (TableEntry.writes _ _ _ _ _ A));
    exact (StoreHistory.lend _ _ _ _ (loan pol e P) Trace).
@@ -91,5 +95,12 @@ Proof.
    + intros x X;unfold store_word;apply write_outside;pose proof(scratch_stack _ P) as Apart;
      unfold span,disjoint,TableEntry.point,TableEntry.frame,common_top,Rows.frame,sp in *;destruct pol;lia.
    + intros b B;change (0<=b<8) in B;unfold span;lia.
+Qed.
+Theorem from_eligible pol bias e before p ks:LoadedImage.environment pol bias e ->
+ (bias+DecoderFrame.origin) mod 64=0 -> EligibleLanes.post pol bias e before p -> regs(machine p) 14%nat<>0 ->
+ exists q bank,observe bias p ks=Some(q,bank) /\ returned pol bias e p q.
+Proof.
+ intros Site Al E Live;destruct (checked_call _ _ _ _ _ ks Site Al E Live) as [q [bank [Run [Post _]]]].
+ exists q,bank;auto.
 Qed.
 End Iteration.

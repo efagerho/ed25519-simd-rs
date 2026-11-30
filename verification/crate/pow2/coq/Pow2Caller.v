@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
 Import ListNotations.
 Open Scope Z_scope.
 

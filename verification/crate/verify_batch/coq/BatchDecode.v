@@ -1,15 +1,18 @@
+From Machine.core.theory Require Basics.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.MappedFetch memory.ByteMemory memory.FlatMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require sym.cursors.CursorSegment.
+From Machine Require sym.cursors.CursorProgram.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun
+ sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.Decode Require DecoderBytes.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Rows Return LoadedImage ScalarInputs BatchScalar.
-From Ed25519Simd.VerifyBatch Require PrepareCopies TailCopy.
+From Ed25519Simd.VerifyBatch Require PrepareCopies TailCopy EncodingAccess.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Local Open Scope Z_scope.
 From Ed25519Simd.VerifyBatch Require DecoderFrame.
 From Ed25519Simd.Decode Require HelperBytes.
-From Machine Require execution.ScalarByteMemory.
+From Machine Require sym.cursors.ScalarByteMemory.
 From Ed25519Simd.VerifyBatch Require DecoderWords.
 From Curve25519 Require Radix51.
 From Ed25519Simd.Decode Require Unpack.
@@ -20,9 +23,11 @@ Context `{iteration:BatchWindow.t}.
 Definition readable e := forall j sig,(j<8)%nat ->
  let p:=encoding_ptr e j sig in fits64 p 32 /\ forall x,p<=x<p+32 -> ~writable e x.
 Definition enter bias p := segment (bias+PrepareNative.common) CommonBytes.symbol_bytes 88 p.
-Definition observe pol bias pc text e c ks :=
- bind (BatchScalar.observe pol bias (bias+pc) text e c ks) (fun p=>
- if regs(machine p) 0%nat mod 2^32=?0 then None else enter bias p).
+Definition copy_permissions bias e:=EncodingAccess.permissions bias (Rows.frame e+512) (encoding_ptr e).
+Definition guarded_enter bias e p q:=forall bank c,
+ CursorProgram.at_cursor e (writable e) p bank c ->
+ exists t,Machine.core.Access.run (copy_permissions bias e) (store_policy e) 88 c=Some t /\
+   CursorProgram.at_cursor e (writable e) q bank t.
 Definition entry pol bias e p :=
  ip p=bias+DecoderBytes.address /\ accounted e (writable e) p /\
  regs(machine p) 7%nat=scratch e+1024 /\ regs(machine p) 6%nat=scratch e /\ regs(machine p) 2%nat=2 /\
@@ -46,12 +51,12 @@ Lemma decode_in pol : In (DecoderBytes.address,DecoderBytes.symbol_bytes) (child
 Proof. apply in_or_app;left;do 5 right;left;reflexivity. Qed.
 
 Theorem from_return pol bias pc e p :
- placement e -> loaded pol bias (mem e) (writable e) -> readable e ->
+ LoadedImage.environment pol bias e -> readable e ->
  BatchScalar.post pol bias (bias+pc) e p ->
  copy_ready e (machine p) -> regs(machine p) 0%nat mod 2^32<>0 ->
- exists q,enter bias p=Some q /\ entry pol bias e q /\ handoff pol e p q.
+ exists q,enter bias p=Some q /\ guarded_enter bias e p q /\ entry pol bias e q /\ handoff pol e p q.
 Proof.
- intros Place Image Inputs [PC [SP [Acc _]]] [Bytes [Ptr [BX [Rows [Meta [Identity Fields]]]]]] Live.
+ intros Site Inputs [PC [SP [Acc _]]] [Bytes [Ptr [BX [Rows [Meta [Identity Fields]]]]]] Live;pose proof Site as [Place Image].
  set (frame:=common_top pol e-104) in *;set (dst:=scratch e) in *.
  set (table:=Rows.frame e+512) in *.
  destruct(stack_ok _ Place) as [[Lo Hi] _];destruct(scratch_ok _ Place) as [[D U] Al].
@@ -64,21 +69,26 @@ Proof.
  assert (Ranges:forall j (sig:bool),(j<8)%nat ->
    fits64 (encoding_ptr e j sig) 32 /\ disjoint dst 512 (encoding_ptr e j sig) 32).
  { intros j sig J;destruct(Inputs j sig J) as [Fit Safe];split;[exact Fit|].
-   apply ScalarInputs.apart;[lia|lia|]. intros x X Touch;apply (Safe x X);right;left;unfold span;fold dst;lia. }
+   apply ByteRanges.disjoint_of_exclusion;[lia|lia|]. intros x X Touch;apply (Safe x X);right;left;unfold span;fold dst;lia. }
  assert (Original:PrepareCopies.source_view (mem e) (mem(machine p)) (encoding_ptr e)).
  { intros j sig k J K;rewrite (proj2 Acc);apply (WriteTrace.frame _ _ (proj1 Acc)),(proj2 (Inputs j sig J));lia. }
  pose proof (BatchScalar.mapped_word _ _ _ Image _ _ (decode_in _) ltac:(vm_compute;reflexivity)) as Target.
  destruct (PrepareCopies.to_decoder bias frame dst table (mem e) (encoding_ptr e) (machine p) (carry p)
     Live SP BX Rows ltac:(unfold fits64;lia) Aligned T Apart ltac:(unfold word64;lia) Target
     ltac:(destruct (scratch_stack _ Place);unfold disjoint,dst in *;lia)
-    Ranges Bytes Ptr Original) as [t [ws [R [[IP [DI [SI [DX [Top [Ret Data]]]]]] [Writes [Selected [Mask [Scratch Fallback]]]]]]]].
- destruct (mapped_now _ _ _ Image _ _ _ Acc (in_common _)) as [Map Sep].
+    Ranges Bytes Ptr Original) as [t [ws [R [[IP [DI [SI [DX [Top [Ret Data]]]]]] [Writes [Selected [Mask [Scratch [Fallback Route]]]]]]]]].
  assert (Safe:confined (writable e) ws).
  { eapply Forall_impl;[|exact Writes];intros w H x X;destruct (H x X);[right;left|left];unfold span;fold dst;lia. }
- pose proof (at_segment _ _ _ _ _ _ 65 _ _ Acc PC Map Sep R Safe) as [Next A].
+ pose proof (CursorSegment.advance _ _ _ (LoadedImage.symbol_available Image (in_common _)) Acc PC R Safe) as [Next A].
  eexists;split.
  - exact Next.
  - split.
+   { intros bank c Cur;eapply CursorProgram.checked_counted with (off:=65);[|exact (LoadedImage.symbol_available Image (in_common pol))|exact PC|exact R|exact Safe|exact Cur].
+     eapply EncodingAccess.through_call;[intro x;symmetry;apply store_policy_spec|
+       exact (proj1 (LoadedImage.symbols _ _ _ _ Image _ _ (in_common pol)))|
+       exact (proj2 (LoadedImage.symbol_available Image (in_common pol)))|exact T|
+       intros j sig J;exact (proj1 (Inputs j sig J))|exact Live|exact Route]. }
+   split.
    2:{ constructor.
        - split;[exact (eq_trans Selected Meta)|split;[exact Mask|split;[exact Scratch|]]].
          exact (eq_trans Fallback Identity).
@@ -148,10 +158,10 @@ Proof. intros [_ [_ [_ [BP [BX [_ [SI [N [_ [Back [Data [_ Signs]]]]]]]]]]]];con
 Lemma helper_in pol : In (Decode.HelperBytes.address,Decode.HelperBytes.symbol_bytes) (children pol).
 Proof. apply in_or_app;left;do 7 right;left;reflexivity. Qed.
 
-Theorem from_decoder pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e p : LoadedImage.environment pol bias e ->
  entry pol bias e p -> exists q,inner bias p=Some q /\ setup false pol bias e q.
 Proof.
- intros Place Image [PC [Acc [DI [SI [DX [SP [Ret Staged]]]]]]].
+ intros Site [PC [Acc [DI [SI [DX [SP [Ret Staged]]]]]]];pose proof Site as [Place Image].
  set (origin:=bias+DecoderFrame.origin) in *;set (stack:=common_top pol e-112) in *.
  destruct (stack_ok _ Place) as [[Lo Hi] _].
  assert (Bounds:sp e-1200<=stack<sp e-1000) by (unfold stack,common_top,Rows.frame,sp;destruct pol;lia).
@@ -176,9 +186,8 @@ Proof.
    - left;unfold DecoderFrame.slot,span in *;lia. }
  assert (Safe:confined (writable e) ws) by (eapply Forall_impl;[|exact Writes];intros w W x X;left;
     specialize(Private x (W x X));unfold span;lia).
- destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map Apart].
  assert (Start:ip p=origin+0) by (rewrite Z.add_0_r;exact PC).
- destruct(at_segment _ _ _ _ DecoderFrame.code _ 0 _ _ Acc Start Map Apart Run Safe) as [Next Paid].
+ destruct(CursorSegment.advance _ DecoderFrame.code _ (LoadedImage.symbol_available Image (decode_in pol)) Acc Start Run Safe) as [Next Paid].
  eexists;split;[exact Next|]. unfold setup;fold stack;cbn [LinkedRun.finish ip machine absolute cpu_state loc];
    split;[reflexivity|split;[exact Paid|]].
  split;[exact Stack|split;[exact BP|split;[exact (eq_trans BX DI)|split;[exact (eq_trans Dest DI)|split;[unfold source,source_offset;rewrite Z.add_0_r;exact (eq_trans Src SI)|]]]]].
@@ -200,24 +209,24 @@ Definition input_words signature e s := forall j w,(j<8)%nat -> (w<4)%nat ->
 Definition transposed signature bias e p := ip p=bias+DecoderFrame.origin+355 /\ accounted e (writable e) p /\ input_words signature e (machine p) /\
  (forall i j,(i<4)%nat -> vectors(machine p) j (28+i)%nat=DecoderFrame.constant i).
 
-Theorem from_setup signature pol bias e p : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_setup signature pol bias e p : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> setup signature pol bias e p ->
  exists q,transpose bias p=Some q /\ transposed signature bias e q /\
  (log q=log p /\ mem(machine q)=mem(machine p) /\ regs(machine q)=regs(machine p)).
 Proof.
- intros Place Image Al [PC [Acc [_ [_ [_ [_ [SI [_ [_ [_ [Data [Constants _]]]]]]]]]]]].
+ intros Site Al [PC [Acc [_ [_ [_ [_ [SI [_ [_ [_ [Data [Constants _]]]]]]]]]]]];pose proof Site as [Place Image].
  set (o:=bias+DecoderFrame.origin) in *.
- destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map Apart].
+ destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map _].
  destruct(DecoderWords.mapped_indices _ o Al (proj1(symbols _ _ _ _ Image _ _ (decode_in pol))) Map) as [Aligned L].
  destruct (DecoderWords.read_words o (machine p) (carry p) Aligned L) as [v [Run [Same [Regs [C29 Words]]]]].
- destruct(at_segment _ _ _ o DecoderFrame.code _ 244 _ _ Acc PC Map Apart Run (Forall_nil _)) as [Next Paid].
+ destruct(CursorSegment.advance o DecoderFrame.code _ (LoadedImage.symbol_available Image (decode_in pol)) Acc PC Run (Forall_nil _)) as [Next Paid].
  eexists;split;[exact Next|split].
  - split;[reflexivity|split;[exact Paid|]].
    split.
    2:{ intros i j I;cbn [LinkedRun.finish machine cpu_state];rewrite C29 by exact I;apply Constants,I. }
    intros j w J W;cbn [LinkedRun.finish machine cpu_state];rewrite Words by assumption.
    rewrite (DecoderWords.contiguous _ _ _ _ SI) by (try assumption;destruct(scratch_ok _ Place) as [[Lo Hi] _];unfold fits64,source,source_offset;destruct signature;lia).
-   apply PrepareChunk.Staging.read_block;intros k K.
+   apply Basics.read_le_ext;intros k K.
    replace (source e signature+32*Z.of_nat j+8*Z.of_nat w+k) with
      (PrepareCopies.dest (scratch e) j signature+(8*Z.of_nat w+k)) by (unfold source,source_offset,PrepareCopies.dest;destruct signature;ring).
    rewrite Data by (try exact J;change (0<=k<8) in K;lia);f_equal;ring.
@@ -236,14 +245,14 @@ Definition unpacked signature bias e p := ip p=bias+DecoderFrame.origin+462 /\ a
  radix_digits y /\ Radix51.limbs y=original_encoding signature e j mod 2^255 /\
  Z.testbit (regs(machine p) 0%nat) (Z.of_nat j)=Z.testbit (original_encoding signature e j) 255.
 
-Theorem from_words signature pol bias e p ks : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_words signature pol bias e p ks : LoadedImage.environment pol bias e ->
  transposed signature bias e p -> exists q updated,unpack bias p ks=Some(q,updated) /\ unpacked signature bias e q /\
  log q=log p /\ mem(machine q)=mem(machine p) /\
  (forall r,r<>0%nat -> regs(machine q) r=regs(machine p) r) /\
  (forall i j,(i<4)%nat -> vectors(machine q) j (28+i)%nat=DecoderFrame.constant i).
 Proof.
- intros Place Image [PC [Acc [Keys Mask]]];set (o:=bias+DecoderFrame.origin) in *.
- destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map Apart].
+ intros Site [PC [Acc [Keys Mask]]];pose proof Site as [Place Image];set (o:=bias+DecoderFrame.origin) in *.
+ destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map _].
  destruct(DecoderUnpack.signs o p ks PC (proj1(symbols _ _ _ _ Image _ _ (decode_in pol))) Map)
    as [sg [updated [Signs [At [Log [Mem [Vec [Other [_ [Range Bits]]]]]]]]]].
  assert (A:accounted e (writable e) sg) by (split;[rewrite Log;apply Acc|intros x;rewrite Mem,Log;apply Acc]).
@@ -252,7 +261,7 @@ Proof.
  { intros j w J W;rewrite Vec,(Keys _ _ J W);unfold Unpack.qword;rewrite Unpack.transpose_ok by lia;reflexivity. }
  destruct(DecoderUnpack.limbs o (machine sg) (carry sg) (mem e) src
    ltac:(intros j J;rewrite Vec;exact (Mask 1%nat j ltac:(lia))) View) as [v [Run [Regs [Flat [Constants Values]]]]].
- destruct(at_segment _ _ _ o DecoderFrame.code _ 365 _ _ A At ltac:(rewrite Mem;exact Map) Apart Run (Forall_nil _)) as [Next Paid].
+ destruct(CursorSegment.advance o DecoderFrame.code _ (LoadedImage.symbol_available Image (decode_in pol)) A At Run (Forall_nil _)) as [Next Paid].
  eexists;exists updated;split;[unfold unpack;rewrite Signs;fold o;rewrite Next;reflexivity|split].
  - split;[reflexivity|split;[exact Paid|]];cbn [LinkedRun.finish machine cpu_state];rewrite Regs;split;[exact Range|].
    intros j J. pose proof (Ed25519Simd.Decode.Unpack.unpack_correct (mem e) (src j) 0%nat (proj2(proj2(initial_cpu _ Place))) ltac:(lia)) as [Bound [Y Sign]].

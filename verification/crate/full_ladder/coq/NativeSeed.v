@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes execution.ScalarWords execution.MappedFetch
- memory.FlatMemory memory.ByteMemory memory.MemoryGeometry memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.MappedFetch
+ sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Ed25519Simd.FullLadder Require Import LinkedBytes SeedPath.
 From Ed25519Simd.FullLadder Require SeedProjection.
 Local Open Scope Z_scope.

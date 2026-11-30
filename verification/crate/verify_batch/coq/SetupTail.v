@@ -1,9 +1,11 @@
 From Ed25519Simd.Decode Require NativeProduct.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.MappedFetch execution.InstructionRoute execution.AlignedRows
- execution.VectorProcedure memory.MemoryGeometry memory.ByteMemory memory.FlatMemory memory.WriteTrace.
-From Machine Require execution.VectorWindow execution.Dependencies.
+From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute.
+From Ed25519Simd.routes Require Import AlignedRows.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.MemoryGeometry sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
+From Ed25519Simd.routes Require VectorWindow.
+From Machine Require sym.regions.Dependencies.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode DecoderSave KeySquare.
 From Ed25519Simd.Decode Require DecoderKernel.
 From Ed25519Simd.VerifyBatch Require DecoderProduct DecoderFrame.
@@ -74,8 +76,7 @@ Proof.
  assert (Safe:confined (writable e) ws).
  { apply Forall_impl with (P:=permits (VectorWindow.interval buffer lo hi));[|exact W].
    intros w V x X;specialize(V x X);right;left;unfold VectorWindow.interval,span,point,point_offset in *;destruct signature;lia. }
- destruct(mapped_now _ _ _ Loaded _ _ _ A (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text _ off _ _ A At Map Sep R Safe) as [Next Done].
+ destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available Loaded (decode_in pol)) A At R Safe) as [Next Done].
  eexists;split;[exact Next|eapply transfer;[constructor;eassumption|reflexivity|exact Done| | |]].
  - intros r _;exact (f_equal (fun rs=>rs r) G).
  - intros i j I;exact (VectorWindow.upper_registers _ _ _ _ _ _ _ _ _ Upper R j (28+i)%nat ltac:(lia)).
@@ -122,13 +123,12 @@ Proof.
  assert (Bytes:linked text (AlignedRows.route false 819 0 7 0 5)) by (repeat constructor;vm_compute;discriminate || reflexivity).
  destruct(AlignedRows.loads o _ 5 819 0 7 0 buffer (machine p) (carry p) Bytes ltac:(lia) Aligned ltac:(unfold fits64,point,point_offset;destruct signature;lia))
     as [s [R [G [M [_ [Rows High]]]]]].
- destruct(mapped_now _ _ _ Loaded _ _ _ A (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text _ 819 _ _ A At Map Sep R (Forall_nil _)) as [Next Done].
+ destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available Loaded (decode_in pol)) A At R (Forall_nil _)) as [Next Done].
  eexists;split;[exact Next|split;[|exact (conj M Rows)]].
  eapply transfer;[constructor;eassumption|reflexivity|exact Done|intros r _;exact (f_equal (fun rs=>rs r) G)|intros i j I;apply High;lia|intros x _;exact (f_equal (fun m=>m x) M)].
 Qed.
 
-Definition operand_address:list line:=[(853,7%nat,LeaG 8 (Address 7 None 640))].
+Definition operand_address : list line := ltac:(InstructionRoute.decoded_lines text 853%nat 1%nat).
 Lemma pointer p : state 853 p -> exists q,step_at bias 1 p=Some q /\ state 860 q /\ regs(machine q) 8%nat=buffer+640 /\
  mem(machine q)=mem(machine p) /\ vectors(machine q)=vectors(machine p).
 Proof.
@@ -137,8 +137,7 @@ Proof.
  set (s:=set (machine p) 8 (buffer+640)).
  assert (R:run 1 (ScalarBytes.fetch o text) (State (Running 853) (machine p) (carry p))=Some(State (Running 860) s (carry p),[])).
  { apply (checked _ _ _ B);cbn [operand_address follow loc cf cpu_state step effective option_map];rewrite DI,Z.add_0_r,word_fits by (unfold word64,point,point_offset;destruct signature;lia);reflexivity. }
- destruct(mapped_now _ _ _ Loaded _ _ _ A (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text _ 853 _ _ A At Map Sep R (Forall_nil _)) as [Next Done].
+ destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available Loaded (decode_in pol)) A At R (Forall_nil _)) as [Next Done].
  eexists;split;[exact Next|split;[|repeat split;reflexivity]].
  eapply (transfer 853 860 p);[now constructor|reflexivity|exact Done| |intros;reflexivity|intros x X;reflexivity].
  intros r Other;change (Instructions.put (regs(machine p)) 8 (buffer+640) r=regs(machine p) r);
@@ -158,7 +157,7 @@ Proof.
    split;[replace 640 with (10*64) by reflexivity;rewrite Z.mod_add by lia;apply point_aligned,Al|
           split;[unfold fits64,point,point_offset;destruct signature;lia|reflexivity]]. }
  pose proof(depth pol e) as Deep.
- destruct(DecoderProduct.call_at pol bias e 860 args P Loaded ltac:(lia) ltac:(lia) ltac:(vm_compute;reflexivity)
+ destruct(DecoderProduct.call_at pol bias e 860 args (LoadedImage.Environment P Loaded) ltac:(lia) ltac:(lia) ltac:(vm_compute;reflexivity)
    p Need At A ltac:(change (sp e-16384+24<=regs(machine p) 4%nat<=sp e);rewrite SP;lia))
    as [q [R [End Done G Keep Result]]].
  exists q;split;[exact R|split;[|now constructor]];eapply (transfer 860 865 p q);[now constructor|exact End|exact Done|intros;apply G| |].
@@ -181,8 +180,7 @@ Proof.
    change (Some(State (Returned (word(read_word (mem(machine p)) (word(regs(machine p) 4%nat))))) s (carry p),@nil store)=
        Some(State (Returned (o+resume_offset signature)) s (carry p),@nil store)).
    rewrite SP,(word_fits st ltac:(unfold word64;lia)),Link,(word_fits _ Fits),(word_fits _ Fits);reflexivity. }
- destruct(mapped_now _ _ _ Loaded _ _ _ A (decode_in pol)) as [Map Sep].
- destruct(at_segment _ _ _ o text _ 900 _ _ A At Map Sep R (Forall_nil _)) as [Next Done].
+ destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available Loaded (decode_in pol)) A At R (Forall_nil _)) as [Next Done].
  eexists;split;[exact Next|split;[|reflexivity]];split;[reflexivity|split;[exact Done|split]].
  - change (word(regs(machine p) 4%nat+8)=st+8);rewrite SP;apply word_fits;unfold word64;lia.
  - split;[exact DI|split;[exact Raw|split;[|exact C]]].
@@ -238,18 +236,18 @@ Definition input_setup bias p incoming:=bind (square_input bias p incoming) (fun
 Definition observe bias p incoming:=bind (inner bias p) (fun q=>input_setup bias q incoming).
 Definition post signature pol bias e r:=squared signature pol bias e (after_square r) /\ finished signature pol bias e (in_decoder r).
 
-Theorem from_setup signature pol bias e p incoming : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_setup signature pol bias e p incoming : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> setup signature pol bias e p ->
  exists r,input_setup bias p incoming=Some r /\ post signature pol bias e r.
 Proof.
- intros P M Al E;destruct(KeySquare.from_setup signature _ _ _ _ incoming P M Al E) as [sq [k [Trace [Value _]]]].
+ intros Site Al E;pose proof Site as [P M];destruct(KeySquare.from_setup signature _ _ _ _ incoming Site Al E) as [sq [k [Trace [Value _]]]].
  destruct(to_caller signature _ _ _ P M _ Value) as [q [Run Back]].
  exists (Checkpoints sq q k);split;[unfold input_setup;rewrite Trace;cbn [bind];now rewrite Run|exact (conj Value Back)].
 Qed.
-Theorem from_decoder pol bias e p incoming : placement e -> loaded pol bias (mem e) (writable e) ->
+Theorem from_decoder pol bias e p incoming : LoadedImage.environment pol bias e ->
  (bias+DecoderFrame.origin) mod 64=0 -> entry pol bias e p -> exists r,observe bias p incoming=Some r /\ post false pol bias e r.
 Proof.
- intros P M Al E;destruct(BatchDecode.from_decoder _ _ _ _ P M E) as [q [Run Start]].
- unfold observe;rewrite Run;exact (from_setup false _ _ _ _ incoming P M Al Start).
+ intros Site Al E;destruct(BatchDecode.from_decoder _ _ _ _ Site E) as [q [Run Start]].
+ unfold observe;rewrite Run;exact (from_setup false _ _ _ _ incoming Site Al Start).
 Qed.
 End Iteration.

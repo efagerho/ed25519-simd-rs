@@ -1,7 +1,8 @@
 From Coq Require Import List NArith ZArith Lia.
-From Machine Require Import isa.X86 isa.Arithmetic isa.Shift.
 From SHA512 Require Import Spec.
 From SHA512 Require Import Compression.
+From Machine Require sym.assembly.ProgramLayout.
+From Machine.core Require State Instr Encode.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -13,34 +14,23 @@ Definition immediate op : Z :=
 Definition truth op x y z := match op with
   | Parity => xorb (xorb x y) z | Choose => if x then y else z
   | Majority => xorb (xorb (andb x y) (andb x z)) (andb y z) end.
-Lemma immediate_correct op x y z :
-  truth op x y z = Z.testbit (immediate op) (4*Z.b2z x + 2*Z.b2z y + Z.b2z z).
-Proof. destruct op, x, y, z; reflexivity. Qed.
-
-Lemma ternary_bit op x y z i : (i < 64)%N ->
-  N.testbit (match op with Parity => xor3 | Choose => ch | Majority => maj end x y z) i =
-  Z.testbit (immediate op) (4*Z.b2z (N.testbit x i) + 2*Z.b2z (N.testbit y i) + Z.b2z (N.testbit z i)).
-Proof.
-  intro I. rewrite <- immediate_correct. destruct op; unfold truth, ch, maj, xor3;
-    rewrite ?N.lxor_spec, ?N.land_spec, ?N.lnot_spec_low by auto;
-    destruct (N.testbit x i), (N.testbit y i), (N.testbit z i); reflexivity.
-Qed.
 
 Inductive op :=
 | Add (dst a b : nat) | AddK (dst a slot : nat) | Copy (dst a : nat)
 | Ror (dst a n : nat) | Shr (dst a n : nat) | Tern (f : logic) (dst a b : nat).
 
-Definition encode ins : list Z := match ins with
-  | Add d a b => encode_vpaddq d a b
+Definition instruction ins : Instr.instr := match ins with
+  | Add d a b => (Instr.VBIN Instr.VPADDQ d 0 false a (Instr.VReg b))
   | AddK d a i =>
-      evex 1 1 (Z.of_nat d) (Z.of_nat a) 10 true ++
-      if Nat.eqb i 0 then [0xd4; modrm 0 (Z.of_nat d) 10]%Z
-      else [0xd4; modrm 1 (Z.of_nat d) 10; Z.of_nat i]%Z
-  | Copy d a => rr 1 1 0x6f d 0 a
-  | Shr d a n => encode_vpsrlq d a n
-  | Ror d a n => rr 1 1 0x72 0 d a ++ [Z.of_nat n]
-  | Tern f d a b => rr 3 1 0x25 d a b ++ [immediate f]
+      (Instr.VBIN Instr.VPADDQ d 0 false a
+        (Instr.VBcst (Instr.Mem State.R10 None (if Nat.eqb i 0 then Instr.NoDisp else Instr.Disp8 (Z.of_nat i)))))
+  | Copy d a => (Instr.VMOV true d 0 false (Instr.VReg a))
+  | Shr d a n => (Instr.VSHIFT false d a (Z.of_nat n))
+  | Ror d a n => (Instr.VPRORQ d a (Z.of_nat n))
+  | Tern f d a b => (Instr.VPTERNLOGQ d a b (immediate f))
   end.
+
+Definition encode ins := Encode.encode (instruction ins).
 
 (* Symbolic execution keeps the register routing decidable without evaluating
    SHA-512 on concrete test messages. Inputs and K slots are independent. *)

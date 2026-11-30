@@ -1,7 +1,9 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.WordSemantics execution.WordBounds execution.LinkedCalls execution.LinkedRun
- execution.ScalarBytes execution.ScalarWords execution.InstructionRoute execution.MappedFetch execution.AlignedRows
- execution.QwordBlock execution.VectorProcedure memory.MemoryGeometry memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.InstructionRoute sym.cursors.MappedFetch.
+From Ed25519Simd.routes Require Import AlignedRows.
+From Ed25519Simd.routes Require Import QwordBlock.
+From Ed25519Simd.routes Require Import VectorProcedure.
+From Machine Require Import sym.regions.MemoryGeometry sym.regions.ByteMemory sym.regions.FlatMemory.
 From Ed25519Simd.KeyTable Require Fields.
 From Ed25519Simd.KeyTable Require TableProduct TableLinear TableKernels.
 Module L:=TableLinear.
@@ -25,7 +27,7 @@ Record column f e s t : Prop:=Column {
 }.
 Definition constants s:=forall j i,(i<4)%nat -> vectors s j (28+i)%nat=FieldLiterals.constant i.
 
-Theorem checked (root:cpu) bias e f p : placement e -> loaded root bias e ->
+Theorem checked (root:cpu) bias e f p : CallLayout.environment root bias e ->
  ip p=CallLayout.base bias+L.start f -> accounted root (writable e) p -> well_formed(machine p) ->
  regs(machine p) 12%nat=CallLayout.point_ptr e -> regs(machine p) 4%nat=CallLayout.stage e -> constants(machine p) ->
  exists q,execute bias f p=Some q /\ ip q=CallLayout.base bias+(TableKernels.site(L.operation f)+5) /\
@@ -33,7 +35,7 @@ Theorem checked (root:cpu) bias e f p : placement e -> loaded root bias e ->
  preserved (fun x=>~(CallLayout.stage e-8<=x<CallLayout.stage e)) (mem(machine p)) (mem(machine q)) /\
  column f e (machine p) (machine q).
 Proof.
- intros P I PC Acc W R12 SP Constants;set (s:=machine p) in *;set (o:=CallLayout.base bias) in *;
+ intros Site PC Acc W R12 SP Constants;pose proof (site_placement Site) as P;pose proof (site_images Site) as I;set (s:=machine p) in *;set (o:=CallLayout.base bias) in *;
  set (pt:=CallLayout.point_ptr e) in *;set (c:=LinkedRun.carry p).
  destruct(L.image f) as [Copy Linear];destruct(route f) as [Loads [Off1 [Off2 Off3]]].
  destruct(QwordBlock.execute o _ _ _ s c Copy) as [a [A [GA [MA [FA CopyRows]]]]].
@@ -47,8 +49,8 @@ Proof.
    as [b [B [GB [MB [FB [Rows Held]]]]]];rewrite Off2 in B.
  destruct(QwordBlock.execute o _ _ _ b c Linear) as [t [T [GT [MT [FT Out]]]]];rewrite Off3 in T.
  pose proof(run_append _ _ _ _ _ (run_append _ _ _ _ _ A _ _ _ B) _ _ _ T) as Run.
- destruct(mapped_now _ _ _ I _ _ _ Acc builder_in) as [Map Sep].
- destruct(at_segment _ _ p o CallLayout.text _ _ _ _ Acc PC Map Sep Run (Forall_nil _)) as [Setup Paid].
+ destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
+   (conj Acc W) PC Run (Forall_nil _)) as [Setup [[Paid NextWords] _]].
  set (mid:=LinkedRun.finish o p (State(Running(TableKernels.site(L.operation f))) t c,nil)) in *.
  assert (G:regs t=regs s) by now rewrite GT,GB,GA.
  assert (M:mem t=mem s) by now rewrite MT,MB,MA.
@@ -56,7 +58,7 @@ Proof.
  assert (Space:room (CallLayout.stack_area e) (8+TableKernels.depth(L.operation f)) t).
  { unfold room,CallLayout.stack_area;cbn [bottom ceiling];rewrite G,SP,Depth.
    pose proof(CallLayout.depth e P);lia. }
- destruct(TableKernels.checked _ _ _ (L.operation f) P I mid eq_refl Paid Space) as [q [Call [End Done Reg Safe Result]]].
+ destruct(TableKernels.checked _ _ _ (L.operation f) Site mid eq_refl Paid Space) as [q [Call [End Done Reg Safe Result]]].
  assert (K:TableKernels.code(L.operation f)=Kernels.carry NativeProduct.kernel) by (destruct f;reflexivity).
  assert (Higher:forall j r,(5<=r)%nat -> vectors t j r=lane (vector_load s j) (vectors s j) (L.keep f) r).
  { intros j r R;rewrite Out,L.linear_other,Held,CopyRows by lia;reflexivity. }
@@ -69,7 +71,7 @@ Proof.
  assert (Const:forall j i,(i<4)%nat -> vectors b j (28+i)%nat=FieldLiterals.constant i).
  { intros j i N;rewrite Held,CopyRows,L.keep_other by (destruct f;cbn [L.save_register];lia);apply Constants,N. }
  exists q;split;[unfold execute,then_run;change (prepare bias f p=Some mid) in Setup;rewrite Setup;exact Call|split;[exact End|split;[exact Done|split]]].
- - exact (TableKernels.preserves_words _ _ _ _ (segment_wf _ _ _ _ _ W Setup) Call).
+ - exact (TableKernels.preserves_words _ _ _ _ NextWords Call).
  - split;[intro r;rewrite Reg;exact (f_equal (fun rs=>rs r) G)|split].
    + intros x Outside;rewrite Safe;[exact (f_equal (fun m=>m x) M)|];change (~(regs t 4%nat-(8+TableKernels.depth(L.operation f))<=x<regs t 4%nat));now rewrite G,SP,Depth.
    + constructor.

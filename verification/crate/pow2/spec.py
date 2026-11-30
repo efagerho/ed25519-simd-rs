@@ -9,8 +9,3 @@ OUTPUT_MAX = (RADIX - 1, RADIX + 511, RADIX - 1, RADIX - 1, RADIX - 1)
 
 def integer(limbs):
     return sum(limb * RADIX**i for i, limb in enumerate(limbs))
-
-
-def field_result(input_limbs):
-    """Executable specification for one lane of either field."""
-    return pow(integer(input_limbs), EXPONENT, P)

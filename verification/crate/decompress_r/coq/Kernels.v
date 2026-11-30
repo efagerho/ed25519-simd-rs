@@ -1,6 +1,6 @@
 From Coq Require Import ZArith List Bool Lia.
 From ProofArithmetic Require Import Interval.
-From Machine Require Import isa.Instructions execution.Dependencies.
+From Machine Require Import sym.assembly.Instructions sym.regions.Dependencies.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import FieldSymbolic FieldKernel.
 Import ListNotations. Local Open Scope Z_scope.

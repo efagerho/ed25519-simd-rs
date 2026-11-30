@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith NArith Strings.Byte Bool Lia.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory sym.regions.FlatMemory.
 From SHA512 Require Import Spec.
 From Ed25519Simd.Sha512Challenge Require Import Output Loader Transpose Lanes.
 Import ListNotations.

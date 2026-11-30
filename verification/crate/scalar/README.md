@@ -47,6 +47,15 @@ callee-saved registers, and initialization of every output byte. Writes
 stay inside the output; input, code, return bytes, and all other bytes are
 preserved. The routine uses no stack scratch or calls.
 
+The public theorem's `core_return` field starts at RIP in a core state with
+the extracted symbol loaded and the ABI placement above. Its finite
+`Access.run` checks each fetch against the linked reducer and each read against
+the 512-byte input, the 320-byte output or the eight-byte return slot. Its store
+policy permits writes exclusively to the output. After RET, RIP equals the original stack word, RSP has advanced by
+eight, and every other general register except RAX retains its original
+value. The input to the modular equality is read from entry memory and the
+output from returned memory. [Core contract](coq/Audit.v) · [Execution proof](coq/Native.v)
+
 Concrete pointers and byte memory induce the logical entry state. Every
 mapped vector read agrees with byte decoding at every trace prefix; RET
 reads the caller's actual return word. `EntryTests.v` supplies concrete

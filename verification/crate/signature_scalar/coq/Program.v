@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith.
-From Machine Require Import isa.IndexedLoad execution.IndexedLoads execution.MaskedWords
- execution.LinkedCalls execution.MaskTrace execution.Packed.
+From Machine Require Import sym.assembly.IndexedLoad sym.packing.IndexedLoads sym.masks.MaskedWords
+ sym.cursors.LinkedCalls sym.masks.MaskTrace sym.packing.Packed.
+From Machine Require sym.masks.MaskTransfer.
 From Ed25519Simd Require Import Radix16Output.
 Import ListNotations. Local Open Scope nat_scope.
 
@@ -35,7 +36,7 @@ Definition lanes t slide s ks := MaskedWords.execute (compare_order t++bias_word
 Definition prepared t slide s ks :=
  let v:=lanes t slide s ks in let st:=loaded s in
  CPU (Packed.update (LinkedCalls.regs st) 0 (rax (v 0))) (fun j=>MaskedWords.zmm (v j)) (flag st) (mem st).
-Definition mask16 (f:nat->bool) := mask_word 16 (fun j=>Z.b2z (f j)).
+Notation mask16 := MaskTransfer.mask16 (only parsing).
 Definition body t slide s ks :=
  let rows:=Packed.execute 8 write_digits (prepared t slide s ks) in
  let eax:=mask16 (fun j=>mask (lanes t slide s ks j) result_mask) in

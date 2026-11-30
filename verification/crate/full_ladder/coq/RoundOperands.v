@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory sym.regions.FlatMemory.
 From Curve25519 Require Import Radix51 group.Affine group.Representation.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.FullLadder Require Import Operands.

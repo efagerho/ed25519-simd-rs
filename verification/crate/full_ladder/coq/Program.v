@@ -1,8 +1,10 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import isa.X86 isa.ProgramLayout execution.LinkedCalls abi.SysV.
+From Machine Require Import sym.assembly.ProgramLayout sym.cursors.LinkedCalls sym.regions.RegionResult.
 From Ed25519Simd.FullLadder Require Import LinkedBytes Seed.
 From Ed25519Simd.LadderStep Require LinkedBytes.
 From Ed25519Simd.LadderStep Require Export Modes.
+From Machine Require sym.assembly.ProgramLayout sym.assembly.VectorMoves.
+From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope nat_scope.
 Module L := Ed25519Simd.LadderStep.LinkedBytes.
 
@@ -10,18 +12,16 @@ Inductive ins := Simple (cmd:command) | Align | Allocate (n:Z)
  | Lea8 (d b:nat) (disp:Z) | Reload (wide:bool) (d b:nat) (disp:Z)
  | Zero (d:nat) | Compare (r:nat) (imm:Z) | Dec (r:nat) | Jne (disp:Z)
  | SeedBlock.
-Definition rex (wide:bool) r b := let v:=(64+(if wide then 8 else 0)+4*Z.of_nat(r/8)+Z.of_nat(b/8))%Z in
- if Z.eqb v 64 then [] else [v].
 Definition encoding pc op : list Z := match op with
- | Simple (Immediate r n)=>rex false 0 r ++ [(184+Z.of_nat(r mod 8))%Z] ++ le32 n
+ | Simple (Immediate r n)=>Encode.encode (Instr.MOVri32 (ProgramLayout.gpr_nat r) n)
  | Simple cmd=>LinkedCalls.encoding pc cmd
  | Align=>op_bytes (Program [] []) AlignRsp64
  | Allocate n=>op_bytes (Program [] []) (AdjustRsp true n)
- | Lea8 r b d=>rex true r b ++ [0x8d%Z;modrm 1 (Z.of_nat r) (Z.of_nat b);(d mod 256)%Z]
- | Reload w r b d=>rex w r b ++ [0x8b%Z;modrm 1 (Z.of_nat r) (Z.of_nat b);(d mod 256)%Z]
- | Zero r=>rex false r r ++ [0x31%Z;modrm 3 (Z.of_nat r) (Z.of_nat r)]
- | Compare r n=>rex false 7 r ++ [0x83%Z;modrm 3 7 (Z.of_nat r);n]
- | Dec r=>rex false 1 r ++ [0xff%Z;modrm 3 1 (Z.of_nat r)]
+ | Lea8 r b d=>Encode.encode (Instr.LEA (ProgramLayout.gpr_nat r) (Instr.Mem (ProgramLayout.gpr_nat b) None (Instr.Disp8 d)))
+ | Reload w r b d=>Encode.encode (Instr.MOVrm (if w then Instr.W64 else Instr.W32) (ProgramLayout.gpr_nat r) (Instr.Mem (ProgramLayout.gpr_nat b) None (Instr.Disp8 d)))
+ | Zero r=>Encode.encode (Instr.ALUrr Instr.Xor Instr.W32 (ProgramLayout.gpr_nat r) (ProgramLayout.gpr_nat r))
+ | Compare r n=>Encode.encode (Instr.ALUri Instr.Cmp Instr.W32 (ProgramLayout.gpr_nat r) n Instr.Imm8)
+ | Dec r=>Encode.encode (Instr.DEC Instr.W32 (ProgramLayout.gpr_nat r))
  | Jne d=>exit_bytes (JneRel8 d) | SeedBlock=>flat_map Seed.encode Seed.code end.
 Definition code :=
  map Simple [Save 5;Copy 5 4;Save 3;Save 12;Save 13;Save 14;Save 15;Save 8;Save 9] ++

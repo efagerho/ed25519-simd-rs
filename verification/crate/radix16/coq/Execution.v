@@ -1,10 +1,10 @@
-From Machine Require memory.BlockWrites memory.PackedWrites memory.WriteTrace abi.TracedCalls.
-From Machine Require execution.ProjectionWords execution.ScalarWords.
+From Machine Require sym.regions.BlockWrites sym.packing.PackedWrites core.theory.WriteTrace.
+From Machine Require sym.packing.ProjectionWords sym.cursors.ScalarWords.
 From Curve25519 Require Import SignedRadix16.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Blocks execution.WordBounds execution.WordSemantics
- execution.LinkedCalls execution.Packed memory.FlatMemory memory.ByteMemory memory.MemoryGeometry memory.PackedMemory
- abi.SysV abi.CallFrame execution.KnownRegisters.
+From Machine Require Import sym.regions.Blocks sym.regions.WordBounds sym.cursors.WordSemantics
+ sym.cursors.LinkedCalls sym.packing.Packed sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry sym.packing.PackedMemory
+ sym.regions.RegionResult sym.cursors.LinkedCalls sym.regions.KnownRegisters.
 From Ed25519Simd.Scalar Require Import ScalarSpec ScalarMemory ScalarABI ScalarBytes.
 From Ed25519Simd.Scalar Require Audit Object.
 From Ed25519Simd.Radix16 Require Import Program LinkedBytes Packing Routing Audit.
@@ -33,15 +33,15 @@ Local Lemma reduce_ok addr s : well_formed s -> word64 (regs s 4%nat+8) ->
  valid_placement (location addr s) m ->
  exists out, reduce addr s (caller_pc (location addr s)) out /\
  sysv_return (writable_byte (location addr s)) s out /\
- scalar_spec (ByteMemory.buffer_words (mem s) (regs s 6%nat))
-             (ByteMemory.buffer_words (mem out) (regs s 7%nat)) /\
+ scalar_spec (ByteRanges.buffer_words (mem s) (regs s 6%nat))
+             (ByteRanges.buffer_words (mem out) (regs s 7%nat)) /\
  exists ws,child_events addr s ws /\ mem out=WriteTrace.replay (mem s) ws /\
  WriteTrace.confined (writable_byte (location addr s)) ws.
 Proof.
  intros [Words [Vec Bytes]] SP Place; set (loc:=location addr s).
  assert (E:concrete_entry loc m (regs s) (vectors s) (mem s)) by
    (constructor;try assumption;reflexivity).
- destruct (Ed25519Simd.Scalar.Audit.run_concrete Ed25519Simd.Scalar.Object.assembled_scalar_correct
+ destruct (Ed25519Simd.Scalar.Native.region_result m
              loc _ _ (flag s) _ E) as [final [after R]].
  destruct(concrete_entry_representable _ _ _ _ (flag s) _ E) as [_ [_ [_ Entry]]].
  pose proof (did_return R) as Run; pose proof (byte_guarantee R) as Frame.
@@ -54,7 +54,7 @@ Proof.
       eexists;split;[unfold child_events;eexists _,_,_;split;[exact Trace|reflexivity]|].
       split;[exact Replay|apply (Bound es nil);symmetry;apply app_nil_r]. }
  eapply project_sysv_return with (next_rsp:=(0%nat,8));try eassumption;
- [reflexivity|reflexivity|apply (SysV.restored_stack R)|apply (SysV.saved_registers R)].
+ [reflexivity|reflexivity|apply (RegionResult.restored_stack R)|apply (RegionResult.saved_registers R)].
 Qed.
 
 Local Lemma call_step slide s :
@@ -65,6 +65,32 @@ Proof.
  rewrite call_destination_correct by (vm_compute; reflexivity).
  replace (pc+1+5) with (pc+6) by ring;reflexivity.
 Qed.
+
+Local Lemma tail_output s j k : (j<8)%nat -> (k<64)%nat ->
+ (forall i,(i<5)%nat ->0<=limb_words s (8*i+j)%nat<B) ->
+ mem (execute 8 tail s) (regs s 7%nat+64*Z.of_nat j+Z.of_nat k)=
+ (digit (lane_output (limb_words s) j) k) mod 256.
+Proof.
+ intros J K Bnd;destruct(routed j k J K) as [v [Store Byte]].
+ unfold execute;rewrite row_byte by assumption;fold result_state.
+ rewrite Store,Byte;apply expected_digit;assumption.
+Qed.
+
+Lemma digits_from_residue st x j : (j<8)%nat ->
+ lane_output (limb_words st) j=x -> (forall i,(i<5)%nat->0<=limb_words st (8*i+j)%nat<B) ->
+ 0<=x<L ->
+ let ds:=signed_digits (LinkedCalls.mem (Packed.execute 8 tail st)) (regs st 7%nat) j in
+ Forall (fun d=> -8<=d<8) ds /\ number 16 ds=x.
+Proof.
+ intros J V Bounds Range ds.
+ assert (Digit:forall k,(k<64)%nat->signed_byte (LinkedCalls.mem (Packed.execute 8 tail st)
+    (regs st 7%nat+64*Z.of_nat j+Z.of_nat k))=digit x k).
+ { intros k K;rewrite tail_output by assumption;rewrite V,signed_encoding;[reflexivity|apply digit_range]. }
+ unfold ds,signed_digits;rewrite (map_ext_in _ (digit x)) by (intros k K;apply Digit;apply in_seq in K;lia).
+ split;[apply Forall_forall;intros d I;apply in_map_iff in I as [k [<- _]];apply digit_range|].
+ apply reconstruct;exact Range.
+Qed.
+
 
 Section Run.
 Variable slide:Z. Variable entry:cpu.
@@ -110,25 +136,15 @@ Local Lemma initial_frame : preserved (fun x=>~(sp-16<=x<sp)) (mem entry) (mem i
 Proof. intros x A;rewrite image_mem; unfold store_word;repeat rewrite write_outside by lia;reflexivity. Qed.
 
 Local Lemma read_input j : (j<8)%nat ->
- lane_input (ByteMemory.buffer_words (mem invoked) src) j =
- lane_input (ByteMemory.buffer_words (mem entry) src) j.
+ lane_input (ByteRanges.buffer_words (mem invoked) src) j =
+ lane_input (ByteRanges.buffer_words (mem entry) src) j.
 Proof.
  intro J;unfold lane_input;f_equal;apply map_ext_in;intros i I; apply in_seq in I.
- unfold ByteMemory.buffer_words;apply preserved_read with(outside:=fun x=>~(sp-16<=x<sp)).
+ unfold ByteRanges.buffer_words;apply preserved_read with(outside:=fun x=>~(sp-16<=x<sp)).
  - apply initial_frame.
  - intros k K; change (0<=k<8) in K;rewrite Nat2Z.inj_add,Nat2Z.inj_mul;
    change (Z.of_nat 8) with 8;geom.
 Qed.
-Local Lemma tail_output s j k : (j<8)%nat -> (k<64)%nat ->
- (forall i,(i<5)%nat ->0<=limb_words s (8*i+j)%nat<B) ->
- mem (execute 8 tail s) (regs s 7%nat+64*Z.of_nat j+Z.of_nat k)=
- (digit (lane_output (limb_words s) j) k) mod 256.
-Proof.
- intros J K Bnd;destruct(routed j k J K) as [v [Store Byte]].
- unfold execute;rewrite row_byte by assumption;fold result_state.
- rewrite Store,Byte;apply expected_digit;assumption.
-Qed.
-
 Local Lemma tail_frame s :
  preserved (fun x=>~(regs s 7%nat<=x<regs s 7%nat+512)) (mem s) (mem(execute 8 tail s)).
 Proof.
@@ -199,8 +215,8 @@ Proof.
          repeat apply Forall_cons;try apply Forall_nil;intros x X;right;
            unfold WriteTrace.touches in X;cbn [WriteTrace.address WriteTrace.size WriteTrace.qword] in X;lia.
        - apply Forall_app;split.
-         + eapply TracedCalls.lend;[|exact Bound]. intros x X;left;change (dst<=x<dst+320) in X;lia.
-         + eapply TracedCalls.lend;[|exact Tail]. intros x X;left;unfold PackedWrites.region in X;now rewrite Dest in X. }
+         + eapply WriteTrace.lend;[|exact Bound]. intros x X;left;change (dst<=x<dst+320) in X;lia.
+         + eapply WriteTrace.lend;[|exact Tail]. intros x X;left;unfold PackedWrites.region in X;now rewrite Dest in X. }
      intros pre rest Eq;rewrite Eq in All;now apply Forall_app in All as [A _].
 Qed.
 
@@ -230,15 +246,15 @@ Theorem digest_returns : exists out,
  preserved (fun x=>~writable sp dst x) (mem entry)(mem out) /\
  well_formed out /\
  (forall j,(j<8)%nat ->let ds:=signed_digits (mem out) dst j in
-   Forall (fun d=> -8<=d<8) ds /\ number 16 ds=lane_input (ByteMemory.buffer_words (mem entry) src) j mod L).
+   Forall (fun d=> -8<=d<8) ds /\ number 16 ds=lane_input (ByteRanges.buffer_words (mem entry) src) j mod L).
 Proof.
  assert (Wcall:well_formed invoked) by (apply push_wf,push_wf,W).
  destruct(reduce_ok _ _ Wcall ltac:(rewrite sp2;geom) reducer_placement)
    as [mid [Call [[Wmid [SP [Saved Frame]]] [Spec _]]]].
  rewrite call_ret in Call. rewrite sp2 in SP;replace (sp-16+8) with (sp-8) in SP by ring.
  change (preserved (fun x=>~(dst<=x<dst+320)) (mem invoked) (mem mid)) in Frame.
- change (scalar_spec (ByteMemory.buffer_words (mem invoked) src)
-                     (ByteMemory.buffer_words (mem mid) dst)) in Spec.
+ change (scalar_spec (ByteRanges.buffer_words (mem invoked) src)
+                     (ByteRanges.buffer_words (mem mid) dst)) in Spec.
  set (resume:=pop mid 7).
  assert (D:regs resume 7%nat=dst) by (apply restored_destination;assumption).
  assert (S:regs resume 4%nat=sp).
@@ -279,17 +295,11 @@ Proof.
        - unfold k;lia.
        - unfold limb_words;rewrite D;apply Spec;unfold j;lia. }
      intros j J;cbn zeta.
-     set (x:=lane_input (ByteMemory.buffer_words (mem entry) src) j mod L).
+     set (x:=lane_input (ByteRanges.buffer_words (mem entry) src) j mod L).
      destruct(Spec j J) as [Val Bounds];rewrite read_input in Val by exact J;fold x in Val.
      assert (V:lane_output (limb_words resume) j=x) by (unfold limb_words;rewrite D;exact Val).
-     assert (Digit:forall k,(k<64)%nat ->
-       signed_byte (mem (returning body) (dst+64*Z.of_nat j+Z.of_nat k))=digit x k).
-     { intros k K;change (signed_byte (mem body (dst+64*Z.of_nat j+Z.of_nat k))=digit x k).
-       unfold body;rewrite <-D,tail_output by
-        (auto;unfold limb_words;rewrite D;apply Bounds).
-       rewrite V,signed_encoding;[reflexivity|apply digit_range]. }
-     unfold signed_digits;rewrite (map_ext_in _ (digit x)) by (intros k K;apply Digit;apply in_seq in K;lia).
-     split;[apply Forall_forall;intros d H;apply in_map_iff in H as[k[<- _]];apply digit_range|].
-     apply reconstruct,canonical_residue.
+     change (let ds:=signed_digits (mem (execute 8 tail resume)) dst j in
+       Forall (fun d=> -8<=d<8) ds /\ number 16 ds=x).
+     rewrite <-D;apply digits_from_residue;[exact J|exact V|unfold limb_words;rewrite D;exact Bounds|apply canonical_residue].
 Qed.
 End Run.

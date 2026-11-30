@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes execution.MappedFetch
- memory.ByteMemory memory.WriteTrace.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.MappedFetch
+ sym.regions.ByteMemory core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require ObjectBytes Image.
 Import ListNotations. Local Open Scope Z_scope.
 

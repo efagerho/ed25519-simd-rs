@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.Blocks execution.Lane.
+From Machine Require Import sym.assembly.Instructions sym.regions.Blocks sym.regions.Lane.
 From Curve25519 Require Import Field Radix51 DeferredCarry.
 From Ed25519Simd Require Import FieldKernel.
 From Ed25519Simd.CachedAdd Require Import Program CachedAddABI KernelInterface CarryHandoff.
@@ -39,7 +39,7 @@ Proof. intro I; do 5 (destruct i as [|i]; [repeat split; reflexivity|]); lia. Qe
 
 Definition stored_handoff_semantics j rx lx ry ly consumer mem : Prop :=
   product_inputs rx lx -> product_inputs ry ly ->
-  (forall i, WordBounds.word64 (consumer i)) -> operands Kernels.PrepareAB consumer ->
+  (forall i, BitWords.word64 (consumer i)) -> operands Kernels.PrepareAB consumer ->
   let m := point_after_products j rx lx ry ly mem in
   let read := lane_load (Lane consumer m) [(7%nat,(point,0))] in
   let out := run read (Kernels.code Kernels.PrepareAB) consumer in

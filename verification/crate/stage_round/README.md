@@ -12,6 +12,8 @@ The destination is row `first+c`, qword `lane`. [Contract](coq/Audit.v) · [Theo
 | Affine base | 20 | 15 | `136 + s[e] + 16*s[o]` |
 | Even key | 35 | 20 | `8 − k[e]` |
 
+The public `core_return` field follows the linked instructions from RIP through RET on one core state. Each instruction fetch must lie in the linked symbol. The data-read policy grants the eight pointers, this round’s two bytes from each digit array in each lane, the three selected table entries per lane, and the caller’s return slot. Only the 3,520 output bytes are writable. The selected words are read from the original input memory and compared with the returned memory. The 55 rows, return address, RSP and saved registers all refer to that same run. Callers can also use the return proof with their live registers and opmask bank to continue from the reached CPU. [Core return](coq/CoreRun.v)
+
 ## What to audit
 
 1. Match the six SysV register arguments and the Rust layouts to `placement`.
@@ -28,9 +30,9 @@ The destination is row `first+c`, qword `lane`. [Contract](coq/Audit.v) · [Theo
    basepoint entries and runtime key tables to represent the signed multiples
    at those indices.
    [Selection arithmetic](coq/Selection.v) · [Ladder contract](../ladder_step/README.md)
-3. Check `access_coverage`, `initializes_output` and `stage_correct`. Each full
-   vector load fits in a selected entry. The other data loads read pointers
-   and digits. The routine writes all 55 rows, preserves every byte outside
+3. Check the read and write policies in `core_return` and the row coverage
+   in `initializes_output`. Check the union of selected entries when lanes
+   share a key-table pointer. The routine writes all 55 rows, preserves every byte outside
    the output, restores the SysV saved registers, and returns through the
    original stack word with RSP advanced by eight. Table addresses depend
    on public digits. [Typed instruction listing](coq/Program.v) · [Transpose proof](coq/Routing.v) · [Shared machine assumptions](../../README.md#shared-audit-surface)
@@ -41,9 +43,9 @@ Build the all-assembly benchmark and pass its linked ELF to the audit.
 
 ```sh
 export RUSTFLAGS="-C target-feature=+avx512f,+avx512bw,+avx512dq,+avx512ifma"
-cargo build --locked --release --features asm --bench cold_profile_dalek \
+cargo build --locked --release --features asm --bench cold_profile_zip215 \
   --target x86_64-unknown-linux-gnu --message-format=json > /tmp/stage-build.json
-elf=$(jq -r 'select(.target.name == "cold_profile_dalek" and .executable != null) | .executable' /tmp/stage-build.json)
+elf=$(jq -r 'select(.target.name == "cold_profile_zip215" and .executable != null) | .executable' /tmp/stage-build.json)
 python3 -B verification/crate/stage_round/audit.py "$elf" --output ./stage-audit
 python3 -B verification/crate/stage_round/mutations.py "$elf" --audit ./stage-audit
 ```
@@ -51,5 +53,7 @@ python3 -B verification/crate/stage_round/mutations.py "$elf" --audit ./stage-au
 The audit checks the public type and assumptions, runs `coqchk`, and retains
 the symbol bytes and ELF digest. Each mutation binds the changed listing to
 its own linked bytes. A concrete call with eight repeated key pointers exposes
-a wrong index, a wrong unpack, or a load beyond the last key entry.
+a wrong index, a wrong unpack, or a load beyond the last key entry. Coq
+proves that no instruction count returns the required word and stack
+pointer on that input when executing the changed bytes.
 [Audit driver](audit.py) · [Counterexamples](coq/Counterexample.v)
