@@ -32,7 +32,7 @@ Qed.
 Lemma loaded_after pol n s t a bs : run pol n s=Some t -> loaded s a bs ->
   (forall i,(i<length bs)%nat -> writable pol (a+Z.of_nat i)=false) -> loaded t a bs.
 Proof.
-  intros Run Map Outside i I;unfold byte;rewrite (run_confined _ _ _ _ Run _ (Outside _ I));apply Map,I.
+  intros Run Map Outside i I;rewrite (run_confined _ _ _ _ Run _ (Outside _ I));apply Map,I.
 Qed.
 
 Section Loaded.

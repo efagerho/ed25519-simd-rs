@@ -6,7 +6,7 @@ From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.re
  sym.cursors.MappedFetch core.theory.WriteTrace sym.regions.MemoryGeometry.
 From Machine Require sym.cursors.ScalarBytes sym.cursors.ScalarWords.
 From Machine.core Require Import Bits State Decode Step.
-From Machine.core.theory Require Access Basics BlockAccess Images.
+From Machine.core.theory Require Permissions Basics BlockAccess Images.
 From Machine Require Import sym.cursors.Related sym.cursors.FetchSim.
 Import ListNotations. Local Open Scope Z_scope.
 Module L:=ScalarBytes.
@@ -74,7 +74,7 @@ Proof.
  { rewrite (L.steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ Prefix));exact (keep_image _ _ _ _ _ Im RO Own). }
  pose proof (ScalarWords.mapped_run_wf _ _ _ _ _ _ Words (run_lift _ _ _ _ _ _ _ Prefix Own Im RO)) as W.
  destruct (Tail _ _ Prefix _ _ _ _ Map W Mid Suffix More) as (v & Last & End).
- exists v;split;[exact (Access.run_append _ _ _ _ _ _ _ First Last)|exact End].
+ exists v;split;[exact (Permissions.run_append _ _ _ _ _ _ _ First Last)|exact End].
 Qed.
 
 Section Routine.
@@ -88,7 +88,7 @@ Hypothesis preserve:forall st t ws,invariant st -> L.fetch origin text st=Some(t
 Hypothesis operands:forall off s cf ks c,invariant (L.State (L.Running off) s cf) ->
  well_formed s -> related s cf ks c -> exists n i,
  Images.fetch [(0,text)] off=Some(n,i) /\
- Access.data_allowed (G.readable permissions) c (origin+off+Z.of_nat n) i.
+ Permissions.data_allowed (G.readable permissions) c (origin+off+Z.of_nat n) i.
 
 Local Lemma one st ks c t ws : MappedFetch.mapped (LinkedCalls.mem (L.cpu_state st)) origin text ->
  well_formed (L.cpu_state st) -> tied origin st ks c -> invariant st ->

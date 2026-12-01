@@ -6,17 +6,12 @@ From Machine Require sym.packing.Packed sym.packing.IndexedRegisterWords.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Memory Octets Policy Program RoundTrip.
 From Machine Require Import sym.cursors.Related sym.cursors.VectorSim sym.packing.PackedView.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 Module Guard := Machine.core.Access.
 Import ListNotations. Local Open Scope Z_scope.
 Module P := Packed.
 
-Definition instruction op := hd RET (P.core_of op).
-Lemma singleton op : P.core_of op=[instruction op].
-Proof. destruct op;try destruct wide;try destruct octets;reflexivity. Qed.
-Lemma encoding op : P.encode op=encode (instruction op).
-Proof. unfold P.encode;rewrite singleton;cbn [flat_map];apply app_nil_r. Qed.
-Definition checked aligned rows op := P.valid_with_alignment aligned rows op && valid (instruction op).
+Definition checked aligned rows op := P.valid_with_alignment aligned rows op && valid op.
 Definition base e := LinkedCalls.regs e 7%nat.
 Definition addr e row := base e+64*Z.of_nat row.
 
@@ -61,7 +56,7 @@ Proof.
    apply B; lia.
 Qed.
 
-Definition kept c u := zf u=zf c /\ cf u=cf c /\ kmasks u=kmasks c.
+Definition kept c u := zf u=zf c /\ cf u=cf c /\ forall k j,kbit u k j=kbit c k j.
 
 Lemma with_pc_agrees rows e st c ip : agrees rows e st c -> agrees rows e st (with_pc c ip).
 Proof. destruct 1;constructor;assumption. Qed.
@@ -143,35 +138,37 @@ Lemma operation aligned rows e st c pol op next :
  (aligned=true -> base e mod 64=0) -> fits64 (base e) (64*Z.of_nat rows) ->
  (forall x,base e<=x<base e+64*Z.of_nat rows -> writable pol x=true) ->
  P.valid_with_alignment aligned rows op=true -> agrees rows e st c -> words e st ->
- exists t, exec pol (instruction op) next c=Some t /\ State.pc t=next /\
+ exists t, exec pol op next c=Some t /\ rip t=w64 next /\
    kept c t /\ agrees rows e (P.step st op) t.
 Proof.
  intros Align Fit Allow Valid A W. pose proof (vec_ok _ _ _ _ A) as V.
  assert (Bytes:forall r i,(i<64)%nat -> vbyte (lane c r) i=P.value e (P.byte (P.zmm st r) i))
    by (intros;eapply octet_read;eassumption).
  pose proof (registers _ _ W) as Regs.
- destruct op as [wide n|oct d|d a row|d a b|left d a n|d a b|d a b|hi d a b|
-   hi d a b|d a b imm|row r|row r|].
+ pose proof (P.valid_shape _ _ _ Valid) as S;revert Valid.
+ destruct S as [wide n|oct d|d a row|d a b|left d a n|d a b|d a b|hi d a b|
+   hi d a b|d a b imm|row r|row r|];intro Valid.
  - destruct wide;apply imm_bounds in Valid;register_step.
    + rewrite w64_small by exact Valid. apply (scalar _ _ _ _ n 64 A Valid ltac:(lia)).
-   + cbn [instruction P.core_of ProgramLayout.op_instrs hd exec trunc width_bits].
-     unfold trunc;rewrite Z.mod_small by exact Valid. apply (scalar _ _ _ _ n 32 A Valid ltac:(lia)).
+   + unfold trunc;rewrite Z.mod_small by exact Valid. apply (scalar _ _ _ _ n 32 A Valid ltac:(lia)).
  - destruct oct;register_step;apply (vector _ _ _ _ _ _ _ A);intros j J.
    + apply match_qword;[intros k K;apply word_byte_bound|exact J|]. intros i I.
      rewrite from_bytes_at by (intros;try lia;apply Z.mod_pos_bound;lia).
      cbn [P.byte P.value];rewrite word_byte_zero,(acc_ok _ _ _ _ A);reflexivity.
    + cbn [P.qword]. rewrite w64_small by apply reg_range;exact (acc_ok _ _ _ _ A).
- - cbn [P.valid_with_alignment] in Valid;repeat rewrite andb_true_iff in Valid. destruct Valid as [[[_ _] R] _];apply Nat.ltb_lt in R.
+ - rewrite P.valid_AddRow in Valid;repeat rewrite andb_true_iff in Valid. destruct Valid as [[[_ _] R] _];apply Nat.ltb_lt in R.
+   rewrite P.step_AddRow.
    register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;rewrite masked0.
-   cbn [vbin_lane vsrc_value P.qword P.value instruction P.core_of hd tuple]. rewrite w64_idem.
+   cbn [vbin_lane vsrc_value P.qword P.value P.AddRow tuple]. unfold Bits.vpaddq, Bits.vpsubq. rewrite w64_idem.
    rewrite (row_address _ _ _ _ _ _ A R Fit),(load_row _ _ _ _ _ _ A W R J),V by exact J.
-   unfold Bits.vpaddq;rewrite low64_w64;destruct (P.stores st row);reflexivity.
+   unfold Bits.vpaddq;destruct (P.stores st row);reflexivity.
  - register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;rewrite masked0.
-   cbn [vbin_lane vsrc_value P.qword P.value]. rewrite w64_idem,!V by exact J.
-   unfold Bits.vpaddq;now rewrite low64_w64.
- - register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;cbn [P.qword P.value].
+   cbn [vbin_lane vsrc_value P.qword P.value]. unfold Bits.vpaddq. rewrite w64_idem,!V by exact J.
+   reflexivity.
+ - rewrite P.step_ShiftQ.
+   register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;cbn [P.qword P.value].
    destruct left;cbn [P.value];rewrite V by exact J.
-   + unfold Bits.vpsllq;now rewrite low64_w64,w64_idem.
+   + unfold Bits.vpsllq;now rewrite w64_idem.
    + apply w64_small,shr_word,qword_ok;auto.
  - register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;rewrite masked0.
    cbn [vbin_lane vsrc_value];apply (match_qword e _ (fun k=>Z.land (lane c a k) (lane c b k)) j);[intros k K;apply and_octet,byte_ok;auto|exact J|].
@@ -182,7 +179,8 @@ Proof.
    rewrite from_bytes_at by (intros;try lia;apply Z.mod_pos_bound;lia).
    cbn [vbinb_byte P.byte P.value];now rewrite !Bytes by lia.
 
- - register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;apply match_qword.
+ - rewrite P.step_Unpack.
+   register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;apply match_qword.
    + intros i I. cbn [P.value]. destruct (Nat.even i);apply byte_ok;[apply Regs|apply unpack_index,I|apply Regs|apply unpack_index,I].
    + exact J.
    + intros i I. rewrite from_bytes_at.
@@ -190,60 +188,63 @@ Proof.
          rewrite ?Nat.add_0_r;apply Bytes;first [exact (unpack_index true i ltac:(lia))|pose proof (unpack_index false i ltac:(lia)) as K;rewrite Nat.add_0_r in K;exact K].
      * intros k K;destruct hi;cbn [vbinb_byte];destruct (Nat.even k);apply word_byte_bound.
      * lia.
- - register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;rewrite masked0.
+ - rewrite P.step_UnpackQ.
+   register_step;apply (vector _ _ _ _ _ _ _ A);intros j J;rewrite masked0.
    pose proof (permute rows e st c (P.unpack_source hi a b) j A W J
       ltac:(intros;apply IndexedRegisterWords.unpack_range;assumption)) as Routed.
-   destruct hi;cbn [vbin_lane vsrc_value P.unpack_source] in Routed |- *;
-     rewrite ?Nat.add_0_r in Routed;destruct (Nat.even j);exact Routed.
- - register_step;apply (vector _ _ _ _ _ _ _ A);intros j J.
+   destruct hi;cbn [vbin_lane vsrc_value Bits.unpack_source] in Routed |- *;
+     destruct (Nat.even j);exact Routed.
+ - rewrite P.step_Shuffle.
+   register_step;apply (vector _ _ _ _ _ _ _ A);intros j J.
    rewrite Nat2Z.id. apply (permute rows e st c (P.shuffle_source a b imm) j A W J).
    intros h H;apply IndexedRegisterWords.shuffle_range.
- - cbn [P.valid_with_alignment] in Valid;repeat rewrite andb_true_iff in Valid;destruct Valid as [[_ R] _];apply Nat.ltb_lt in R.
-   cbn [instruction P.core_of hd tuple exec]. rewrite (row_address _ _ _ _ _ _ A R Fit).
+ - rewrite P.valid_Store in Valid;repeat rewrite andb_true_iff in Valid;destruct Valid as [[_ R] _];apply Nat.ltb_lt in R.
+   unfold P.Store at 1;cbn [tuple exec]. rewrite (row_address _ _ _ _ _ _ A R Fit).
    destruct (store_row _ _ _ _ _ row r A W R Allow) as [u [Store [Kept U]]].
    rewrite Store;exists (with_pc u next);split;[reflexivity|split;[reflexivity|split;[exact Kept|apply with_pc_agrees,U]]].
- - cbn [P.valid_with_alignment] in Valid;repeat rewrite andb_true_iff in Valid;destruct Valid as [[[Al _] R] _];apply Nat.ltb_lt in R.
-   cbn [instruction P.core_of hd tuple exec]. rewrite (row_address _ _ _ _ _ _ A R Fit).
+ - rewrite P.valid_StoreAligned in Valid;repeat rewrite andb_true_iff in Valid;destruct Valid as [[[Al _] R] _];apply Nat.ltb_lt in R.
+   unfold P.StoreAligned at 1;cbn [tuple exec]. rewrite (row_address _ _ _ _ _ _ A R Fit).
    assert ((addr e row mod 64=?0)=true) by
      (apply Z.eqb_eq;unfold addr;rewrite Z.mul_comm,Z.mod_add by lia;apply Align,Al).
    rewrite H;cbn [negb andb]. destruct (store_row _ _ _ _ _ row r A W R Allow) as [u [Store [Kept U]]].
    rewrite Store;exists (with_pc u next);split;[reflexivity|split;[reflexivity|split;[exact Kept|apply with_pc_agrees,U]]].
  - register_step;destruct A as [Ax G Z Mem];constructor;[exact Ax|exact G| |exact Mem].
-   intros r j J;cbn [P.step P.zmm];unfold lane;cbn [vecs].
+   intros r j J;cbn [P.step P.Upper P.zmm];unfold lane;cbn [vecs].
    destruct (r<?16)%nat;cbn [andb P.qword];[|apply Z,J].
    destruct (Nat.ltb_spec j 2); [rewrite (proj2(Nat.leb_gt 2 j) ltac:(lia));apply Z,J|
      rewrite (proj2(Nat.leb_le 2 j) ltac:(lia));reflexivity].
 Qed.
 From Machine.core.theory Require StraightLine.
 
-Lemma bytes_encode ops : StraightLine.bytes instruction ops=flat_map P.encode ops.
-Proof. induction ops;cbn [StraightLine.bytes flat_map];[reflexivity|rewrite encoding;f_equal;assumption]. Qed.
-
 Lemma valid_literal aligned rows op : P.valid_with_alignment aligned rows op=true -> literals op.
 Proof.
- destruct op;try exact (fun _=>I). destruct wide;intro H;apply imm_bounds in H;unfold literals,word64;lia.
+ intro V;pose proof (P.valid_shape _ _ _ V) as S;revert V.
+ destruct S as [[] n|[]| | | | | |[]|[]| | | |];try exact (fun _=>I);
+ intro V;apply imm_bounds in V;unfold literals,word64;cbn [P.Imm];lia.
 Qed.
 
 Definition outside e rows x := ~(base e<=x<base e+64*Z.of_nat rows).
 
-Definition reads_row e x op := match op with
- | P.AddRow _ _ row=>Access.within (addr e row) 64 x | _=>false end.
+Definition reads_row e x op := match P.loaded_row op with
+ | Some row=>Permissions.within (addr e row) 64 x | None=>false end.
 Definition permissions e ops a :=
- Guard.Permissions (Access.within a (Z.of_nat(length(flat_map P.encode ops))))
+ Guard.Permissions (Permissions.within a (Z.of_nat(length(flat_map P.encode ops))))
    (fun x=>existsb (reads_row e x) ops).
 
 Lemma reads_rows aligned rows ops e st c next op : In op ops ->
  P.valid_with_alignment aligned rows op=true -> agrees rows e st c -> fits64 (base e) (64*Z.of_nat rows) ->
- Access.data_allowed (fun x=>existsb (reads_row e x) ops) c next (instruction op).
+ Permissions.data_allowed (fun x=>existsb (reads_row e x) ops) c next op.
 Proof.
- intros Member V A Room. destruct op;try destruct wide;try destruct octets;try destruct high;
- unfold Access.data_allowed;cbn [instruction P.core_of ProgramLayout.op_instrs hd Guard.operand_reads In];try contradiction.
- cbn [P.valid_with_alignment] in V;apply andb_true_iff in V as [V _];
+ intros Member V A Room. pose proof (P.valid_shape _ _ _ V) as S;revert Member V.
+ destruct S as [[]|[]|d a row| | | | |[]|[]| | | |];intros Member V;
+ unfold Permissions.data_allowed;cbn [P.AddRow Guard.operand_reads In];try contradiction.
+ rewrite P.valid_AddRow in V;apply andb_true_iff in V as [V _];
  apply andb_true_iff in V as [_ J];apply Nat.ltb_lt in J.
- apply Access.single_span;rewrite (row_address _ _ _ _ _ _ A J Room).
- apply (Access.span_weaken (Access.within (addr e row) 64)).
- - intros x Allowed;apply existsb_exists;exists (P.AddRow d a row);auto.
- - destruct Room as [Lo Hi];apply Access.span_within;unfold addr;lia.
+ apply Permissions.single_span;rewrite (row_address _ _ _ _ _ _ A J Room).
+ apply (Permissions.span_weaken (Permissions.within (addr e row) 64)).
+ - intros x Allowed;apply existsb_exists;exists (P.AddRow d a row);split;[exact Member|].
+   unfold reads_row,P.AddRow,P.loaded_row;rewrite P.row_of_addr;exact Allowed.
+ - destruct Room as [Lo Hi];apply Permissions.span_within;unfold addr;lia.
 Qed.
 
 Theorem execute_checked aligned rows ops e c carry ks pol a :
@@ -265,8 +266,7 @@ Proof.
    - intros;apply (rd_vec _ _ _ _ W R);assumption.
    - intro x;unfold P.finish;cbn [LinkedCalls.mem P.stores].
      destruct (_ && _)%bool;apply (rd_mem _ _ _ _ W R). }
- rewrite <-bytes_encode in Map,Hi,Code |- *.
- destruct (StraightLine.execute_checked instruction P.step track kept (checked aligned rows) pol (outside e rows)
+ destruct (StraightLine.execute_checked (fun i=>i) P.step track kept (checked aligned rows) pol (outside e rows)
    ltac:(intro;repeat split;reflexivity)
    ltac:(intros x y z [Z [C K]] [Z' [C' K']];repeat split;congruence)
    ltac:(intros op H;apply andb_true_iff in H;exact (proj2 H))
@@ -279,8 +279,9 @@ Proof.
    (permissions e ops a) ops
    ltac:(intros op st u next Member V [_ A];apply andb_true_iff in V as [V _];exact (reads_rows _ _ _ _ _ _ _ _ Member V A Room))
    P.initial c a Check Start Map Lo Hi At
-   ltac:(intros i I;split;[apply Code,I|unfold permissions;cbn [Guard.executable];unfold Access.within;
-     rewrite <-bytes_encode;apply andb_true_iff;split;[apply Z.leb_le|apply Z.ltb_lt];lia])) as [t [Run [F [PC [Bound End]]]]].
+   ltac:(intros i I;change (i<length(flat_map encode ops))%nat in I;
+     split;[apply Code,I|unfold permissions;cbn [Guard.executable];unfold Permissions.within;
+     apply andb_true_iff;split;[apply Z.leb_le|apply Z.ltb_lt];lia])) as [t [Run [F [PC [Bound End]]]]].
  exists t;split;[exact Run|split;[exact F|split;[exact PC|]]].
  set (st:=fold_left P.step ops P.initial) in *. destruct End as [Ax G V B]. destruct F as [Z [CF K]].
  constructor.
@@ -294,23 +295,7 @@ Proof.
  - rewrite CF;exact (rel_cf _ _ _ _ R).
  - intro x;change (byte t x=LinkedCalls.mem (P.finish rows st e) x mod 256).
    rewrite <-B;unfold byte;now rewrite Z.mod_mod by lia.
- - intros k j;unfold kbit;rewrite K;apply (rel_k _ _ _ _ R k j).
-Qed.
-
-Theorem execute_sim aligned rows ops e c carry ks pol a :
- forallb (checked aligned rows) ops=true -> loaded c a (flat_map P.encode ops) ->
- fits64 a (Z.of_nat(length(flat_map P.encode ops))) -> rip c=w64 a ->
- (forall i,(i<length(flat_map P.encode ops))%nat -> outside e rows (a+Z.of_nat i)) ->
- (aligned=true -> base e mod 64=0) -> fits64 (base e) (64*Z.of_nat rows) ->
- (forall x,base e<=x<base e+64*Z.of_nat rows -> writable pol x=true) ->
- well_formed e -> related e carry ks c ->
- exists t,run pol (length ops) c=Some t /\ kept c t /\
-   rip t=w64(a+Z.of_nat(length(flat_map P.encode ops))) /\ related (P.execute rows ops e) carry ks t.
-Proof.
- intros Good Image Fit PC Code Align Room Allow W R.
- destruct (execute_checked _ _ _ _ _ _ _ _ _ Good Image Fit PC Code Align Room Allow W R)
-   as (t & Run & F & End).
- exists t;split;[eapply Access.run_erases;exact Run|auto].
+ - intros k j;rewrite K;apply (rel_k _ _ _ _ R k j).
 Qed.
 
 Corollary execute_words aligned rows ops e : forallb (checked aligned rows) ops=true ->

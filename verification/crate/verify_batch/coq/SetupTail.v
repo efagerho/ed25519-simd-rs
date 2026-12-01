@@ -121,7 +121,7 @@ Proof.
  intros S;destruct S as [At A DI SP Link Raw Caller C];destruct(scratch_ok _ P) as [[L H] Al].
  assert (Aligned:buffer mod 64=0) by (apply point_aligned;exact Al).
  assert (Bytes:linked text (AlignedRows.route false 819 0 7 0 5)) by (repeat constructor;vm_compute;discriminate || reflexivity).
- destruct(AlignedRows.loads o _ 5 819 0 7 0 buffer (machine p) (carry p) Bytes ltac:(lia) Aligned ltac:(unfold fits64,point,point_offset;destruct signature;lia))
+ destruct(AlignedRows.loads o _ 5 819 0 7 0 buffer (machine p) (carry p) Bytes ltac:(lia) ltac:(lia) Aligned ltac:(unfold fits64,point,point_offset;destruct signature;lia))
     as [s [R [G [M [_ [Rows High]]]]]].
  destruct (CursorSegment.advance o text _ (LoadedImage.symbol_available Loaded (decode_in pol)) A At R (Forall_nil _)) as [Next Done].
  eexists;split;[exact Next|split;[|exact (conj M Rows)]].
@@ -172,7 +172,7 @@ Proof.
  intros [At A DI SP Link Raw Caller C];pose proof(depth pol e) as Deep;destruct(Return.stack_ok _ P) as [[L H] _].
  assert (Fits:word64(o+resume_offset signature)) by exact (DecoderProduct.address_fits pol bias e Loaded DecoderKernel.Carry (resume_offset signature)
     ltac:(destruct signature;vm_compute;split;discriminate || reflexivity)).
- assert (Ret:ScalarBytes.decode (skipn (Z.to_nat 900) text)=Some(1%nat,Ret)) by (vm_compute;reflexivity).
+ assert (Ret:ScalarBytes.decode (skipn (Z.to_nat 900) text)=Some(1%nat,Instr.RET)) by (vm_compute;reflexivity).
  set (s:=LinkedCalls.returning (machine p)).
  assert (R:run 1 (ScalarBytes.fetch o text) (State (Running 900) (machine p) (carry p))=
      Some(State (Returned (o+resume_offset signature)) s (carry p),[])).
@@ -214,7 +214,7 @@ Proof.
    forall i j,(i<4)%nat -> vectors t j (28+i)%nat=vectors s j (28+i)%nat).
  { intros s t Run i j I;rewrite Run;apply Dependencies.untouched.
    apply forallb_forall;intros ins Member.
-   assert (Check:forallb (fun k=>Nat.ltb (fst k) 28) (DecoderKernel.body DecoderKernel.Carry)=true) by (vm_compute;reflexivity).
+   assert (Check:forallb (fun k=>Nat.ltb (Instructions.destination k) 28) (DecoderKernel.body DecoderKernel.Carry)=true) by (vm_compute;reflexivity).
    apply forallb_forall with (x:=ins) in Check;[apply Nat.ltb_lt in Check;apply Bool.negb_true_iff,Nat.eqb_neq;lia|exact Member]. }
  destruct(arithmetic_call _ 8 779 784 a _ carry_checked CarryFrame ltac:(lia) A) as [b [Carry [B CarryEffect]]].
  destruct(window 784 819 5 640 960 b ltac:(vm_compute;reflexivity) ltac:(vm_compute;reflexivity) ltac:(lia) ltac:(lia) B) as [c [Save C]].

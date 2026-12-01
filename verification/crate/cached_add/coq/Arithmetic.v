@@ -16,7 +16,7 @@ Proof.
  unfold R;rewrite(prefix_segment j full true 0 19 s ltac:(lia)).
  destruct full;do 5(destruct i as[|i];[
  match type of Input with 0 <= ?v < split => change(Bits.vpaddq v v=2*v) end;
- unfold Bits.vpaddq,Bits.low64;rewrite Z.land_ones by lia;
+ unfold Bits.vpaddq,Bits.w64;rewrite ?Z.land_ones by lia;
  rewrite Z.mod_small by(unfold split in Input;lia);ring|]);lia.
 Qed.
 Lemma affine_z_value j full s : Bounds.input_bounds true s ->

@@ -2,7 +2,7 @@
 
    The legacy model keeps the opmask registers beside the CPU record and
    executes an opmask instruction by comparing memory at the instruction
-   pointer with the bytes its own encoder produces. Each such instruction is
+   pointer with the instruction's core encoding. Each such instruction is
    one step of the core machine, whose state holds the opmask registers. *)
 From Coq Require Import ZArith List Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds
@@ -20,17 +20,6 @@ Lemma bits_mask16 c ks k : (forall j, kbit c k j = (j <? 64)%nat && ks k j) ->
 Proof.
   intro K;apply bits_value_ext;intros j J;rewrite K,(proj2(Nat.ltb_lt j 64) ltac:(lia));reflexivity.
 Qed.
-
-(* The evaluators' encodings are the core encoder's. *)
-Lemma signs_encoding k src :
-  MaskTransfer.encoding (MaskTransfer.Signs k src) = encode (VPMOVQ2M k src).
-Proof. reflexivity. Qed.
-Lemma togpr_encoding g k :
-  MaskTransfer.encoding (MaskTransfer.ToGpr (gn g) k) = encode (KMOVWrk g k).
-Proof. destruct g; reflexivity. Qed.
-Lemma testmask_encoding k :
-  MaskTrace.encoding (MaskTrace.TestMask k) = encode (KORTESTW k k).
-Proof. unfold MaskTrace.encoding. cbn [MaskTrace.core_of flat_map]. apply app_nil_r. Qed.
 
 Lemma wr_mask_bank s carry ks c k f bank :
   (forall j, (j <? 64)%nat && f j = (j <? 64)%nat && bank k j) ->
@@ -73,28 +62,17 @@ Proof.
   intros T W R P. destruct (MaskTransfer.tick_inv _ _ _ _ _ T) as [V [F End]].
   destruct (proj1 (LinkedRun.fetches_spec _ _) F) as [[Lo Hi] Map].
   pose proof (MappedFetch.snapshot_mapped _ _ _ Map) as Snap.
-  assert (Vcore : valid (MaskTransfer.core_of op)=true).
-  { destruct op;cbn [MaskTransfer.valid] in V;[exact V|apply andb_true_iff in V as [_ K];exact K]. }
-  pose proof (RoundTrip.encode_length _ Vcore) as Len;fold (MaskTransfer.encoding op) in Len.
+  assert (Vcore : valid op=true) by (destruct op;try discriminate V;exact V).
+  pose proof (RoundTrip.encode_length _ Vcore) as Len.
   rewrite w64_small in P by lia.
-  destruct op as [k src|dst k]; cbn [MaskTransfer.valid MaskTransfer.effect] in V,End;
-    apply andb_true_iff in V as [V1 V2];destruct End as [-> ->].
-  - pose proof V1 as K. pose proof V2 as S. apply Nat.ltb_lt in K, S.
-    rewrite (gated pol _ _ _ _ _ (VPMOVQ2M k src) _ W R P
-               ltac:(cbn [valid]; unfold k_ok, zmm_ok; now rewrite V1, V2)
-               (signs_encoding k src) Snap).
-    eexists; split; [reflexivity|split].
+  rewrite (gated pol _ _ _ _ _ op _ W R P Vcore eq_refl Snap).
+  destruct op; try discriminate V; cbn [MaskTransfer.effect] in End; destruct End as [-> ->].
+  - eexists; split; [reflexivity|split].
     + apply wr_pc, wr_mask; [|exact R]. intro j. unfold MaskTransfer.sign_bits.
       destruct (j <? 8)%nat eqn:J; [|now rewrite !andb_false_r].
       apply Nat.ltb_lt in J. now rewrite (rd_vec _ _ _ _ W R) by exact J.
     + cbn [LinkedRun.ip]. unfold rip. cbn [pc with_pc set_mask]. symmetry. exact (w64_idem _).
-  - pose proof V1 as D. pose proof V2 as K. apply Nat.ltb_lt in D, K.
-    remember (ProgramLayout.gpr_nat dst) as g eqn:G.
-    replace dst with (gn g) in * by (subst g;now apply gn_gpr_nat).
-    rewrite (gated pol _ _ _ _ _ (KMOVWrk g k) _ W R P
-               ltac:(cbn [valid]; unfold k_ok; exact V2)
-               (togpr_encoding g k) Snap).
-    eexists; split; [reflexivity|split].
+  - eexists; split; [reflexivity|split].
     + apply wr_pc, wr_reg; [|exact R]. f_equal. apply bits_mask16, (rel_k _ _ _ _ R).
     + cbn [LinkedRun.ip]. unfold rip. cbn [pc with_pc set_reg]. symmetry. exact (w64_idem _).
 Qed.
@@ -107,25 +85,23 @@ Theorem test_sim pol k p ks q c :
   exists c', step pol c = Some c' /\
     related (LinkedRun.machine q) (LinkedRun.carry q) ks c' /\ rip c' = w64 (LinkedRun.ip q).
 Proof.
-  intros T W R P. unfold PredicateFlags.test in T.
+  intros T W R P. unfold PredicateFlags.test, MaskTrace.TestMask in T.
   destruct (k <? 8)%nat eqn:K; [|discriminate].
   destruct (LinkedRun.fetches _ _) eqn:F; [|discriminate]. injection T as <-.
   destruct (proj1 (LinkedRun.fetches_spec _ _) F) as [[Lo Hi] Map].
   pose proof (MappedFetch.snapshot_mapped _ _ _ Map) as Snap.
   pose proof K as K'. apply Nat.ltb_lt in K'.
   assert (Vcore:valid (KORTESTW k k)=true) by (cbn [valid]; unfold k_ok; now rewrite K).
-  pose proof (RoundTrip.encode_length _ Vcore) as Len;rewrite <-(testmask_encoding k) in Len.
+  pose proof (RoundTrip.encode_length _ Vcore) as Len.
   rewrite w64_small in P by lia.
-  rewrite (gated pol _ _ _ _ _ (KORTESTW k k) _ W R P
-             ltac:(cbn [valid]; unfold k_ok; now rewrite K)
-             (testmask_encoding k) Snap).
+  rewrite (gated pol _ _ _ _ _ (KORTESTW k k) _ W R P Vcore eq_refl Snap).
   assert (E : bits_value 16 (fun j => kbit c k j || kbit c k j) = MaskTransfer.mask16 (ks k)).
   { rewrite <- (bits_mask16 c ks k (rel_k _ _ _ _ R k)). apply bits_value_ext.
     intros j _. apply orb_diag. }
   eexists; split; [reflexivity|split].
   - unfold PredicateFlags.tested. cbn [LinkedRun.machine LinkedRun.carry]. rewrite E.
     apply wr_pc. eapply wr_zc. exact R.
-  - assert (L : length (MaskTrace.encoding (MaskTrace.TestMask k)) = 4%nat)
+  - assert (L : length (encode (KORTESTW k k)) = 4%nat)
       by (clear -K'; do 8 (destruct k as [|k]; [reflexivity|]); lia).
     unfold PredicateFlags.tested, rip. cbn [LinkedRun.ip pc with_pc set_flags]. rewrite L.
     symmetry. exact (w64_idem _).
@@ -139,8 +115,8 @@ Lemma tick_frame op p ks q bank : MaskTransfer.tick op p ks=Some(q,bank) ->
  LinkedCalls.mem (LinkedRun.machine q)=LinkedCalls.mem (LinkedRun.machine p) /\
  LinkedRun.log q=LinkedRun.log p /\ word64 (LinkedRun.ip q).
 Proof.
- intros T W;destruct (MaskTransfer.tick_inv _ _ _ _ _ T) as [_ [_ E]].
- destruct op;destruct E as [-> ->];
+ intros T W;destruct (MaskTransfer.tick_inv _ _ _ _ _ T) as [V [_ E]].
+ destruct op;try discriminate V;destruct E as [-> ->];
    cbn [MaskTransfer.effect LinkedRun.machine LinkedRun.log LinkedRun.ip];split.
  - exact W.
  - repeat split;try reflexivity;apply mod64_word.

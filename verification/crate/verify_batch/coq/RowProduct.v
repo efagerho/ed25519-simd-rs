@@ -33,7 +33,7 @@ Record result pol bias e pc p q : Prop:=Result {
 }.
 
 Theorem called pol bias e pc p : LoadedImage.environment pol bias e ->
- 0<=pc -> pc+5<2984 -> ScalarBytes.decode (skipn (Z.to_nat pc) text)=Some(5%nat,CallRelative(0xa57-(pc+5))) ->
+ 0<=pc -> pc+5<2984 -> ScalarBytes.decode (skipn (Z.to_nat pc) text)=Some(5%nat,Instr.CALL(0xa57-(pc+5))) ->
  ip p=base bias+pc -> accounted e (writable e) p -> well_formed(machine p) ->
  regs(machine p) 4%nat=link_slot pol e -> constants(machine p) ->
  let a:=regs(machine p) 8%nat in a mod 64=0 -> fits64 a 320 ->

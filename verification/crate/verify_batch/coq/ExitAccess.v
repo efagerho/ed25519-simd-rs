@@ -5,7 +5,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes
  sym.cursors.MappedFetch sym.cursors.WordSemantics sym.regions.MemoryGeometry.
 From Machine.core Require State Step.
-From Machine.core.theory Require Access Basics BlockAccess BlockWalk Policy Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess BlockWalk Policy Reads.
 From Machine Require Import sym.cursors.Related sym.cursors.FetchSim.
 From Machine Require sym.cursors.FetchAccess sym.cursors.CursorProgram.
 From Machine Require sym.cursors.CursorSegment sym.cursors.ScalarWords.
@@ -50,6 +50,6 @@ Proof.
    exact (conj (tied_pc _ _ _ _ U) (conj W (conj PaidCont (tied_state _ _ _ _ U)))).
  destruct (LeaveAccess.returned o pc dst text e shape place fit apart cont q ks u Code Image Mid
     eq_refl SP Last End) as (v & Tail & Done).
- exists (1+exit_steps cont)%nat,v;split;[eapply Access.run_append;eassumption|exact Done].
+ exists (1+exit_steps cont)%nat,v;split;[eapply Permissions.run_append;eassumption|exact Done].
 Qed.
 End Exit.

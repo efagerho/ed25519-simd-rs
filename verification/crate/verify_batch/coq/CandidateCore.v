@@ -33,7 +33,7 @@ Proof.
  destruct (Call (LinkedCore.loaded _ _ _ site _ _ _ _ _ Cur (CandidateDigest.in_image pol))
    (LinkedCore.loaded _ _ _ site _ _ _ _ _ Cur (ReducedDigest.helper_image pol)) IP (ReducedDigest.layout _ _ _ site))
    as (n & t & Checked & [Back [Stack Saved]] & Digits).
- pose proof (Machine.core.theory.Access.run_erases _ _ _ _ _ Checked) as Steps.
+ pose proof (Machine.core.theory.Permissions.run_erases _ _ _ _ _ Checked) as Steps.
  assert (Policy:forall x,State.writable (D.store_policy s) x=true <-> D.writable (d-8) d x).
  { intro x;unfold D.store_policy,RegionABI.buffers_policy,D.writable;cbn [State.writable].
    rewrite SP,DI,orb_true_iff,!RegionABI.between_spec;reflexivity. }
@@ -43,7 +43,7 @@ Proof.
  destruct (CoreWrites.handoff _ _ _ _ _ _ _ _ Lend Cur Steps) as (ws & _ & At).
  set (ret:=CoreWrites.resume q t ws) in *.
  assert (Keep:LinkedCalls.preserved (fun x=>~D.writable (d-8) d x) (mem(machine q)) (mem(machine ret))).
- { intros x X;change (State.byte t x=mem(machine q) x);rewrite <-(rd_mem _ _ _ _ WF R);unfold State.byte.
+ { intros x X;change (State.byte t x=mem(machine q) x);rewrite <-(rd_mem _ _ _ _ WF R).
    rewrite (Machine.core.theory.Policy.run_confined _ _ _ _ Steps);[reflexivity|].
    apply Bool.not_true_is_false;intro B;apply X,Policy,B. }
  assert (Math:forall j,(j<8)%nat -> let ds:=D.signed_digits (mem(machine ret)) d j in
@@ -53,7 +53,7 @@ Proof.
    unfold RegionABI.words,buffer_words;apply (preserved_read 8 (fun _=>True));[intros x _;apply (rd_mem _ _ _ _ WF R)|auto]. }
  destruct (ReducedDigest.payload _ _ _ _ _ _ Layout Candidate E Keep Math) as [Value Buffers].
  exists n,t,ret;split.
- { eapply Machine.core.theory.Access.run_weaken;[| | |exact Checked].
+ { eapply Machine.core.theory.Permissions.run_weaken;[| | |exact Checked].
    - intros x X;apply Return.store_policy_spec,Lend,X.
    - apply CandidateAccess.digest_fetch.
    - apply (CandidateAccess.digest_read _ _ _ _ Layout SP DI SI). }
@@ -93,11 +93,11 @@ Proof.
  destruct (LinkedCore.segment _ _ _ site _ _ _ _ _ _ _ (ScoreStart.candidate_image pol) Here
    (LadderEntry.writes _ _ _ _ _ L) Go) as (t & To & Next).
  exists (8+(n+7))%nat,t,ladder,back,(State.kmasks v);split.
- - eapply Access.run_append.
+ - eapply Permissions.run_append.
    + eapply (CandidateAccess.guard _ _ _ site _ _ _ _ _ _ _ (CandidateAccess.send _ _ _ (LoadedImage.site_placement site)) Start);
        [rewrite (CandidateEntry.at_call _ _ _ _ C);ring| |exact Call].
      rewrite (rd_reg _ _ _ _ (CandidateEntry.words _ _ _ _ C) (proj2(proj2(proj2 Start))));exact (CandidateEntry.inputs _ _ _ _ C).
-   + eapply Access.run_append;[exact Reduced|].
+   + eapply Permissions.run_append;[exact Reduced|].
      eapply (CandidateAccess.guard _ _ _ site _ _ _ _ _ _ _ (CandidateAccess.to_ladder _ _ _ (LoadedImage.site_placement site)) Here);
        [exact (ReducedDigest.back _ _ _ _ _ Ret)| |exact To].
      rewrite (rd_reg _ _ _ _ (ReducedDigest.words _ _ _ _ _ Ret) (proj2(proj2(proj2 Here)))).

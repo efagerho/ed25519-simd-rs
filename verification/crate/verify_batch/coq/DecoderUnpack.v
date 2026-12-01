@@ -3,6 +3,7 @@ From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister
  sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.InstructionRoute sym.cursors.LinkedRun sym.cursors.MappedFetch
  sym.regions.MemoryGeometry sym.regions.ByteMemory core.theory.WriteTrace.
 From Machine Require sym.masks.MaskTransfer.
+From Machine.core Require Encode.
 From Ed25519Simd.routes Require QwordBlock.
 From Ed25519Simd.Decode Require Unpack.
 From Curve25519 Require Radix51Digits.
@@ -24,16 +25,17 @@ Lemma signs o p ks : ip p=o+355 -> fits64 o (Z.of_nat(length DecoderFrame.code))
 Proof.
  intros PC [Lo Hi] Map;change (Z.of_nat(length DecoderFrame.code)) with 2984 in Hi.
  set (m:=mem(machine p)) in *;set (a:=MaskTransfer.Signs 2 6);set (b:=MaskTransfer.ToEax 2).
- assert (A:mapped m (ip p) (MaskTransfer.encoding a)).
- { rewrite PC;exact (MaskTransfer.subimage _ _ _ 355 (MaskTransfer.encoding a) Map ltac:(change (361<=2984)%nat;lia) ltac:(vm_compute;reflexivity)). }
- unfold take_signs;fold a b;rewrite (MaskTransfer.fetched a p ks eq_refl A ltac:(change (MemoryGeometry.fits64 (ip p) 6);rewrite PC;unfold MemoryGeometry.fits64;lia));cbn [a MaskTransfer.effect];fold a.
+ assert (A:mapped m (ip p) (Encode.encode a)).
+ { rewrite PC;exact (MaskTransfer.subimage _ _ _ 355 (Encode.encode a) Map ltac:(change (361<=2984)%nat;lia) ltac:(vm_compute;reflexivity)). }
+ unfold take_signs;fold a b;rewrite (MaskTransfer.fetched a p ks eq_refl A ltac:(change (MemoryGeometry.fits64 (ip p) 6);rewrite PC;unfold MemoryGeometry.fits64;lia));cbn [a MaskTransfer.Signs MaskTransfer.effect].
  set (q:=Cursor _ _ _ _).
  assert (Middle:ip q=o+361).
  { unfold q;cbn [ip];rewrite PC;change (word(o+355+6)=o+361);rewrite word_fits by (unfold word64;lia);ring. }
- assert (B:mapped (mem(machine q)) (ip q) (MaskTransfer.encoding b)).
- { rewrite Middle;exact (MaskTransfer.subimage _ _ _ 361 (MaskTransfer.encoding b) Map ltac:(change (365<=2984)%nat;lia) ltac:(vm_compute;reflexivity)). }
- rewrite (MaskTransfer.fetched b q _ eq_refl B ltac:(change (MemoryGeometry.fits64 (ip q) 4);rewrite Middle;unfold MemoryGeometry.fits64;lia));do 2 eexists;split;[reflexivity|].
- cbn [b MaskTransfer.effect ip log regs set set_regs machine with_words put Nat.eqb];unfold q;
+ assert (B:mapped (mem(machine q)) (ip q) (Encode.encode b)).
+ { rewrite Middle;exact (MaskTransfer.subimage _ _ _ 361 (Encode.encode b) Map ltac:(change (365<=2984)%nat;lia) ltac:(vm_compute;reflexivity)). }
+ rewrite (MaskTransfer.fetched b q _ eq_refl B ltac:(change (MemoryGeometry.fits64 (ip q) 4);rewrite Middle;unfold MemoryGeometry.fits64;lia));unfold b,MaskTransfer.ToEax;
+ rewrite MaskTransfer.effect_ToGpr by lia;do 2 eexists;split;[reflexivity|].
+ cbn [ip log regs set set_regs machine with_words put Nat.eqb];unfold q;
  cbn [cpu_state ip machine log regs vectors mem set set_regs put Nat.eqb];rewrite PC.
  split;[change (word(word(o+355+6)+4)=o+365);rewrite (word_fits (o+355+6)),word_fits by (unfold word64;lia);ring|].
  split;[reflexivity|split;[reflexivity|split;[reflexivity|]]]. split.
@@ -43,11 +45,11 @@ Qed.
 
 Import QwordBlock.
 Definition ops : list operation :=
- [Arithmetic(1%nat,Shr 0 51);Arithmetic(5%nat,Shl 4 13);BitOr 1 1 5;
-  Arithmetic(4%nat,Shr 4 38);Arithmetic(5%nat,Shl 2 26);BitOr 4 4 5;
-  Arithmetic(3%nat,Shr 2 25);Arithmetic(5%nat,Shl 6 39);BitOr 3 3 5;
-  Arithmetic(2%nat,And 4 29);Arithmetic(4%nat,Shr 6 12);
-  Arithmetic(0%nat,And 0 29);Arithmetic(1%nat,And 1 29);Arithmetic(3%nat,And 3 29);Arithmetic(4%nat,And 4 29)].
+ [Arithmetic(Shr 1 0 51);Arithmetic(Shl 5 4 13);BitOr 1 1 5;
+  Arithmetic(Shr 4 4 38);Arithmetic(Shl 5 2 26);BitOr 4 4 5;
+  Arithmetic(Shr 3 2 25);Arithmetic(Shl 5 6 39);BitOr 3 3 5;
+  Arithmetic(And 2 4 29);Arithmetic(Shr 4 6 12);
+  Arithmetic(And 0 0 29);Arithmetic(And 1 1 29);Arithmetic(And 3 3 29);Arithmetic(And 4 4 29)].
 Lemma bound : linked DecoderFrame.code (route 365 ops).
 Proof. InstructionRoute.certify_linked. Qed.
 
@@ -62,7 +64,7 @@ Lemma limbs o s c flat (source:nat->Z) :
  regs v=regs s /\ mem v=mem s /\ (forall j i,(i<4)%nat -> vectors v j (28+i)%nat=vectors s j (28+i)%nat) /\ forall j i,(j<8)%nat -> (i<5)%nat ->
  vectors v j i=Unpack.unpack flat (source j) 0%nat i.
 Proof.
- intros Mask Words;destruct (execute o _ _ _ s c bound) as [v [Run [Regs [Mem [_ Values]]]]].
+ intros Mask Words;destruct (execute o _ _ _ s c bound eq_refl) as [v [Run [Regs [Mem [_ Values]]]]].
  exists v;split;[exact Run|split;[exact Regs|split;[exact Mem|]]].
  split;[intros j i I;rewrite Values;destruct i as [|[|[|[|i]]]];try lia;reflexivity|].
  intros j i J I;pose proof(Words j 0%nat J ltac:(lia)) as A;pose proof(Words j 1%nat J ltac:(lia)) as B;
@@ -70,7 +72,7 @@ Proof.
  change (DecoderWords.result_reg 0) with 0%nat in A;change (DecoderWords.result_reg 1) with 4%nat in B;
  change (DecoderWords.result_reg 2) with 2%nat in C;change (DecoderWords.result_reg 3) with 6%nat in D.
  rewrite Values;destruct i as [|[|[|[|[|i]]]]];try lia.
- all: cbv beta iota zeta delta [ops lane lane_step bits put Nat.eqb Unpack.unpack Radix51Digits.five];
+ all: cbv beta iota zeta delta [ops lane lane_step bits operand_bits Instructions.destination Step.vbin_lane Instructions.Shr Instructions.Shl Instructions.And put Nat.eqb Unpack.unpack Radix51Digits.five];
    rewrite ?A,?B,?C,?D,(Mask j J);
    unfold Unpack.splice;first [apply word_mask|reflexivity].
 Qed.

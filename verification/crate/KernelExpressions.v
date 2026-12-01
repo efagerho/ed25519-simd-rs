@@ -7,28 +7,22 @@ From ProofArithmetic.x86 Require Import WordExpressions.
 From Machine Require Import sym.assembly.Instructions.
 Local Open Scope Z_scope.
 
-Definition rhs (width:Z) dst op :=
- let bin code a b := binary width code (V dst) (V a) (V b) in
- match op with
- | Load _ _ | MaddMem _ _ _ _=>None | Copy a=>Some (V a)
- | Xor a b=>bin VPXORQ a b | And a b=>bin VPANDQ a b
- | Add a b=>bin VPADDQ a b | Sub a b=>bin VPSUBQ a b | Mul a b=>bin VPMULLQ a b
- | Shl a n=>Some (shift true (V a) (Z.of_nat n))
- | Shr a n=>Some (shift false (V a) (Z.of_nat n))
- | Madd high a b=>Some (madd_expr high (V dst) (V a) (V b)) end.
+Definition rhs (width:Z) (i:instruction) := match i with
+ | VMOV _ _ _ _ (VReg a)=>Some (V a)
+ | VBIN code dst _ _ a (VReg b)=>binary width code (V dst) (V a) (V b)
+ | VSHIFT to_left _ a n=>Some (shift to_left (V a) (Z.of_nat (Z.to_nat n)))
+ | _=>None end.
 
-Definition operand_ok width (r:nat->Z) op := match op with
- | Xor a b=>a=b | And _ b=>r b=Z.ones width | _=>True end.
+Definition operand_ok width (r:nat->Z) (i:instruction) := match i with
+ | VBIN VPXORQ _ _ _ a (VReg b)=>a=b | VBIN VPANDQ _ _ _ _ (VReg b)=>r b=Z.ones width | _=>True end.
 
-Theorem rhs_ok width load r dst op e : 0<=width -> operand_ok width r op ->
- rhs width dst op=Some e -> bits load r dst op=val r e.
+Theorem rhs_ok width load r i e : 0<=width -> operand_ok width r i ->
+ rhs width i=Some e -> bits load r i=val r e.
 Proof.
- intros W H;destruct op;cbn [rhs binary];intro E;try discriminate;injection E as <-;
- cbn [bits operand_ok] in *;try subst b;try reflexivity.
- all: unfold vpaddq,vpsubq,vpmullq,vpsllq,vpsrlq;rewrite ?low64_w64.
- all: try (rewrite H;apply Z.land_ones,W).
- all: try apply Z.lxor_nilpotent;try reflexivity.
- - apply (shift_value r true (V a));lia.
- - apply (shift_value r false (V a));lia.
- - exact (madd_value r high (V dst) (V a) (V b)).
+ intros W H;destruct i;cbn [rhs];try discriminate.
+ - destruct b as [b|m|m];try discriminate;intro E;cbn [bits operand_bits].
+   eapply (binary_value r width op (V dst) (V a) (V b));[exact W| |exact E|reflexivity..].
+   destruct op;cbn [operand_ok operands val] in *;auto;now subst.
+ - intros [= <-];cbn [bits];rewrite <-shift_value by lia;now destruct to_left.
+ - destruct src;try discriminate;intros [= <-];reflexivity.
 Qed.

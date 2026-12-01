@@ -3,17 +3,27 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.LinkedRun.
 From Ed25519Simd.routes Require Import QwordBlock.
 From Machine Require Import core.theory.WriteTrace sym.regions.ByteMemory sym.regions.MemoryGeometry sym.cursors.LinkedCalls.
+From Machine.core Require Instr.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition no_read (_:nat) (_:Z):Z:=0.
-Definition register_only (i:Instructions.instruction) := match snd i with
- | Load _ _ | MaddMem _ _ _ _=>false | _=>true end.
+(* A register form evaluated lane by lane, reading no memory. *)
+Definition register_only (i:Instructions.instruction) := lanewise i && match reads i with []=>true | _=>false end.
+Lemma register_lanewise i : register_only i=true -> lanewise i=true.
+Proof. intro H;apply andb_true_iff in H;apply H. Qed.
+Lemma register_reads i : register_only i=true -> reads i=[].
+Proof. intro H;apply andb_true_iff in H as [_ H];now destruct (reads i). Qed.
+Lemma register_admitted code : forallb register_only code=true -> forallb admitted (map Arithmetic code)=true.
+Proof.
+ induction code as [|i tail IH];intro H;[reflexivity|apply andb_true_iff in H as [Op Rest]].
+ cbn [map forallb admitted];now rewrite (register_lanewise _ Op),IH.
+Qed.
 Lemma without_loads code load r : forallb register_only code=true ->
  Instructions.run load code r=Instructions.run no_read code r.
 Proof.
- revert r;induction code as [|[d op] tail IH];intros r H;[reflexivity|].
+ revert r;induction code as [|i tail IH];intros r H;[reflexivity|].
  apply andb_true_iff in H as [Op Rest];cbn [Instructions.run];rewrite IH by exact Rest.
- destruct op;try discriminate;reflexivity.
+ do 2 f_equal;apply bits_reads;[|reflexivity];rewrite (register_reads _ Op);intros b d [].
 Qed.
 
 Record stack_area := Area { bottom:Z; ceiling:Z }.
@@ -64,7 +74,7 @@ Lemma block e allowed a base text pc code :
   (segment base text (length code)).
 Proof.
  intros Image Bytes Only p PC Acc Space.
- destruct(execute base _ _ _ (machine p) (carry p) Bytes) as [s [Run [Regs [Mem [_ V]]]]].
+ destruct(execute base _ _ _ (machine p) (carry p) Bytes (register_admitted _ Only)) as [s [Run [Regs [Mem [_ V]]]]].
  rewrite map_length in Run.
  destruct(CursorSegment.advance _ _ _ Image Acc PC Run (Forall_nil _)) as [Step Paid].
  eexists;split;[exact Step|];constructor;[reflexivity|exact Paid|intro r;exact (f_equal (fun rs=>rs r) Regs)|
@@ -103,8 +113,8 @@ Lemma invoke_effect e allowed a base text pc disp retbase rettext retpc depth (n
  (forall s t,inner (push s (base+(pc+5))) t -> outer s (LinkedCalls.returning t)) ->
  stack_ok a allowed -> 0<=depth ->
  available e allowed base text -> available e allowed retbase rettext ->
- 0<=pc -> ScalarBytes.decode (skipn (Z.to_nat pc) text)=Some(5%nat,CallRelative disp) ->
- 0<=retpc -> ScalarBytes.decode (skipn (Z.to_nat retpc) rettext)=Some(1%nat,Ret) ->
+ 0<=pc -> ScalarBytes.decode (skipn (Z.to_nat pc) text)=Some(5%nat,Instr.CALL disp) ->
+ 0<=retpc -> ScalarBytes.decode (skipn (Z.to_nat retpc) rettext)=Some(1%nat,Instr.RET) ->
  word64(base+(pc+5)+disp) -> word64(base+(pc+5)) ->
  guarded e allowed a (base+(pc+5)+disp) (retbase+retpc) depth need inner f ->
  guarded e allowed a (base+pc) (base+(pc+5)) (8+depth) (fun s=>need (push s (base+(pc+5)))) outer (wrapped base text retbase rettext f).
@@ -160,8 +170,8 @@ Qed.
 Lemma invoke e allowed a base text pc disp retbase rettext retpc depth code f :
  stack_ok a allowed -> 0<=depth ->
  available e allowed base text -> available e allowed retbase rettext ->
- 0<=pc -> ScalarBytes.decode (skipn (Z.to_nat pc) text)=Some(5%nat,CallRelative disp) ->
- 0<=retpc -> ScalarBytes.decode (skipn (Z.to_nat retpc) rettext)=Some(1%nat,Ret) ->
+ 0<=pc -> ScalarBytes.decode (skipn (Z.to_nat pc) text)=Some(5%nat,Instr.CALL disp) ->
+ 0<=retpc -> ScalarBytes.decode (skipn (Z.to_nat retpc) rettext)=Some(1%nat,Instr.RET) ->
  word64(base+(pc+5)+disp) -> word64(base+(pc+5)) ->
  contract e allowed a (base+(pc+5)+disp) (retbase+retpc) depth code f ->
  contract e allowed a (base+pc) (base+(pc+5)) (8+depth) code (wrapped base text retbase rettext f).

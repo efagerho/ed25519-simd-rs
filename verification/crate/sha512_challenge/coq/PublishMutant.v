@@ -2,7 +2,7 @@
    The rest of the publication loop still runs to its ordinary exit. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State.
-From Machine.core.theory Require Import Basics Program Access.
+From Machine.core.theory Require Import Basics Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import Audit.
 From Ed25519Simd.Sha512Challenge Require CorePublish RowDispatch.
 From Mutations Require Import ShaImage.
@@ -41,7 +41,7 @@ Qed.
 
 Theorem rejected_by_missing_digest : ~component_facts pc code ro literal.
 Proof.
- destruct (mapped initial eq_refl) as [M L]. eapply (byte_verdict _ _ _ _ initial);try eassumption.
+ destruct (mapped initial octet) as [M L]. eapply (byte_verdict _ _ _ _ initial);try eassumption.
  - vm_compute;discriminate.
  - vm_compute;discriminate.
  - vm_compute;discriminate.

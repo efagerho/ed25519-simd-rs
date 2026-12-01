@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require State.
-From Machine.core.theory Require Access Images BlockAccess.
+From Machine.core.theory Require Permissions Images BlockAccess.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.Decode Require DecoderBytes ProductAccess.
 From Ed25519Simd.VerifyBatch Require Import Return.
@@ -62,17 +62,17 @@ Proof.
 Qed.
 
 Definition phases:=[DecoderFinishCore.permissions pol bias e false;glue;
- Access.join (Access.join (DecoderRootCore.permissions pol bias e true)
+ Permissions.join (Permissions.join (DecoderRootCore.permissions pol bias e true)
    (DecoderRootAccess.comparisons bias (BatchDecode.point e true))) (DecoderFinishCore.permissions pol bias e true);
  DecoderExitAccess.permissions bias top].
 Definition ticks:=(DecoderCoordinateAccess.ticks+(7+(((DecoderRootAccess.test_ticks+19)+DecoderCoordinateAccess.ticks)+10)))%nat.
 Local Ltac allow R:=lazymatch type of R with G.run ?p _ _ _=Some _=>
- eapply (Access.run_member phases p);[cbn [phases In];tauto|exact R] end.
+ eapply (Permissions.run_member phases p);[cbn [phases In];tauto|exact R] end.
 
 Theorem from_key d bank decision r s : Selection.observe pol bias e d bank=Some decision ->
  DecoderReturn.observe pol bias e d bank=Some r -> DecoderReturn.post pol bias e d r ->
  atc (Selection.selection decision) (Selection.masks decision) s ->
- exists t,G.run (Access.union phases) policy ticks s=Some t /\
+ exists t,G.run (Permissions.union phases) policy ticks s=Some t /\
  atc (DecoderReturn.returned r) (DecoderReturn.result_masks r) t.
 Proof.
  intros Seen Done Post At;destruct (DecoderReturn.steps _ _ _ _ _ _ Done) as (Key & KeyGo & Enter & Sig & Ret).
@@ -92,8 +92,8 @@ Proof.
  destruct (DecoderFinishCore.finish _ _ _ site true _ _ _ _ Ready Sig (PairReturn.signature_result _ _ _ _ Pair) B)
    as (c & Signature & C).
  destruct (pack _ _ _ _ Post Ret C) as (t & Return & End).
- exists t;split;[|exact End]. unfold ticks;eapply Access.run_append;[allow KeyFinish|].
- eapply Access.run_append;[allow Call|];eapply Access.run_append;[allow Signature|allow Return].
+ exists t;split;[|exact End]. unfold ticks;eapply Permissions.run_append;[allow KeyFinish|].
+ eapply Permissions.run_append;[allow Call|];eapply Permissions.run_append;[allow Signature|allow Return].
 Qed.
 (* The caller saves the R mask and branches on scalar & key & R. These
    six instructions have no data-read operand on either branch. *)

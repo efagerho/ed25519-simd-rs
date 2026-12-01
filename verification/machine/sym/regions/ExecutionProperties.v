@@ -17,7 +17,7 @@ Lemma op_writes p l c op mid es :
  exec_op p l c op = Some (mid,es) ->
  Forall (permitted_write l) es /\ return_memory mid = return_memory c.
 Proof.
- destruct op; cbn [exec_op]; repeat match goal with
+ destruct op; cbn [exec_op]; [intro E; scalar_forms E|]; repeat match goal with
  | |- context [match ?v with _ => _ end] => destruct v eqn:?
  end; intro H; try discriminate; inversion H; subst;
  split; try reflexivity; repeat constructor; assumption.
@@ -50,7 +50,8 @@ Lemma transfer_frame l c next e last a :
  return_ok l a = false -> transfer l c next e = Some last ->
  return_memory last a = return_memory c a.
 Proof.
- intros P. destruct e; unfold transfer, transfer_recorded; cbn beta iota zeta; repeat match goal with
+ intros P T. pose proof (transfer_exit _ _ _ _ _ T) as S. revert T.
+ destruct S; unfold transfer, transfer_recorded; cbn beta iota zeta; repeat match goal with
  | |- context [match ?v with _ => _ end] => destruct v eqn:?
  end; intro H; try discriminate; inversion H; subst; try reflexivity.
  all: cbn in *; try congruence.

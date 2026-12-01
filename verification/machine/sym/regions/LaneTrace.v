@@ -14,8 +14,7 @@ Inductive action :=
 Definition resolve bases b d :=
   option_map (fun entry => offset (snd entry) d) (find (fun e => Nat.eqb (fst e) b) bases).
 Definition vector_action bases (i:instruction) :=
-  Vector i (match snd i with
-    | Load b d | MaddMem _ _ b d => resolve bases b d | _ => None end).
+  Vector i (match reads i with (b,d)::_ => resolve bases b d | [] => None end).
 Definition actions p e := match e with
   | Evaluate id bases => map (vector_action bases) (fragment_code p id)
   | Read r a => [LoadCell r a] | Write r a => [StoreCell r a]
@@ -23,9 +22,9 @@ Definition actions p e := match e with
 Definition trace p es := flat_map (actions p) es.
 
 Definition perform j s a := match a with
-  | Vector (dst,op) addr =>
+  | Vector i addr =>
     let load (_:nat) (_:Z) := match addr with Some ptr => cells s ptr | None => 0 end in
-    Lane (put (registers s) dst (bits load (registers s) dst op)) (cells s)
+    Lane (put (registers s) (destination i) (bits load (registers s) i)) (cells s)
   | LoadCell r a => Lane (put (registers s) r (cells s a)) (cells s)
   | StoreCell r a => Lane (registers s) (fun k => if ptr_eq k a then registers s r else cells s k)
   | Constant r n => Lane (put (registers s) r n) (cells s)
@@ -36,10 +35,18 @@ Lemma vectors_exact j bases code regs mem :
   fold_left (perform j) (map (vector_action bases) code) (Lane regs mem) =
   Lane (run (lane_load (Lane regs mem) bases) code regs) mem.
 Proof.
- revert regs; induction code as [|[dst op] tail IH]; intro regs; [reflexivity|].
- cbn [map fold_left run]; destruct op; cbn [vector_action snd perform cells registers];
- rewrite IH; try reflexivity;
- cbn [bits]; unfold resolve, lane_load; cbn [cells]; destruct (find _ bases) as [[gpr_number resolved_pointer]|]; reflexivity.
+ revert regs; induction code as [|i tail IH]; intro regs; [reflexivity|].
+ cbn [map fold_left run vector_action perform cells registers]; rewrite IH.
+ apply (f_equal (fun x => Lane (run (lane_load (Lane regs mem) bases) tail (put regs (destination i) x)) mem)).
+ apply bits_reads; [|reflexivity]. intros b d.
+ assert (E : forall c, reads i = [c] -> In (b,d) (reads i) ->
+   match resolve bases (fst c) (snd c) with Some ptr => mem ptr | None => 0 end =
+   lane_load (Lane regs mem) bases b d).
+ { intros c -> [->|[]]. unfold resolve, lane_load; cbn [fst snd cells].
+   destruct (find _ bases) as [[gpr_number resolved_pointer]|]; reflexivity. }
+ destruct i; try contradiction;
+ match goal with c : Instr.vsrc |- _ => destruct c as [x|[g [ix|] disp|rel]|m] end;
+ try contradiction; exact (E _ eq_refl).
 Qed.
 
 Lemma actions_exact p j e s :

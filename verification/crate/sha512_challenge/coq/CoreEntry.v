@@ -2,8 +2,9 @@
    R9 and R11 hold the message pointer and length arrays throughout the loop. *)
 From Coq Require Import List ZArith Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Memory Reads Program Access BlockWalk.
-From Machine.core.theory Require FrameEnter Policy.
+From Machine.core.theory Require Import Basics Memory Reads Program Permissions BlockWalk.
+From Machine.core.theory Require Policy.
+From Ed25519Simd.Sha512Challenge Require FrameEnter.
 Import ListNotations. Local Open Scope Z_scope.
 Module Guard:=Machine.core.Access.
 Definition arguments:=[MOVrr W64 R9 RCX;MOVrr W64 R11 R8].
@@ -12,8 +13,8 @@ Definition ready s t :=
  reg t RBP=FrameEnter.slot s /\ reg t RSP=w64(FrameEnter.aligned s-704) /\
  reg t R9=reg s RCX /\ reg t R11=reg s R8 /\
  (forall g,g<>RSP -> g<>RBP -> g<>R9 -> g<>R11 -> reg t g=reg s g) /\
- mem t=write_mem (mem s) (FrameEnter.slot s) 8 (byte_of(reg s RBP)) /\
- vecs t=vecs s /\ kmasks t=kmasks s.
+ (forall a,byte t a=write_mem (byte s) (FrameEnter.slot s) 8 (byte_of(reg s RBP)) a) /\
+ (forall z j,lane t z j=lane s z j) /\ forall k j,kbit t k j=kbit s k j.
 
 Definition native code := forall base pol s, loaded s base code -> 0<=base ->
  base+Z.of_nat(length code)<=2^64 -> (forall x,base<=x<base+Z.of_nat(length code) -> writable pol x=false) ->
@@ -26,7 +27,7 @@ Proof.
  destruct (FrameEnter.enter code base 0 704 pol s Pro Map Lo Hi Out ltac:(now rewrite Z.add_0_r) Stack)
    as (u & Enter & PC & BP & SP & Rest & Mem & Vec & Masks).
  assert (U:loaded u base code).
- { intros i I;unfold byte;rewrite (Policy.run_confined _ _ _ _ (run_erases _ _ _ _ _ Enter) _
+ { intros i I;rewrite (Policy.run_confined _ _ _ _ (run_erases _ _ _ _ _ Enter) _
      (Out (base+Z.of_nat i) ltac:(lia)));apply Map,I. }
  set (a:=base+15). set (v:=with_pc (set_reg u R9 (trunc 64 (reg u RCX))) (a+3)).
  set (t:=with_pc (set_reg v R11 (trunc 64 (reg v R8))) (a+3+3)).

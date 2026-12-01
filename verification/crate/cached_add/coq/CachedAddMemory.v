@@ -9,7 +9,7 @@ Section Mode.
 Variable affine:bool.
 Definition mapped := point_mapped (abi_layout affine).
 Definition valid_placement loc size pad := point_placement loc size pad /\
- fits64(origin loc cached)(cache_length affine) /\ origin loc cached mod 64=0 /\
+ fits64(origin loc cached)(cache_length affine) /\
  disjoint(origin loc cached)(cache_length affine)(origin loc point)1280 /\
  disjoint(origin loc cached)(cache_length affine)(origin loc scratch-16)(1312+pad) /\
  disjoint(origin loc cached)(cache_length affine)(code_base loc)size.

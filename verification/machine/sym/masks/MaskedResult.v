@@ -3,22 +3,10 @@ From Machine.core Require Step.
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.assembly.ProgramLayout sym.assembly.VectorMoves sym.regions.WordBounds
  sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.MappedFetch sym.regions.ByteMemory sym.regions.FlatMemory.
-From Machine Require sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.masks.MaskTransfer sym.masks.MaskedWords.
+From Machine Require sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.Correspond sym.masks.MaskTransfer.
 From Machine.core Require State Instr Encode.
+From Machine.core.theory Require Basics.
 Import ListNotations. Local Open Scope Z_scope.
-
-(* Straight-line, store-free instructions on the architectural predicate bank.
-   A masked vector destination merges inactive lanes with its old value. *)
-Inductive op :=
- | Invert (d a:nat) | Exclusive (d a b:nat) | FromGpr (d r:nat)
- | TestBroadcast (d a:nat) (target:Z)
- | LoadRow (d k base:nat) (offset:Z) | Subtract (d k a b:nat)
- | BroadcastGpr (d r:nat) | WidenWords (d:nat) (target:Z)
- | AddQ (d k a b:nat) | MaskBytes (d k:nat) | AbsBytes (d a:nat)
- | WidenBytes (d base:nat) (disp:Z) | TestQ (k a b:nat) | ZeroRow (d k base:nat) (disp:Z)
- | XnorWord (d a b:nat) | GatherQ (d k index:nat) (disp:Z)
- | AndWord (d a b:nat) | LoadLowQ (d base:nat) (disp:Z) | AndNotXmm (d a b:nat)
- | TestBytes (k a b:nat).
 
 Definition mask_qword (bits:nat->bool) (lane:nat) :=
  read_word (fun i=>if bits (8*lane+Z.to_nat i)%nat then 255 else 0) 0.
@@ -38,117 +26,171 @@ Proof.
  rewrite Z.add_0_l,Nat2Z.id;destruct (bits _);reflexivity.
 Qed.
 
-(* Each operation is one core instruction; its bytes are the core encoder's.
-   A RIP-relative operand is a displacement from the end of the instruction. *)
+(* Straight-line, store-free instructions on the architectural predicate bank.
+   A masked vector destination merges inactive lanes with its old value.
+   Each operation names one core instruction. *)
+Definition Invert d a := Instr.KNOTW d a.
+Definition Exclusive d a b := Instr.KBIN Instr.KXOR d a b.
+Definition XnorWord d a b := Instr.KBIN Instr.KXNOR d a b.
+Definition AndWord d a b := Instr.KBIN Instr.KAND d a b.
+Definition FromGpr d r := Instr.KMOVWkr d (gpr_nat r).
+Definition LoadRow d k base offset := Instr.VMOV true d k false (Instr.VMem (core_mem 64 base offset)).
+Definition ZeroRow d k base disp := Instr.VMOV false d k true (Instr.VMem (core_mem 64 base disp)).
+Definition Subtract d k a b := Instr.VBIN Instr.VPSUBQ d k false a (Instr.VReg b).
+Definition AddQ d k a b := Instr.VBIN Instr.VPADDQ d k false a (Instr.VReg b).
+Definition BroadcastGpr d r := Instr.VPBROADCASTQr d (gpr_nat r).
+Definition MaskBytes d k := Instr.VPMOVM2B d k.
+Definition AbsBytes d a := Instr.VPABSB d a.
+Definition WidenBytes d base disp := Instr.VPMOVZXBQ d (core_mem 8 base disp).
+Definition TestQ k a b := Instr.VPTESTMQ k a (Instr.VReg b).
+Definition TestBytes k a b := Instr.VPTESTMB k a b.
+Definition GatherQ d k index disp := Instr.VPGATHERQQ d k index disp.
+Definition LoadLowQ d base disp := Instr.VMOVQload d (core_mem 1 base disp).
+Definition AndNotXmm d a b := Instr.VPANDNx d a b.
+(* A RIP-relative operand is a displacement from the end of the instruction.
+   These two take their target and the address [pc] they are placed at,
+   both as offsets from one origin. *)
 Definition rip_instr pc target (mk:Z->Instr.instr) :=
  mk (target-(pc+Z.of_nat(length(Encode.encode(mk 0))))).
-Definition test_rip d a disp := Instr.VPTESTMQ d a (Instr.VBcst (Instr.RipRel disp)).
-Definition widen_rip d disp := Instr.VPMOVZXWQ d (Instr.RipRel disp).
-Definition core_at pc op:=let g:=ProgramLayout.gpr_nat in let mem:=VectorMoves.core_mem in match op with
- | Invert d a=>Instr.KNOTW d a | Exclusive d a b=>Instr.KBIN Instr.KXOR d a b
- | FromGpr d r=>Instr.KMOVWkr d (g r)
- | TestBroadcast d a t=>rip_instr pc t (test_rip d a)
- | LoadRow d k b off=>Instr.VMOV true d k false (Instr.VMem (mem 64 b off))
- | Subtract d k a b=>Instr.VBIN Instr.VPSUBQ d k false a (Instr.VReg b)
- | BroadcastGpr d r=>Instr.VPBROADCASTQr d (g r)
- | WidenWords d t=>rip_instr pc t (widen_rip d)
- | AddQ d k a b=>Instr.VBIN Instr.VPADDQ d k false a (Instr.VReg b)
- | MaskBytes d k=>Instr.VPMOVM2B d k | AbsBytes d a=>Instr.VPABSB d a
- | WidenBytes d b disp=>Instr.VPMOVZXBQ d (mem 8 b disp)
- | TestQ k a b=>Instr.VPTESTMQ k a (Instr.VReg b) | TestBytes k a b=>Instr.VPTESTMB k a b
- | XnorWord d a b=>Instr.KBIN Instr.KXNOR d a b | AndWord d a b=>Instr.KBIN Instr.KAND d a b
- | LoadLowQ d b disp=>Instr.VMOVQload d (mem 1 b disp)
- | AndNotXmm d a b=>Instr.VPANDNx d a b
- | GatherQ d k i disp=>Instr.VPGATHERQQ d k i disp
- | ZeroRow d k b disp=>Instr.VMOV false d k true (Instr.VMem (mem 64 b disp))
- end.
-Definition encode pc op:=Encode.encode (core_at pc op).
-Definition valid pc op:=let kr k:=(k<?8)%nat in let vr r:=(r<?32)%nat in match op with
- | Invert d a=>kr d && kr a | Exclusive d a b=>kr d && kr a && kr b
- | FromGpr d r=>kr d && (r<?16)%nat
- | TestBroadcast d a t=>kr d && vr a && signed 32 (MaskedWords.relative pc t (fun x=>Encode.encode (test_rip d a x)))
- | LoadRow d k b off=>vr d && kr k && (b<?16)%nat && signed 32 off
- | Subtract d k a b | AddQ d k a b=>vr d && kr k && vr a && vr b
- | BroadcastGpr d r=>vr d && (r<?16)%nat
- | WidenWords d t=>vr d && signed 32 (MaskedWords.relative pc t (fun x=>Encode.encode (widen_rip d x)))
- | MaskBytes d k=>vr d && kr k | AbsBytes d a=>vr d && vr a
- | WidenBytes d b disp=>vr d && (b<?16)%nat && signed 32 disp
- | TestQ k a b | TestBytes k a b=>kr k && vr a && vr b
- | LoadLowQ d b disp=>(d<?16)%nat && (b<?8)%nat && signed 32 disp
- | AndNotXmm d a b=>(d<?16)%nat && (a<?16)%nat && (b<?8)%nat
- | AndWord d a b | XnorWord d a b=>kr d && kr a && kr b
- | GatherQ d k i disp=>vr d && vr i && negb (Nat.eqb d i) && (0<?k)%nat && kr k && signed 32 disp
- | ZeroRow d k b disp=>vr d && (0<?k)%nat && kr k && (b<?16)%nat && signed 32 disp end.
+Definition TestBroadcast d a target pc :=
+ rip_instr pc target (fun t=>Instr.VPTESTMQ d a (Instr.VBcst (Instr.RipRel t))).
+Definition WidenWords d target pc := rip_instr pc target (fun t=>Instr.VPMOVZXWQ d (Instr.RipRel t)).
+
+(* The supported forms of core-valid instructions. The two VEX forms are
+   those of the two-byte prefix: the register in ModRM.rm is below 8. *)
+Definition supported i := match i with
+ | Instr.KNOTW _ _ | Instr.KBIN Instr.KXOR _ _ _ | Instr.KBIN Instr.KXNOR _ _ _ | Instr.KBIN Instr.KAND _ _ _
+ | Instr.KMOVWkr _ _ | Instr.VPBROADCASTQr _ _ | Instr.VPMOVM2B _ _ | Instr.VPABSB _ _
+ | Instr.VMOV true _ _ false (Instr.VMem (Instr.Mem _ None _))
+ | Instr.VMOV false _ _ true (Instr.VMem (Instr.Mem _ None _))
+ | Instr.VBIN Instr.VPSUBQ _ _ false _ (Instr.VReg _) | Instr.VBIN Instr.VPADDQ _ _ false _ (Instr.VReg _)
+ | Instr.VPTESTMQ _ _ (Instr.VBcst (Instr.RipRel _)) | Instr.VPTESTMQ _ _ (Instr.VReg _) | Instr.VPTESTMB _ _ _
+ | Instr.VPMOVZXWQ _ (Instr.RipRel _) | Instr.VPMOVZXBQ _ (Instr.Mem _ None _)
+ | Instr.VPGATHERQQ _ _ _ _=>true
+ | Instr.VMOVQload _ (Instr.Mem b None _)=>(ScalarBytes.gn b<?8)%nat
+ | Instr.VPANDNx _ _ b=>(b<?8)%nat
+ | _=>false end.
+Definition valid i := supported i && Instr.valid i.
 
 Definition set_mask (ks:MaskTransfer.bank) d n f:=put ks d (fun j=>(j<?n)%nat && f j).
 Definition merge s (ks:MaskTransfer.bank) d k f:=ScalarBytes.vector_dest s d (fun j=>
- if ((k=?0)%nat || ks k j)%bool then f j else vectors s j d).
-Definition step origin s (ks:MaskTransfer.bank) op : option (cpu*MaskTransfer.bank) :=match op with
- | Invert d a=>Some(s,set_mask ks d 16 (fun j=>negb(ks a j)))
- | Exclusive d a b=>Some(s,set_mask ks d 16 (fun j=>xorb (ks a j) (ks b j)))
- | FromGpr d r=>Some(s,set_mask ks d 16 (fun j=>Z.testbit (regs s r) (Z.of_nat j)))
- | TestBroadcast d a t=>let rhs:=read_word (mem s) (word(origin+t)) in
+ if Step.selected k (ks k j) then f j else vectors s j d).
+(* [next] is the offset of the end of the instruction from [origin]. An
+   instruction outside the supported forms has no result. *)
+Definition step origin next s (ks:MaskTransfer.bank) i : option (cpu*MaskTransfer.bank) :=
+ let g:=ScalarBytes.gn in let literal t:=word(origin+(next+t)) in match i with
+ | Instr.KNOTW d a=>Some(s,set_mask ks d 16 (fun j=>negb(ks a j)))
+ | Instr.KBIN Instr.KXOR d a b=>Some(s,set_mask ks d 16 (fun j=>xorb (ks a j) (ks b j)))
+ | Instr.KMOVWkr d r=>Some(s,set_mask ks d 16 (fun j=>Z.testbit (regs s (g r)) (Z.of_nat j)))
+ | Instr.VPTESTMQ d a (Instr.VBcst (Instr.RipRel t))=>let rhs:=read_word (mem s) (literal t) in
     Some(s,set_mask ks d 8 (fun j=>negb (Z.land (vectors s j a) rhs=?0)))
- | LoadRow d k b off=>if (word(regs s b+off) mod 64=?0) then
-    Some(merge s ks d k (fun j=>ScalarBytes.vector_load s j b off),ks) else None
- | Subtract d k a b=>Some(merge s ks d k (fun j=>Bits.vpsubq (vectors s j a) (vectors s j b)),ks)
- | BroadcastGpr d r=>Some(ScalarBytes.vector_dest s d (fun _=>regs s r),ks)
- | WidenWords d t=>Some(ScalarBytes.vector_dest s d (fun j=>read_le 2 (mem s) (word(origin+t)+2*Z.of_nat j)),ks)
- | AddQ d k a b=>Some(merge s ks d k (fun j=>Bits.vpaddq (vectors s j a) (vectors s j b)),ks)
- | MaskBytes d k=>Some(ScalarBytes.vector_dest s d (mask_qword (ks k)),ks)
- | AbsBytes d a=>Some(ScalarBytes.vector_dest s d (fun j=>abs_qword (vectors s j a)),ks)
- | WidenBytes d b disp=>Some(ScalarBytes.vector_dest s d (fun j=>mem s (word(regs s b+disp)+Z.of_nat j)),ks)
- | TestQ k a b=>Some(s,set_mask ks k 8 (fun j=>negb (Z.land (vectors s j a) (vectors s j b)=?0)))
- | TestBytes k a b=>Some(s,set_mask ks k 64 (fun j=>
+ | Instr.VMOV true d k false (Instr.VMem (Instr.Mem b None dd))=>let off:=Step.disp_value 64 dd in
+    if (word(regs s (g b)+off) mod 64=?0) then
+    Some(merge s ks d k (fun j=>ScalarBytes.vector_load s j (g b) off),ks) else None
+ | Instr.VBIN Instr.VPSUBQ d k false a (Instr.VReg b)=>
+    Some(merge s ks d k (fun j=>Bits.vpsubq (vectors s j a) (vectors s j b)),ks)
+ | Instr.VPBROADCASTQr d r=>Some(ScalarBytes.vector_dest s d (fun _=>regs s (g r)),ks)
+ | Instr.VPMOVZXWQ d (Instr.RipRel t)=>
+    Some(ScalarBytes.vector_dest s d (fun j=>read_le 2 (mem s) (literal t+2*Z.of_nat j)),ks)
+ | Instr.VBIN Instr.VPADDQ d k false a (Instr.VReg b)=>
+    Some(merge s ks d k (fun j=>Bits.vpaddq (vectors s j a) (vectors s j b)),ks)
+ | Instr.VPMOVM2B d k=>Some(ScalarBytes.vector_dest s d (mask_qword (ks k)),ks)
+ | Instr.VPABSB d a=>Some(ScalarBytes.vector_dest s d (fun j=>abs_qword (vectors s j a)),ks)
+ | Instr.VPMOVZXBQ d (Instr.Mem b None dd)=>
+    Some(ScalarBytes.vector_dest s d (fun j=>mem s (word(regs s (g b)+Step.disp_value 8 dd)+Z.of_nat j)),ks)
+ | Instr.VPTESTMQ k a (Instr.VReg b)=>
+    Some(s,set_mask ks k 8 (fun j=>negb (Z.land (vectors s j a) (vectors s j b)=?0)))
+ | Instr.VPTESTMB k a b=>Some(s,set_mask ks k 64 (fun j=>
      let octet r:=word_byte (vectors s (j/8)%nat r) (Z.of_nat (j mod 8)) in
      negb (Z.land (octet a) (octet b)=?0)))
- | LoadLowQ d b disp=>Some(ScalarBytes.vector_dest s d (fun j=>if (j=?0)%nat then read_word (mem s) (word(regs s b+disp)) else 0),ks)
- | AndNotXmm d a b=>Some(ScalarBytes.vector_dest s d (fun j=>if (j<?2)%nat then
+ | Instr.VMOVQload d (Instr.Mem b None dd)=>Some(ScalarBytes.vector_dest s d (fun j=>
+    if (j=?0)%nat then read_word (mem s) (word(regs s (g b)+Step.disp_value 1 dd)) else 0),ks)
+ | Instr.VPANDNx d a b=>Some(ScalarBytes.vector_dest s d (fun j=>if (j<?2)%nat then
     word(Z.land (Z.lnot(vectors s j a)) (vectors s j b)) else 0),ks)
- | AndWord d a b=>Some(s,set_mask ks d 16 (fun j=>ks a j && ks b j))
- | XnorWord d a b=>Some(s,set_mask ks d 16 (fun j=>Bool.eqb (ks a j) (ks b j)))
- | GatherQ d k i disp=>
+ | Instr.KBIN Instr.KAND d a b=>Some(s,set_mask ks d 16 (fun j=>ks a j && ks b j))
+ | Instr.KBIN Instr.KXNOR d a b=>Some(s,set_mask ks d 16 (fun j=>Bool.eqb (ks a j) (ks b j)))
+ | Instr.VPGATHERQQ d k i disp=>
    Some(merge s ks d k (fun j=>read_word (mem s) (word (vectors s j i+disp))),put ks k (fun _=>false))
- | ZeroRow d k b disp=>Some(ScalarBytes.vector_dest s d (fun j=>if ks k j then ScalarBytes.vector_load s j b disp else 0),ks)
- end.
-Definition assemble := Encode.assemble_at valid encode.
-Fixpoint evaluate origin s ks ops:=match ops with []=>Some(s,ks) | op::rest=>
- bind (step origin s ks op) (fun '(t,k)=>evaluate origin t k rest) end.
-Definition execute origin ops p ks:=checked_block p (assemble (ip p-origin) ops)
- (evaluate origin (machine p) ks ops).
+ | Instr.VMOV false d k true (Instr.VMem (Instr.Mem b None dd))=>Some(ScalarBytes.vector_dest s d (fun j=>
+    if ks k j then ScalarBytes.vector_load s j (g b) (Step.disp_value 64 dd) else 0),ks)
+ | _=>None end.
+Definition assemble ops := if forallb valid ops then Some(flat_map Encode.encode ops) else None.
+(* The listing starts at offset [pc]; each instruction is given its end. *)
+Fixpoint evaluate origin pc s ks ops:=match ops with []=>Some(s,ks) | i::rest=>
+ let next:=pc+Z.of_nat(length(Encode.encode i)) in
+ bind (step origin next s ks i) (fun '(t,k)=>evaluate origin next t k rest) end.
+Definition execute origin ops p ks:=checked_block p (assemble ops)
+ (evaluate origin (ip p-origin) (machine p) ks ops).
 
+(* A successful step is one of the supported forms. *)
+Inductive shape : Instr.instr -> Prop :=
+ | is_Invert d a : shape (Instr.KNOTW d a)
+ | is_Exclusive d a b : shape (Instr.KBIN Instr.KXOR d a b)
+ | is_FromGpr d r : shape (Instr.KMOVWkr d r)
+ | is_TestBroadcast d a t : shape (Instr.VPTESTMQ d a (Instr.VBcst (Instr.RipRel t)))
+ | is_LoadRow d k b dd : shape (Instr.VMOV true d k false (Instr.VMem (Instr.Mem b None dd)))
+ | is_Subtract d k a b : shape (Instr.VBIN Instr.VPSUBQ d k false a (Instr.VReg b))
+ | is_BroadcastGpr d r : shape (Instr.VPBROADCASTQr d r)
+ | is_WidenWords d t : shape (Instr.VPMOVZXWQ d (Instr.RipRel t))
+ | is_AddQ d k a b : shape (Instr.VBIN Instr.VPADDQ d k false a (Instr.VReg b))
+ | is_MaskBytes d k : shape (Instr.VPMOVM2B d k)
+ | is_AbsBytes d a : shape (Instr.VPABSB d a)
+ | is_WidenBytes d b dd : shape (Instr.VPMOVZXBQ d (Instr.Mem b None dd))
+ | is_TestQ k a b : shape (Instr.VPTESTMQ k a (Instr.VReg b))
+ | is_ZeroRow d k b dd : shape (Instr.VMOV false d k true (Instr.VMem (Instr.Mem b None dd)))
+ | is_XnorWord d a b : shape (Instr.KBIN Instr.KXNOR d a b)
+ | is_GatherQ d k i disp : shape (Instr.VPGATHERQQ d k i disp)
+ | is_AndWord d a b : shape (Instr.KBIN Instr.KAND d a b)
+ | is_LoadLowQ d b dd : shape (Instr.VMOVQload d (Instr.Mem b None dd))
+ | is_AndNotXmm d a b : shape (Instr.VPANDNx d a b)
+ | is_TestBytes k a b : shape (Instr.VPTESTMB k a b).
+Lemma step_shape origin next s ks i r : step origin next s ks i=Some r -> shape i.
+Proof.
+ destruct i;try discriminate;cbn [step];
+ repeat match goal with |- match ?x with _=>_ end=_ -> _=>destruct x;try discriminate end;
+ constructor.
+Qed.
+Lemma valid_core i : valid i=true -> Instr.valid i=true.
+Proof. intro V;apply andb_true_iff in V;exact (proj2 V). Qed.
+Lemma step_LoadRow origin next s ks d k b off : (b<16)%nat ->
+ step origin next s ks (LoadRow d k b off)=if (word(regs s b+off) mod 64=?0) then
+ Some(merge s ks d k (fun j=>ScalarBytes.vector_load s j b off),ks) else None.
+Proof.
+ intro B;unfold LoadRow,core_mem;cbn [step].
+ now rewrite Correspond.gn_gpr_nat,Basics.disp_value_for by lia.
+Qed.
 Lemma mapped_block origin off ops p ks bytes v k : ip p=origin+off ->
- assemble off ops=Some bytes -> mapped (mem(machine p)) (ip p) bytes ->
- evaluate origin (machine p) ks ops=Some(v,k) ->
+ assemble ops=Some bytes -> mapped (mem(machine p)) (ip p) bytes ->
+ evaluate origin off (machine p) ks ops=Some(v,k) ->
  MemoryGeometry.fits64 (ip p) (Z.of_nat(length bytes)) ->
  execute origin ops p ks=Some(Cursor (word(ip p+Z.of_nat(length bytes))) v (carry p) (log p),k).
 Proof. intros PC Enc Map Eval Fit;unfold execute;replace (ip p-origin) with off by lia;rewrite Enc;now apply checked_mapped. Qed.
 
-Lemma stable origin ops : forall s ks v k, evaluate origin s ks ops=Some(v,k) ->
+Lemma stable origin ops : forall pc s ks v k, evaluate origin pc s ks ops=Some(v,k) ->
  regs v=regs s /\ mem v=mem s /\ flag v=flag s /\ (well_formed s -> well_formed v).
 Proof.
- induction ops as [|op tail IH];intros s ks v k Exec;[injection Exec as <- <-;auto|].
- cbn [evaluate] in Exec;destruct(step origin s ks op) as [[u bank]|] eqn:S;[|discriminate].
- cbn [bind] in Exec;destruct(IH _ _ _ _ Exec) as [G [M [F W]]];rewrite G,M,F.
- destruct op as [d a|d a b|d r|d a target|d mask base off|d mask a b|d r|d target|d mask a b|d mask|d a|d reg disp|mask a b|d mask reg disp|d a b|d mask idx disp|d a b|d reg disp|d a b|mask a b];cbn [step] in S;try (destruct (_=?0) eqn:A;[|discriminate]);
+ induction ops as [|op tail IH];intros pc s ks v k Exec;[injection Exec as <- <-;auto|].
+ cbn [evaluate] in Exec;destruct(step origin _ s ks op) as [[u bank]|] eqn:S;[|discriminate].
+ cbn [bind] in Exec;destruct(IH _ _ _ _ _ Exec) as [G [M [F W]]];rewrite G,M,F.
+ destruct (step_shape _ _ _ _ _ _ S) as [d a|d a b|d r|d a target|d mask base off|d mask a b|d r|d target|d mask a b|d mask|d a|d reg disp|mask a b|d mask reg disp|d a b|d mask idx disp|d a b|d reg disp|d a b|mask a b];cbn [step] in S;try (destruct (_=?0) eqn:A;[|discriminate]);
  injection S as <- <-.
  all: split;[reflexivity|split;[reflexivity|split;[reflexivity|]]];auto.
  - intro H;apply W;destruct H as [R [Vec Bytes]];split;[exact R|split;[|exact Bytes]].
    intros j n J;unfold merge;cbn [ScalarBytes.vector_dest vectors];unfold put;destruct (d=?n)%nat;[|apply Vec,J].
-   destruct ((mask=?0)%nat || ks mask j);[apply read_word_bound,Bytes|apply Vec,J].
+   destruct (Step.selected mask (ks mask j));[apply read_word_bound,Bytes|apply Vec,J].
  - intro H;apply W;destruct H as [R [Vec Bytes]];split;[exact R|split;[|exact Bytes]].
    intros j n J;unfold merge;cbn [ScalarBytes.vector_dest vectors];unfold put;destruct (d=?n)%nat;[|apply Vec,J].
-   destruct ((mask=?0)%nat || ks mask j);[apply low64_word|apply Vec,J].
+   destruct (Step.selected mask (ks mask j));[apply w64_word|apply Vec,J].
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros;apply H].
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J].
-   pose proof(read_le_bound 2 _ (word(origin+target)+2*Z.of_nat j) (proj2(proj2 H))) as B;change (256^Z.of_nat 2) with 65536 in B;cbv beta;unfold word64;split;[exact (proj1 B)|eapply Z.lt_trans;[exact (proj2 B)|lia]].
- - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J];destruct ((mask=?0)%nat || ks mask j);[apply low64_word|apply H,J].
+   epose proof(read_le_bound 2 _ (word(origin+(_+target))+2*Z.of_nat j) (proj2(proj2 H))) as B;change (256^Z.of_nat 2) with 65536 in B;cbv beta;unfold word64;split;[exact (proj1 B)|eapply Z.lt_trans;[exact (proj2 B)|lia]].
+ - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J];destruct (Step.selected mask (ks mask j));[apply w64_word|apply H,J].
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros;apply read_word_bound,mask_memory].
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros;apply read_word_bound,abs_memory].
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J].
-   pose proof(proj2(proj2 H) (word(regs s reg+disp)+Z.of_nat j)) as B;cbv beta;unfold word64;lia.
+   pose proof(proj2(proj2 H) (word(regs s (ScalarBytes.gn reg)+Step.disp_value 8 disp)+Z.of_nat j)) as B;cbv beta;unfold word64;lia.
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J];cbv beta;destruct (ks mask j);[apply read_word_bound,H|unfold word64;lia].
- - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J];cbv beta;destruct ((mask=?0)%nat || ks mask j);[apply read_word_bound,H|apply H,J].
+ - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J];cbv beta;destruct (Step.selected mask (ks mask j));[apply read_word_bound,H|apply H,J].
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J];cbv beta;destruct (j=?0)%nat;[apply read_word_bound,H|unfold word64;lia].
  - intro H;apply W,ScalarWords.set_vector_words;[exact H|intros j J];cbv beta;destruct (j<?2)%nat;[unfold word64,word;apply Z.mod_pos_bound;lia|unfold word64;lia].
 Qed.
@@ -162,15 +204,15 @@ Record unchanged entry allowed p q:Prop:=Unchanged {
 Lemma mapped_slice origin text entry allowed p ks off n ops v k :
  0<=origin -> origin+Z.of_nat(length text)<=2^64 -> mapped (mem(machine p)) origin text ->
  ip p=origin+Z.of_nat off -> accounted entry allowed p -> well_formed(machine p) -> (off+n<length text)%nat ->
- assemble (Z.of_nat off) ops=Some(firstn n (skipn off text)) ->
- evaluate origin (machine p) ks ops=Some(v,k) ->
+ assemble ops=Some(firstn n (skipn off text)) ->
+ evaluate origin (Z.of_nat off) (machine p) ks ops=Some(v,k) ->
  exists q,execute origin ops p ks=Some(q,k) /\ ip q=origin+Z.of_nat(off+n) /\ machine q=v /\ unchanged entry allowed p q.
 Proof.
  intros L H Map PC Acc W N Enc Eval;set (bs:=firstn n (skipn off text)) in *.
  assert (Len:length bs=n) by (unfold bs;rewrite firstn_length,skipn_length,Nat.min_l;lia).
  assert (Slice:mapped (mem(machine p)) (ip p) bs).
  { rewrite PC;apply MaskTransfer.subimage with (text:=text);[exact Map|rewrite Len;lia|now rewrite Len]. }
- destruct(stable _ _ _ _ _ _ Eval) as [G [M [_ V]]].
+ destruct(stable _ _ _ _ _ _ _ Eval) as [G [M [_ V]]].
  pose proof(mapped_block _ _ _ _ _ _ _ _ PC Enc Slice Eval ltac:(rewrite PC,Len;unfold MemoryGeometry.fits64;lia)) as B.
  eexists;split;[exact B|split;[|split;[reflexivity|constructor]]].
  - cbn [ip];rewrite PC,Len,Nat2Z.inj_add,Z.add_assoc;apply word_fits;unfold word64;lia.
@@ -187,26 +229,26 @@ Fixpoint rows d k base off n:=match n with
 
 (* No masked-off lane is read. All enabled qwords come from the byte
    memory at the start of the block, even when different lanes disagree. *)
-Lemma load_rows origin n : forall d k b off a s ks,
+Lemma load_rows origin n : forall pc d k b off a s ks, (b<16)%nat ->
  regs s b+off=a -> a mod 64=0 -> 0<=a -> a+64*Z.of_nat n<=2^64 ->
- exists t,evaluate origin s ks (rows d k b off n)=Some(t,ks) /\
+ exists t,evaluate origin pc s ks (rows d k b off n)=Some(t,ks) /\
  regs t=regs s /\ mem t=mem s /\
  (forall i j,(i<n)%nat -> vectors t j (d+i)%nat=
   if ((k=?0)%nat || ks k j)%bool then read_word (mem s) (a+64*Z.of_nat i+8*Z.of_nat j) else vectors s j (d+i)%nat) /\
  forall r j,(r<d \/ d+n<=r)%nat -> vectors t j r=vectors s j r.
 Proof.
- induction n as [|n IH];intros d k b off a s ks Base Al L H.
+ induction n as [|n IH];intros pc d k b off a s ks B Base Al L H.
  - exists s;repeat split;intros;reflexivity || lia.
  - set (u:=merge s ks d k (fun j=>ScalarBytes.vector_load s j b off)).
    assert (Addr:word(regs s b+off)=a) by (rewrite Base;apply word_fits;unfold word64;lia).
-   assert (Op:step origin s ks (LoadRow d k b off)=Some(u,ks)) by (cbn [step];now rewrite Addr,Al).
-   destruct(IH (S d) k b (off+64) (a+64) u ks
+   assert (Op:forall next,step origin next s ks (LoadRow d k b off)=Some(u,ks)) by (intro next;rewrite step_LoadRow by exact B;now rewrite Addr,Al).
+   destruct(IH (pc+Z.of_nat(length(Encode.encode(LoadRow d k b off)))) (S d) k b (off+64) (a+64) u ks B
      ltac:(change (regs s b+(off+64)=a+64);lia)
      ltac:(replace (a+64) with (a+1*64) by ring;rewrite Z.mod_add by lia;exact Al)
      ltac:(lia) ltac:(lia)) as [t [Run [G [M [Data Other]]]]].
    exists t;split;[cbn [rows evaluate];rewrite Op;exact Run|split;[exact G|split;[exact M|split]]].
    + intros [|i] j N.
-     * rewrite Nat.add_0_r,Other by lia;unfold u,merge;cbn [ScalarBytes.vector_dest vectors];unfold put;rewrite Nat.eqb_refl.
+     * rewrite Nat.add_0_r,Other by lia;unfold u,merge,Step.selected;cbn [ScalarBytes.vector_dest vectors];unfold put;rewrite Nat.eqb_refl.
        destruct ((k=?0)%nat || ks k j);[unfold ScalarBytes.vector_load;rewrite Addr;f_equal;ring|reflexivity].
      * replace (d+S i)%nat with (S d+i)%nat by lia;rewrite Data by lia.
        replace (a+64+64*Z.of_nat i+8*Z.of_nat j) with (a+64*Z.of_nat(S i)+8*Z.of_nat j) by lia.

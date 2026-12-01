@@ -2,20 +2,20 @@
    Its descriptor arrays, block offset, return slot and other rows survive. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Reads Access.
+From Machine.core.theory Require Import Reads Permissions.
 From Ed25519Simd.Sha512Challenge Require Image.
 Import ListNotations.
 
 Definition saved g := g<>RAX /\ g<>RCX /\ g<>R10.
 Record frame (z:nat) (s t:state) : Prop := {
-  memory : mem t=mem s;
+  memory : forall a,byte t a=byte s a;
   integer : forall g,saved g -> reg t g=reg s g;
   vector : forall q k,q<>z -> lane t q k=lane s q k
 }.
 Lemma same z s : frame z s s.
 Proof. constructor;auto. Qed.
 Lemma compose z s u t : frame z s u -> frame z u t -> frame z s t.
-Proof. intros [A B C] [D E F];constructor;[congruence|intros;now rewrite E,B|intros;now rewrite F,C]. Qed.
+Proof. intros [A B C] [D E F];constructor;[intro;now rewrite D,A|intros;now rewrite E,B|intros;now rewrite F,C]. Qed.
 
 Ltac updates :=
  constructor;[reflexivity|intros g [A [B C]]|intros q k N];

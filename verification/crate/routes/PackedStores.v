@@ -1,4 +1,4 @@
-From Machine.core Require Bits.
+From Machine.core Require Bits Encode.
 From Coq Require Import List ZArith Lia.
 From Machine Require sym.cursors.CursorSegment.
 From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.cursors.WordSemantics sym.regions.WordBounds
@@ -21,19 +21,19 @@ Inductive op :=
 
 Definition width v:=match v with
  | Rearrange p=>PermutationBlock.width p
- | Move d a=>length (Instructions.encode(d,Instructions.Copy a))
- | Select d i b=>length(QwordRegister.encoding(Permute2 d i b))
- | MaskSub d k a b=>length(MaskedResult.encode 0 (MaskedResult.Subtract d k a b))
+ | Move d a=>length (Encode.encode(Instructions.Copy d a))
+ | Select d i b=>length(Encode.encode(Permute2 d i b))
+ | MaskSub d k a b=>length(Encode.encode (MaskedResult.Subtract d k a b))
  | Write w=>VectorOutputs.width w end.
 Definition linked_at text off v:=
  let decoded i:=ScalarBytes.decode (skipn off text)=Some(width v,i) in match v with
- | Rearrange p=>decoded (VectorMove(VectorMoves.Input(PermutationBlock.instruction p)))
- | Move d a=>decoded (QwordOp(Alu(d,Instructions.Copy a)))
- | Select d i b=>decoded (QwordOp(Permute2 d i b))
- | Write w=>decoded (VectorMove(VectorOutputs.native w))
+ | Rearrange p=>decoded (PermutationBlock.instruction p)
+ | Move d a=>decoded (Instructions.Copy d a)
+ | Select d i b=>decoded (Permute2 d i b)
+ | Write w=>VectorOutputs.sound w=true /\ decoded (VectorOutputs.native w)
  | MaskSub d k a b=>let cmd:=MaskedResult.Subtract d k a b in
-    let bs:=MaskedResult.encode (Z.of_nat off) cmd in
-    MaskedResult.assemble (Z.of_nat off) [cmd]=Some bs /\
+    let bs:=Encode.encode cmd in
+    MaskedResult.assemble [cmd]=Some bs /\
     firstn (width v) (skipn off text)=bs
  end.
 Fixpoint image text off ops:=match ops with []=>True | v::tail=>
@@ -56,7 +56,7 @@ Definition effect s ks v:=match v with
  | Write _=>s end.
 Definition apply_op o off s ks v := let t:=effect s ks v in with_words t (regs t) (replay (mem s) (stores o off s v)).
 Lemma gprs s ks v : regs(effect s ks v)=regs s.
-Proof. destruct v as [[]| | | |];reflexivity. Qed.
+Proof. destruct v as [[[]|]| | | |];reflexivity. Qed.
 
 Definition span o len := 0<=o /\ o+Z.of_nat len<=2^64.
 Lemma next_bound off ops : (off<=stop off ops)%nat.
@@ -74,22 +74,26 @@ Proof.
  destruct v as [perm|d a|d i b|d k a b|w] eqn:V.
  4:{ pose proof (proj1 (CursorSegment.current Image Acc)) as Map.
      set (cmd:=MaskedResult.Subtract d k a b);destruct Link as [Asm Bytes].
-     set (bs:=MaskedResult.encode (Z.of_nat off) cmd) in *.
+     set (bs:=Encode.encode cmd) in *.
      assert (Mapped:mapped (mem(machine p)) (ip p) bs) by
        (rewrite PC;apply MaskTransfer.subimage with (text:=text);[exact Map|exact (Nat.lt_le_incl _ _ Bound)|exact Bytes]).
      set (t:=effect (machine p) ks (MaskSub d k a b)).
-     assert (Eval:MaskedResult.evaluate o (machine p) ks [cmd]=Some(t,ks)) by reflexivity.
+     assert (Eval:MaskedResult.evaluate o (Z.of_nat off) (machine p) ks [cmd]=Some(t,ks)) by reflexivity.
      pose proof(MaskedResult.mapped_block o (Z.of_nat off) [cmd] p ks bs t ks PC Asm Mapped Eval
        ltac:(rewrite PC;change (length bs) with (width (MaskSub d k a b));unfold MemoryGeometry.fits64;lia)) as Run.
      eexists;split;[exact Run|];cbn [ip machine log];split.
      - change (length bs) with (width (MaskSub d k a b));rewrite PC,Nat2Z.inj_add;rewrite word_fits;[ring|unfold word64;lia].
-     - split;[exact Acc|split;[apply (proj2(proj2(proj2(MaskedResult.stable _ _ _ _ _ _ Eval)))),W|]].
+     - split;[exact Acc|split;[apply (proj2(proj2(proj2(MaskedResult.stable _ _ _ _ _ _ _ Eval)))),W|]].
        split;[reflexivity|symmetry;apply app_nil_r]. }
  all: assert (One:run 1 (ScalarBytes.fetch o text) (State(Running(Z.of_nat off)) (machine p) (LinkedRun.carry p))=
         Some(State(Running(Z.of_nat off+Z.of_nat(width v))) (apply_op o off (machine p) ks v) (LinkedRun.carry p),stores o off (machine p) v))
    by (subst v; cbn [run ScalarBytes.fetch loc cpu_state cf];
-       rewrite (proj2(Z.ltb_ge _ _) (Nat2Z.is_nonneg off)),Nat2Z.id;unfold linked_at in Link;rewrite Link;
-       first [reflexivity|destruct perm;reflexivity|destruct w as [src reg disp [|[]]];reflexivity]).
+       rewrite (proj2(Z.ltb_ge _ _) (Nat2Z.is_nonneg off)),Nat2Z.id;unfold linked_at in Link;
+       first [rewrite Link;first [reflexivity|destruct perm as [[] ? ? ?|? ? ? ?];reflexivity]|
+         destruct Link as [Base Link];unfold VectorOutputs.sound in Base;apply Nat.ltb_lt in Base;rewrite Link;
+         destruct w as [src reg disp [|[]]];cbn [VectorOutputs.base] in Base;unfold VectorOutputs.native;
+         cbn [VectorOutputs.piece VectorOutputs.source VectorOutputs.base VectorOutputs.displacement];
+         rewrite ?step_Output,?step_Extract by exact Base;reflexivity]).
  all: destruct(CursorSegment.checked Image (fun _ H=>H) (conj Acc W) PC One ltac:(subst v;exact Safe)) as [Step [[Paid WF] _]];
       subst v;eexists;split;[unfold exec_one;rewrite Step;reflexivity|];
       split;[cbn [ip finish absolute loc];rewrite Nat2Z.inj_add;ring|split;[exact Paid|split;[exact WF|split;reflexivity]]].
@@ -151,9 +155,9 @@ Lemma apply_words o off s ks v : well_formed s -> well_formed (apply_op o off s 
 Proof.
  intro W;destruct v as [p|d a|d i b|d k a b|w].
  - destruct p;apply indexed_words,W.
- - exact (qword_wf 0 s (Alu(d,Instructions.Copy a)) _ W eq_refl).
+ - exact (qword_wf 0 s (Instructions.Copy d a) _ W eq_refl).
  - exact (qword_wf 0 s (Permute2 d i b) _ W eq_refl).
- - exact ((proj2(proj2(proj2(MaskedResult.stable o [MaskedResult.Subtract d k a b] s ks _ _ eq_refl)))) W).
+ - exact ((proj2(proj2(proj2(MaskedResult.stable o [MaskedResult.Subtract d k a b] 0 s ks _ _ eq_refl)))) W).
  - apply commit_words;[exact W|intros;apply ByteRanges.word_byte_bound].
 Qed.
 From Machine Require sym.cursors.CursorProgram sym.cursors.CursorPath.

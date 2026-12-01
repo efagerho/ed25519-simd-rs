@@ -42,7 +42,7 @@ Proof.
  destruct (CoreRun.run _ _ _ _ _ Place p ret out c bank R Images W SP Rel
     ltac:(change (Bits.w64 (ip p)=Bits.w64(slide+wrapper_pc));now rewrite PC)) as (n & t & Native & _ & End).
  destruct (StoreEvents.history _ _ _ _ (writable sc pad pt) (mem(machine p)) (mem out)
-    (Access.run_erases _ _ _ _ _ Native) (fun x H=>proj1(CoreRun.permits sc pad pt x) H)
+    (Permissions.run_erases _ _ _ _ _ Native) (fun x H=>proj1(CoreRun.permits sc pad pt x) H)
     (Related.rd_mem _ _ _ _ W Rel) (Related.rd_mem _ _ _ _ WF End)) as (ws & Safe & Replay).
  set(q:=Cursor ret out None (log p++ws)).
  exists q;constructor;try exact WF;try exact Reduced;try exact Math;try exact T;try exact Kept.

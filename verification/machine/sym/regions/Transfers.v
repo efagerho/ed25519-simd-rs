@@ -45,7 +45,7 @@ Definition stack_bytes loc es s := fold_left (fun flat e => match e with
   | Push a target => write_bytes flat (address_of loc a) 8 (word_byte (pc_word loc target))
   | _ => flat end) es (byte s).
 
-Definition exit_line e := option_map (fun i => (length (encode i), i)) (hd_error (exit_instrs e)).
+Definition exit_line (e : option instr) := option_map (fun i => (length (encode i), i)) e.
 Definition exit_offset next e := next - Z.of_nat (length (exit_bytes e)).
 Definition decoded images next e := match exit_line e with
   | None => True | Some ni => fetch images (exit_offset next e) = Some ni end.
@@ -73,7 +73,7 @@ Proof.
   intros L PC D E. unfold decoded in D. rewrite L in D.
   cbn [Step.run]. rewrite (fetch_step _ _ _ _ _ _ _ Im PC D).
   assert (N : length (exit_bytes e) = n).
-  { destruct e; cbn [exit_line exit_instrs exit_bytes hd_error option_map flat_map] in L |- *;
+  { destruct e; cbn [exit_line exit_instrs exit_bytes option_map flat_map] in L |- *;
       try discriminate; injection L as <- <-; now rewrite app_nil_r. }
   unfold exit_offset. rewrite N. replace (code_base loc + (next - Z.of_nat n) + Z.of_nat n)
     with (code_base loc + next) by ring. now rewrite E.
@@ -82,7 +82,7 @@ Qed.
 Definition returned es c t :=
   rip t = w64 (pc_word loc (Blocks.rip c)) /\ registers loc (Blocks.gpr c) t /\ flags c t /\
   (forall x, byte t x = stack_bytes loc es s x) /\
-  vecs t = vecs s /\ kmasks t = kmasks s /\ cf t = cf s.
+  (forall z j, lane t z j = lane s z j) /\ (forall k j, kbit t k j = kbit s k j) /\ cf t = cf s.
 
 Definition pushed s a word := with_mem s
   (write_mem (mem s) (address_of loc a) 8 (byte_of word)).
@@ -139,7 +139,8 @@ Proof.
       returned [] (Control (At target) (Blocks.gpr c) (Blocks.zf c) (return_memory c)) t).
   { intros i target L E. eexists; split; [eapply one_step; eassumption|].
     unfold returned. cbn [Blocks.rip Blocks.gpr Blocks.zf pc_word]. repeat split; try reflexivity; assumption. }
-  destruct e; cbn [transfer_recorded] in T.
+  pose proof (transfer_exit_shape _ _ _ _ _ T) as S.
+  destruct S as [|disp|disp| | | |disp|short disp]; cbn [transfer_recorded] in T.
   - injection T as <- <-. exists s; split; [reflexivity|].
     unfold returned. cbn [Blocks.rip pc_word]. split; [|repeat split; try assumption; reflexivity].
     unfold exit_offset in PC. cbn [exit_bytes exit_instrs flat_map length Z.of_nat] in PC.
@@ -184,14 +185,13 @@ Proof.
   - destruct (Blocks.zf c) as [b|] eqn:Z; [|discriminate]. injection T as <- <-.
     apply Jump with (i:=JCC CondE true disp); [reflexivity|].
     cbn [exec holds]. rewrite (F b Z). destruct b; cbn [option_map]; now rewrite ?Z.add_assoc.
-  - injection T as <- <-. apply Jump with (i:=JMP true disp); [reflexivity|cbn [exec]; now rewrite Z.add_assoc].
-  - injection T as <- <-. apply Jump with (i:=JMP false disp); [reflexivity|cbn [exec]; now rewrite Z.add_assoc].
+  - injection T as <- <-. apply Jump with (i:=JMP short disp); [reflexivity|cbn [exec]; now rewrite Z.add_assoc].
 Qed.
 End Exit.
 
 Definition exits p := flat_map (fun section => match section with
   | Code b => [(after p b, terminator b)] | Padding _ => [] end) (sections p).
-Definition actual raw (x : Z * exit) := match exit_line (snd x) with
+Definition actual raw (x : Z * option instr) := match exit_line (snd x) with
   | Some _ => fetch [(0,raw)] (exit_offset (fst x) (snd x)) | None => None end.
 Definition certificate p raw := map (actual raw) (exits p) = map (fun x => exit_line (snd x)) (exits p).
 

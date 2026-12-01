@@ -4,6 +4,7 @@ From Machine Require Import sym.regions.Blocks sym.regions.FlatMemory sym.region
 From Machine.core Require Import Bits State.
 From Machine.core.theory Require Import Basics Images.
 From Machine Require Import sym.regions.Transfers sym.regions.Operations sym.regions.RegionABI.
+From Machine Require sym.regions.RegionRun.
 From Ed25519Simd Require Import PointFrame.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -19,16 +20,18 @@ Proof. unfold entry_rsp; change (reg s RSP-1288-pad s+1288+pad s=reg s RSP);ring
 Lemma readonly_point loc gap raw : point_placement loc (Z.of_nat (length raw)) gap ->
   readonly (code_base loc) [(0,raw)] (policy loc gap).
 Proof.
-  intros [Padding [_ [_ [_ [_ [_ [_ [_ [_ [P S]]]]]]]]]]. pose proof (padding_range _ Padding).
+  intros [Padding [_ [_ [_ [_ [_ [_ [_ [P S]]]]]]]]]. pose proof (padding_range _ Padding).
   apply buffers_readonly; unfold disjoint,entry_rsp in *;lia.
 Qed.
 
-Lemma alignment_point s cache size :
-  point_placement (location s cache) size (pad s) -> cache mod 64=0 ->
-  forall c op, alignment (location s cache) c op.
+(* The point routines keep RSP and RBP in the scratch frame, so aligning RSP
+   depends on the frame origin alone. *)
+Lemma aligned_point p l loc size gap c : point_placement loc size gap ->
+  forallb RegionRun.keeps_stack (RegionRun.sites p)=true -> RegionRun.stack_regs scratch c=true ->
+  forall fuel, RegionRun.aligned_path loc p l fuel c.
 Proof.
-  intros [_ [_ [Point [_ [Frame _]]]]] Cache c op. destruct op; try exact Logic.I.
-  intros [|[|[|r]]] d _; [exact Frame|exact Point|exact Cache|reflexivity].
+  intros [_ [_ [_ [Frame _]]]] Keep Regs fuel.
+  exact (RegionRun.stack_aligned p scratch loc Keep Frame l fuel c Regs).
 Qed.
 
 Lemma point_slots extra loc size gap :
@@ -36,7 +39,7 @@ Lemma point_slots extra loc size gap :
   point_placement loc size gap -> forall a, return_ok (point_layout extra) a=true ->
   w64 (address_of loc a)=address_of loc a.
 Proof.
-  intros Extra [Pad [_ [_ [Frame [Align _]]]]] [r d].
+  intros Extra [Pad [_ [Frame [Align _]]]] [r d].
   unfold return_ok,access,point_layout;cbn [fst snd]. rewrite andb_true_iff,Z.eqb_eq. intros [Mod P].
   destruct (r =? scratch)%nat eqn:R.
   2: { destruct ((r =? point)%nat && _ && _); [discriminate|]. specialize (Extra r (d/64)).
@@ -63,7 +66,7 @@ Lemma row_span loc gap size extra a : point_placement loc size gap ->
  vector_in scratch 1280 a \/ vector_in point 1280 a ->
  RegionAccess.G.span_ok (RegionAccess.in_regions (read_regions loc gap extra)) (address_of loc a) 64=true.
 Proof.
- intros [Pad [Point [_ [Stack _]]]] [S|P].
+ intros [Pad [Point [Stack _]]] [S|P].
  - destruct a as [r d];destruct S as [R [L [H _]]];cbn [fst snd] in *;subst r.
    pose proof (padding_range _ Pad). unfold address_of;cbn [fst snd].
    eapply RegionAccess.span_region with (base:=origin loc scratch-16) (size:=1312+gap);
@@ -77,7 +80,7 @@ Lemma permitted_reads loc gap raw extra l c : point_placement loc (Z.of_nat(leng
  RegionAccess.vectors loc l (RegionAccess.in_regions (read_regions loc gap extra)) ->
  RegionAccess.covers loc l raw (RegionAccess.pop_region loc c (writable_byte loc gap)) (permissions loc gap raw extra).
 Proof.
- intros [Pad [Point [_ [Stack _]]]] Entry Vector;pose proof (padding_range _ Pad).
+ intros [Pad [Point [Stack _]]] Entry Vector;pose proof (padding_range _ Pad).
  apply RegionAccess.covers_initial;[exact Vector| |].
  - intros a v;rewrite Entry;eapply RegionAccess.single_return.
    eapply RegionAccess.span_region with (base:=origin loc scratch-16) (size:=1312+gap);

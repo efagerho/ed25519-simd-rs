@@ -13,7 +13,7 @@ Local Ltac preserve_known :=
 Lemma op_known p l c op mid es : known_registers c ->
  exec_op p l c op=Some(mid,es) -> known_registers mid.
 Proof.
- intros K;destruct op;cbn [exec_op];repeat match goal with
+ intros K;destruct op;cbn [exec_op];[intro E;scalar_forms E|];repeat match goal with
  | |- context [match ?v with _ => _ end] => destruct v eqn:?
  end;try discriminate;unfold known_registers in K;preserve_known.
  apply K.
@@ -30,7 +30,8 @@ Qed.
 Lemma transfer_known l c next e last :
  known_registers c -> transfer l c next e=Some last -> known_registers last.
 Proof.
- intros K;unfold known_registers in K;destruct e;unfold transfer,transfer_recorded;
+ intros K T;pose proof (transfer_exit _ _ _ _ _ T) as S;revert T;
+ unfold known_registers in K;destruct S;unfold transfer,transfer_recorded;
  cbn beta iota zeta;repeat match goal with
  | |- context [match ?v with _ => _ end] => destruct v eqn:?
  end;try discriminate;preserve_known.

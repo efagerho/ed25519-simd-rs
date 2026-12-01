@@ -40,8 +40,9 @@ Apply the [crate audit procedure](../README.md#what-to-audit) to this symbol.
 
 ## What the theorem guarantees
 
-RDI points to an exclusive, initialized, 64-byte-aligned `WidePoint` occupying
-1,280 bytes. X, Y, Z and T start at offsets 0, 320, 640 and 960. Each coordinate
+RDI points to an exclusive, initialized `WidePoint` occupying 1,280 bytes.
+The theorem does not require the point to be 64-byte aligned: the routine
+uses unaligned moves on it and aligns only its own frame. X, Y, Z and T start at offsets 0, 320, 640 and 960. Each coordinate
 has five vectors of eight little-endian qwords. Limb `i` of lane `j` has
 offset `64*i + 8*j` within its coordinate and weight `2^(51*i)`.
 

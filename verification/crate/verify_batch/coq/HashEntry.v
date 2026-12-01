@@ -12,7 +12,7 @@ Import ListNotations. Local Open Scope Z_scope.
 Definition callee:=Sha512Challenge.ObjectBytes.address.
 Definition path pc:list line:=
  (ltac:(InstructionRoute.decoded_lines Image.local_code 415%nat 6%nat) : list line) ++
- [(453,5%nat,CallRelative (callee-(pc+458)))].
+ [(453,5%nat,Instr.CALL (callee-(pc+458)))].
 Definition arguments:=Eval vm_compute in
  match BlockWalk.decode_block 9 [(0,Image.local_code)] 393 with Some ops=>ops|None=>[] end.
 Definition call pc:=arguments++[(5%nat,Instr.CALL (callee-(pc+458)))].

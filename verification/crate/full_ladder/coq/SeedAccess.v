@@ -2,7 +2,7 @@
    registers stay fixed as vector results are carried or stored. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
-From Machine.core.theory Require Access BlockAccess BlockWalk Images Reads Policy Basics.
+From Machine.core.theory Require Permissions BlockAccess BlockWalk Images Reads Policy Basics.
 From Machine Require Import sym.cursors.LinkedCalls sym.regions.MemoryGeometry.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.FullLadder Require Import LinkedBytes Program Seed Native Audit LoopFrame LoopAccess.
@@ -43,7 +43,7 @@ Proof.
 Qed.
 
 Local Lemma checked_op slide s i : placement slide s -> accepted i=true -> forall c next,
- bases s c -> Access.data_allowed (G.readable (permissions slide s)) c next i /\
+ bases s c -> Permissions.data_allowed (G.readable (permissions slide s)) c next i /\
  forall u,Step.exec (writes s) i next c=Some u -> bases s u.
 Proof.
  intros P OK c next Base;destruct i;cbn [accepted source] in OK;try discriminate.
@@ -52,8 +52,8 @@ Proof.
  | (match ?g with _=>_ end)=_ => destruct g;try discriminate
  end.
  all: split.
- all: try solve [unfold Access.data_allowed;cbn [G.operand_reads];intros ? ? []].
- all: try solve [unfold Access.data_allowed;cbn [G.operand_reads];apply Access.single_span;apply load_row;assumption].
+ all: try solve [unfold Permissions.data_allowed;cbn [G.operand_reads];intros ? ? []].
+ all: try solve [unfold Permissions.data_allowed;cbn [G.operand_reads];apply Permissions.single_span;apply load_row;assumption].
  all: intros u E;cbn [Step.exec] in E;
  repeat match type of E with
  | context[if ?b then _ else _] => destruct b eqn:?;try discriminate

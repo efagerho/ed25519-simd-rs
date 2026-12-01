@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.regions.MemoryGeometry.
 From Machine.core Require Import State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Images Policy Reads RegisterCalls.
+From Machine.core.theory Require Permissions Basics BlockAccess Images Policy Reads RegisterCalls.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Decode Require ProductAccess DecoderBytes HelperBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -82,7 +82,7 @@ Proof.
    (fun v=>rip v=Bits.w64(bias+(DecoderBytes.address+0xa79)) /\ frame v)).
  { destruct sqrt_fit as [L H];BlockAccess.decode_operands.
    do 5 (apply BlockAccess.invariant_cons;
-    [intros v _;unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+    [intros v _;unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
      unfold DecoderBytes.address,HelperBytes.address in *;rewrite Basics.w64_small by lia;region (bias+HelperBytes.address+0xe20) 40
     |keep|]).
    intros v P;split;[none|intros u E;BlockAccess.successful E;split;[pc|exact P]]. }
@@ -91,18 +91,18 @@ Proof.
    ltac:(rewrite Child;f_equal;cbn [Z.of_nat];ring) A Loads) as (Prelude & Entry & Stack & Saved & Point & Power).
  destruct (ProductAccess.returning bias sp p writes executable ro ltac:(lia) ltac:(intros;region (sp-24) 32)
    link b t (Images.images_after _ _ _ _ _ _ ro Ma Loads) Entry Stack Saved Kernel) as (Body & End & Rest & Same).
- split;[eapply Access.run_append;[exact Push|eapply Access.run_append;eassumption]|].
+ split;[eapply Permissions.run_append;[exact Push|eapply Permissions.run_append;eassumption]|].
  split;[rewrite End;unfold link;f_equal;ring|unfold pointers;rewrite Same,Same by discriminate;auto].
 Qed.
 
-Local Ltac load_literal := unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+Local Ltac load_literal := unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
  rewrite Basics.w64_small by lia;first [solve [region (o+0xb80) 8]|solve [region (o+0xba0) 8]].
 Local Lemma sign_and_y : frag 33 (at_pc 1124) (operand 1340 (point+320)).
 Proof.
  destruct point_fit as [PL PH];destruct literal_fit as [LL LH];block.
  do 32 (apply BlockAccess.invariant_cons;
    [intros s [DI [SI SP]];first [solve [none]|solve [load_literal]|
-      apply Access.masked_qwords_allowed;[discriminate|intros j J Active;unfold ea;cbn [disp_value];
+      apply Permissions.masked_qwords_allowed;[discriminate|intros j J Active;unfold ea;cbn [disp_value];
       rewrite DI,Basics.w64_small by lia;region (point+960) 320]]
    |keep|]).
  intros s P;split;[none|intros t E;BlockAccess.successful E;split;[pc|split;[|exact P]]].
@@ -114,7 +114,7 @@ Local Lemma return_point : frag 14 (at_pc 1345) (fun _=>True).
 Proof.
  destruct literal_fit as [LL LH];destruct stack as [SL SH];block.
  do 13 (apply BlockAccess.invariant_cons;[intros s _;first [solve [none]|load_literal]|keep|]).
- intros s [_ [_ SP]];split;[unfold Access.data_allowed;apply Access.single_span;rewrite SP;region (sp-24) 32|intros;exact I].
+ intros s [_ [_ SP]];split;[unfold Permissions.data_allowed;apply Permissions.single_span;rewrite SP;region (sp-24) 32|intros;exact I].
 Qed.
 
 Theorem tail : frag ticks (at_pc 1076) (fun _=>True).

@@ -47,7 +47,7 @@ Definition advances pc code ro rom:=forall slide entry s b,let a:=slide+pc in le
  CallFrame.sources entry s -> ready entry b s -> rip s=w64(a+732) ->
  exists n t,CoreRounds.G.run (CallFrame.permissions entry code a table) (CallFrame.policy entry) n s=Some t /\ rip t=w64(a+Z.of_nat(CoreFeed.offset+length CoreFeed.bytes)) /\ hashed entry b t /\
  (forall x,x<reg s RSP \/ reg s RSP+512<=x -> byte t x=byte s x).
-Theorem advance pc code ro rom : length rom=832%nat -> Access.encoded_at code 732 Image.padding_ops ->
+Theorem advance pc code ro rom : length rom=832%nat -> Permissions.encoded_at code 732 Image.padding_ops ->
  CompressionEntry.linked pc code ro -> CoreFeed.native pc code ro rom -> advances pc code ro rom.
 Proof.
  intros Size Pad Save Feed slide entry s b a table Layout Text ROM Source [Fr [Count [Off [Chain Words]]]] IP.
@@ -56,7 +56,7 @@ Proof.
    Layout Text ROM Source SP Count Chain (metadata _ _ _ _ _ Layout Fr) Words IP)
    as (n & t & Run & End & Regs & Mem & Mask & Math).
  exists n,t;split.
- { eapply (Access.run_weaken_reads _ (CompressBlock.reads (reg s RSP) table));[|exact Run].
+ { eapply (Permissions.run_weaken_reads _ (CompressBlock.reads (reg s RSP) table));[|exact Run].
    intros x X;apply Bool.orb_true_iff in X as [Area|Area].
    - rewrite SP in Area;eapply CallFrame.stack_read;[| |exact Area];pose proof(CallFrame.stack_below entry);unfold CoreSetup.bp in *;lia.
    - eapply CallFrame.table_read;[| |exact Area];lia. }
@@ -78,5 +78,5 @@ Proof.
  destruct (Init slide entry Layout Text ROM IP) as (n & s & Run & At & Block).
  destruct (Next slide entry s 0%nat Layout Text ROM (CallFrame.after _ _ _ Run) (begin_stream _ _ Block) At)
    as (m & t & Steps & End & Digest & Kept).
- exists (n+m)%nat,t;split;[eapply Access.run_append;eassumption|auto].
+ exists (n+m)%nat,t;split;[eapply Permissions.run_append;eassumption|auto].
 Qed.

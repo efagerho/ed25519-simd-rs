@@ -21,7 +21,7 @@ Definition allowed_write pad c := match c with
 Definition entry_rsp loc pad := origin loc scratch+1288+pad.
 Definition point_placement loc size pad :=
  permitted_padding pad /\
- fits64 (origin loc point) 1280 /\ origin loc point mod 64=0 /\
+ fits64 (origin loc point) 1280 /\
  fits64 (origin loc scratch-16)(1312+pad) /\ origin loc scratch mod 64=0 /\
  fits64 (code_base loc) size /\ 0<=caller_pc loc<2^64 /\
  ~(code_base loc<=caller_pc loc<code_base loc+size) /\
@@ -59,11 +59,11 @@ Proof.
 Qed.
 Lemma caller_byte_protected loc size pad k : point_placement loc size pad ->0<=k<8 ->
  ~writable_byte loc pad(entry_rsp loc pad+k).
-Proof. intros[Pad[_[_[_[_[_[_[_[OS _]]]]]]]]]K;pose proof(padding_range _ Pad);unfold disjoint in OS;unfold writable_byte,entry_rsp in *;lia. Qed.
+Proof. intros[Pad[_[_[_[_[_[_[OS _]]]]]]]]K;pose proof(padding_range _ Pad);unfold disjoint in OS;unfold writable_byte,entry_rsp in *;lia. Qed.
 Lemma placement_alignment loc size pad : point_placement loc size pad ->
  Z.land(entry_rsp loc pad-8)(-64)-1280=origin loc scratch.
 Proof.
- intros[Pad[_[_[_[Aligned _]]]]].
+ intros[Pad[_[_[Aligned _]]]].
  unfold entry_rsp;replace(origin loc scratch+1288+pad-8)with(origin loc scratch+(1280+pad))by ring.
  rewrite aligned_region_and by exact Aligned.
  destruct Pad as[<- | [<- | [<- | [<- | []]]]];change(origin loc scratch+1280-1280=origin loc scratch);ring.

@@ -4,7 +4,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.MappedFetch sym.cursors.StoreHistory
  sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Machine.core Require Bits State Instr Step.
-From Machine.core.theory Require Access Policy BlockAccess BlockWalk Images Reads Basics.
+From Machine.core.theory Require Permissions Policy BlockAccess BlockWalk Images Reads Basics.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.regions.RegionAccess sym.regions.RegionABI sym.cursors.FetchSim.
 From Ed25519Simd.FullLadder Require Import LinkedBytes Program Operands Audit LoopFrame.
@@ -63,7 +63,7 @@ Proof.
  { intros a bs [Eq|[]];injection Eq as <- <-;rewrite Z.add_0_r;split;[|exact Fit].
    exact (rd_image WF Rel Map). }
  exists n,t;split;[|auto].
- eapply Access.run_weaken with (small:=perm) (inner:=writes s);[|intros;assumption|intros;assumption|apply (Guard _ _ Im (eq_trans PC (f_equal Bits.w64 At)) (Pre _ _ Rel) Run)].
+ eapply Permissions.run_weaken with (small:=perm) (inner:=writes s);[|intros;assumption|intros;assumption|apply (Guard _ _ Im (eq_trans PC (f_equal Bits.w64 At)) (Pre _ _ Rel) Run)].
  intros x Own;apply Loan;unfold writes,RegionABI.buffers_policy in Own;cbn [State.writable] in Own;
  now rewrite Bool.orb_true_iff,!RegionABI.between_spec in Own.
 Qed.
@@ -90,9 +90,9 @@ Local Ltac register_values :=
    rewrite Reads.reg_set_reg_same | rewrite Reads.reg_set_reg_other by discriminate |
    rewrite Basics.w64_idem].
 Local Ltac stack_operand P BP :=
- unfold Access.data_allowed;cbn [G.operand_reads];
+ unfold Permissions.data_allowed;cbn [G.operand_reads];
  first [solve [intros a n []] |
-   apply Access.single_span;unfold Step.ea;cbn [Instr.tuple Step.disp_value];
+   apply Permissions.single_span;unfold Step.ea;cbn [Instr.tuple Step.disp_value];
    register_values;rewrite BP;
    repeat match goal with |- context [Bits.w64 ?v] => rewrite (Basics.w64_small v ltac:(lia)) end;
    apply (stack_span _ _ P);cbn [Z.of_nat];lia].
@@ -120,7 +120,7 @@ Proof.
  { apply Policy.some_inj in E;subst u;rewrite Reads.reg_with_pc,Reads.reg_set_reg_same.
    unfold Step.ea;cbn [Instr.tuple Step.disp_value];rewrite Basics.w64_idem,BP,Basics.w64_small by lia;ring. }
  clear E. do 6 (eapply BlockAccess.pop_reads;[discriminate|eassumption|lia|apply (stack_span _ _ P);cbn [Z.of_nat];lia|intros ? ?]).
- split;[unfold Access.data_allowed;cbn [G.operand_reads];apply Access.single_span;match goal with H:State.reg ?c State.RSP=_ |- context[State.reg ?c State.RSP] =>rewrite H end;
+ split;[unfold Permissions.data_allowed;cbn [G.operand_reads];apply Permissions.single_span;match goal with H:State.reg ?c State.RSP=_ |- context[State.reg ?c State.RSP] =>rewrite H end;
     apply (stack_span _ _ P);cbn [Z.of_nat];lia|intros;exact I].
 Qed.
 
@@ -176,6 +176,6 @@ Proof.
  intros P Bound c t Im PC [BP Count] Run.
  destruct (Policy.run_prefix _ _ _ _ _ Run) as (u & First & Tail).
  destruct (step_branch _ _ _ _ _ P Im PC BP Count Bound First) as [Into [At Frame]].
- eapply Access.run_append;[exact Into|].
+ eapply Permissions.run_append;[exact Into|].
  eapply (step_tail _ _ (count=?1) P);[eapply Images.images_after;[apply immutable,P|exact Im|exact First]|exact At|exact Frame|exact Tail].
 Qed.

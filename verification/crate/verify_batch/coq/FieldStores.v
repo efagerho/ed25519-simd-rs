@@ -24,7 +24,7 @@ Proof.
  intros Site Route D Al PC Acc W DI;pose proof Site as [P I];set (a:=point e sig) in *.
  destruct(scratch_ok _ P) as [[Lo Hi] Align];assert (A:a mod 64=0) by (apply point_aligned,Align).
  destruct(AlignedRows.stores (base bias) _ 5 pc 0 7 delta (a+delta) (machine p) (LinkedRun.carry p)
-   Route ltac:(now rewrite DI) ltac:(rewrite Z.add_mod,A,Al by lia;reflexivity)
+   Route ltac:(lia) ltac:(now rewrite DI) ltac:(rewrite Z.add_mod,A,Al by lia;reflexivity)
    ltac:(unfold fits64,a,point,point_offset;destruct sig;change (Z.of_nat 5) with 5;lia)
    ltac:(intros i j N J;exact (proj1(proj2 W) j i J))) as [v [ws [Run [G [V [_ [Safe Rows]]]]]]].
  assert (Allowed:confined (writable e) ws).

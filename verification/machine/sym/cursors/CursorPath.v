@@ -85,6 +85,6 @@ Proof.
        split;[eapply returning_wf;eassumption|eapply returning_memory;[exact (proj2 Paid)|exact Run]]. }
    destruct One as [k [u [One [U [At [Wq Q]]]]]].
    destruct (IH Safe (conj QSafe Q) Wq ks u U At) as [n [v [Run' End]]].
-   exists (k+n)%nat,v;split;[eapply BlockWalk.run_app;eassumption|exact End].
+   exists (k+n)%nat,v;split;[eapply Policy.run_append;eassumption|exact End].
 Qed.
 End Path.

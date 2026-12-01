@@ -21,7 +21,7 @@ Proof.
    destruct (source_regions _ _ Place _ _ R) as [_ Away];fold sp in Away;unfold disjoint in *;lia. }
  constructor.
  - change (fits64 b 3520);unfold fits64 in *;lia.
- - apply (LadderStep.Audit.cache_aligned _ _ _ _ _ (Native.ladder_placement _ _ _ (child_layout _ _ Place))).
+ - apply (Native.cache_aligned _ _ _ (child_layout _ _ Place)).
  - change (fits64 (slide+LinkedBytes.stage_pc) (Z.of_nat(length StageRound.ObjectBytes.symbol_bytes)) /\ disjoint b 3520 (slide+LinkedBytes.stage_pc) (Z.of_nat(length StageRound.ObjectBytes.symbol_bytes))).
    destruct (loaded_images _ _ Place _ _ (or_intror (or_introl eq_refl))) as [Fit [_ Away]].
    split;[exact Fit|fold sp in Away;unfold disjoint in *;lia].

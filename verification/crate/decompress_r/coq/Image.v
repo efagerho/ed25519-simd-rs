@@ -8,7 +8,7 @@ Import ListNotations. Local Open Scope Z_scope.
 
 (* Offsets within each symbol. The cross-symbol call uses the actual ELF VAs. *)
 Definition call pc dst := [0xe8] ++ Bits.le_bytes 4 (dst-pc-5).
-Definition vectors := flat_map Instructions.encode.
+Definition vectors := flat_map Encode.encode.
 Definition field_rows (store:bool) start base offset :=
  flat_map (fun i=>let a:=VectorMoves.core_mem 64 (Z.to_nat base) (offset+64*Z.of_nat i) in
    Encode.encode (if store then Instr.VMOVstore true a 0 (start+i)%nat

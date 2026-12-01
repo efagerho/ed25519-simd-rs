@@ -23,14 +23,14 @@ Qed.
 
 (* Consecutive callees may have different read and execute permissions.
    Compose their checked runs while carrying the same scatter result. *)
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 Lemma checked_prefix {window:BatchWindow.t} first last writes pol bias pc e n s u :
  Machine.core.Access.run first writes n s=Some u ->
  by_run (Machine.core.Access.run last writes) pol bias pc e u ->
- by_run (Machine.core.Access.run (Access.join first last) writes) pol bias pc e s.
+ by_run (Machine.core.Access.run (Permissions.join first last) writes) pol bias pc e s.
 Proof.
  intros First (m & t & p & ks & prior & mask & Last & End).
- exists (n+m)%nat,t,p,ks,prior,mask;split;[eapply Access.run_join;eassumption|exact End].
+ exists (n+m)%nat,t,p,ks,prior,mask;split;[eapply Permissions.run_join;eassumption|exact End].
 Qed.
 
 Lemma weaken {window:BatchWindow.t} inner outer writes pol bias pc e s :
@@ -40,5 +40,5 @@ Lemma weaken {window:BatchWindow.t} inner outer writes pol bias pc e s :
  by_run (Machine.core.Access.run outer writes) pol bias pc e s.
 Proof.
  intros Fetch Read (n & t & p & ks & prior & mask & Run & End).
- exists n,t,p,ks,prior,mask;split;[eapply Access.run_weaken_permissions;eassumption|exact End].
+ exists n,t,p,ks,prior,mask;split;[eapply Permissions.run_weaken_permissions;eassumption|exact End].
 Qed.

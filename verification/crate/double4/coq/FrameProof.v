@@ -19,7 +19,7 @@ Proof.
 Qed.
 Lemma placement_separates loc size pad : valid_placement loc size pad -> separated loc(allowed_write pad)(mapped pad).
 Proof.
- intros[Pad[_[_[_[_[_[_[_[OS _]]]]]]]]] w s W S.
+ intros[Pad[_[_[_[_[_[_[OS _]]]]]]]] w s W S.
  pose proof(padding_range _ Pad)as PB.
  destruct w as[w|w],s as[s|s];cbn [allowed_write] in W.
  - apply mapped_vector in S;destruct W as[O|A];destruct S as[T|U];

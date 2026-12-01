@@ -95,8 +95,6 @@ Proof.
      + constructor.
        * cbv [PointFrame.permitted_padding In];tauto.
        * destruct Aligned as [k ->];replace (64*k-4160-1344) with (0+(k-86)*64) by ring;now rewrite Z.mod_add by lia.
-       * destruct Aligned as [k ->];rewrite Z.mul_comm;apply Z.mod_mul;lia.
-       * destruct Aligned as [k ->];replace (64*k-4160) with (0+(k-65)*64) by ring;now rewrite Z.mod_add by lia.
        * unfold fits64,Rows.frame,sp in *;lia.
        * unfold fits64,Rows.frame,sp in *;lia.
        * unfold fits64,Rows.frame,sp in *;lia.
@@ -105,6 +103,8 @@ Proof.
        * unfold disjoint;lia.
        * intros a n I;destruct (Code a n (or_intror (or_intror I))) as [Fit Sep];split;[exact Fit|].
          unfold disjoint,Rows.frame,sp in *;lia.
+     + destruct Aligned as [k ->];rewrite Z.mul_comm;apply Z.mod_mul;lia.
+     + destruct Aligned as [k ->];replace (64*k-4160) with (0+(k-65)*64) by ring;now rewrite Z.mod_add by lia.
      + intros kind Kind;destruct (direct_site _ Kind) as [Site Away].
        destruct (Code _ _ (or_introl eq_refl)) as [[Lo Hi] _].
        unfold Native.continuation,BitWords.word64 in *;split;lia.

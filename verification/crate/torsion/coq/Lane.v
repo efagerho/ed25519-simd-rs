@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia Ring Bool.
-From Machine Require Import sym.masks.MaskTrace sym.masks.CircuitFacts.
+From Machine Require Import sym.masks.MaskTrace sym.masks.LowerVector.
 From ProofArithmetic Require Import Expressions.
 From Curve25519 Require Import Field Radix51 Edwards Torsion.
 From Ed25519Simd Require Import Wide51.

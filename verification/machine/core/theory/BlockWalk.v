@@ -103,14 +103,6 @@ Proof.
       * exact Run.
 Qed.
 
-Lemma run_app pol n : forall m s u t, run pol n s = Some u ->
-  run pol m u = Some t -> run pol (n + m) s = Some t.
-Proof.
-  induction n as [|n IH]; intros m s u t H R.
-  - injection H as <-. exact R.
-  - cbn [Nat.add run] in *. destruct (step pol s); [eapply IH; eassumption|discriminate].
-Qed.
-
 Definition bytes (code : list instruction) :=
   fold_right (fun ni n => Z.of_nat (fst ni) + n) 0 code.
 
@@ -166,7 +158,7 @@ Proof.
       Step.run pol k s = Some t /\ matches outer t = true).
   { intros stack H. destruct (walk f width pol slide images outer stack u) as [[n v]|] eqn:R; [|discriminate].
     injection H as <- <-. destruct (IH stack u n v (images_after _ _ _ _ _ _ Out Im First) R) as [Run End].
-    split; [eapply run_app; eassumption|exact End]. }
+    split; [eapply Policy.run_append; eassumption|exact End]. }
   destruct (snd (last code (O,VZEROUPPER))); try solve [eapply Continue; exact W].
   destruct stk as [|m ms]; cbn beta iota in W.
   - destruct (matches outer u) eqn:M; [|discriminate]. injection W as <- <-. auto.

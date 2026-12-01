@@ -12,8 +12,8 @@ Section Circuit.
 Variables (r:nat->Z) (ks:nat->bool) (acc:Z) (rd:Z->Z) (t:Z).
 Let ops:=compare_order t++bias_words.
 Let start:=Lane r ks acc.
-Let compared:=fold_left (step_for_bit true true rd) (compare_order t) start.
-Let st:=fold_left (step_for_bit true true rd) ops start.
+Let compared:=fold_left (item_step_for_bit true true rd) (compare_order t) start.
+Let st:=fold_left (item_step_for_bit true true rd) ops start.
 Let ok:=below (r 8%nat) (r 9%nat) (r 10%nat) (r 11%nat) (rd t) (rd (t+8)) (rd (t+24)).
 Local Lemma flag_value : mask compared 1%nat=ok.
 Proof.
@@ -27,12 +27,12 @@ Proof.
  split;[exact flag_value|].
  intros i I. unfold st,ops;rewrite fold_left_app;fold compared.
  assert (Pack:forall (v:lane) n,(n<4)%nat ->
-   zmm (fold_left (step_for_bit true true rd) bias_words v) n=
+   zmm (fold_left (item_step_for_bit true true rd) bias_words v) n=
    if mask v 1%nat then output_word (zmm v 8%nat) (zmm v 9%nat) (zmm v 10%nat) (zmm v 11%nat) n else B)
    by (intros v [|[|[|[|n]]]] N;try lia;reflexivity).
  rewrite Pack,flag_value by assumption;reflexivity.
 Qed.
-Lemma high_mask_clear word_bit : mask (fold_left (step_for_bit false word_bit rd) ops start) 1%nat=false.
+Lemma high_mask_clear word_bit : mask (fold_left (item_step_for_bit false word_bit rd) ops start) 1%nat=false.
 Proof. destruct word_bit;reflexivity. Qed.
 End Circuit.
 
@@ -41,15 +41,16 @@ Definition selected s j := if accepted s j then scalar s j else 0.
 
 Section Run.
 Context {entry pc n ro slide} (P:placement entry pc n (slide+ro)) (W:well_formed entry).
-Variable incoming:nat->nat->bool.
+Variables (incoming:nat->nat->bool) (code:Z).
 Let rd t:=read_word (mem entry) (word (slide+t)).
 Hypothesis literals: rd ro=l0 /\ rd (ro+8)=l1 /\ rd (ro+24)=l3.
 Lemma lane_result j : (j<8)%nat ->
- let state:=lanes ro slide entry incoming j in
+ let state:=lanes code ro slide entry incoming j in
  mask state result_mask=accepted entry j /\
  forall i,(i<4)%nat -> zmm state i=chunk (selected entry j+bias 64) i.
 Proof.
- intro J;unfold lanes,MaskedWords.execute,MaskedWords.step;rewrite (proj2 (Nat.ltb_lt _ _) J), (proj2 (Nat.ltb_lt j 16) ltac:(lia)).
+ intro J;unfold lanes,block,MaskedWords.execute,MaskedWords.run;rewrite run_link by apply sources.
+ rewrite (proj2 (Nat.ltb_lt _ _) J), (proj2 (Nat.ltb_lt j 16) ltac:(lia)).
  pose proof (circuit_words (vectors (loaded entry) j) (incoming j) (regs (loaded entry) 0%nat) rd ro)
    as [M V].
  cbv zeta;change (mem (loaded entry)) with (mem entry);fold rd.
@@ -73,8 +74,11 @@ Proof.
  - rewrite S;apply biased_chunk;auto;apply Bound.
  - now apply rejected_chunk.
 Qed.
-Lemma high_result j : (8<=j)%nat -> mask (lanes ro slide entry incoming j) result_mask=false.
-Proof. intro H;unfold lanes,MaskedWords.execute,MaskedWords.step;rewrite (proj2 (Nat.ltb_ge _ _) H);apply high_mask_clear. Qed.
+Lemma high_result j : (8<=j)%nat -> mask (lanes code ro slide entry incoming j) result_mask=false.
+Proof.
+ intro H;unfold lanes,block,MaskedWords.execute,MaskedWords.run;rewrite run_link by apply sources.
+ rewrite (proj2 (Nat.ltb_ge _ _) H);apply high_mask_clear.
+Qed.
 End Run.
 
 From Machine Require Import sym.packing.ProjectionWords.
@@ -82,10 +86,10 @@ From Machine Require sym.packing.IndexedRegisterWords.
 Lemma input_words s : well_formed s -> well_formed (loaded s).
 Proof. apply IndexedRegisterWords.execute_words. Qed.
 
-Lemma before_pack ro slide s ks : well_formed s -> well_formed (prepared ro slide s ks).
+Lemma before_pack pc ro slide s ks : well_formed s -> well_formed (prepared pc ro slide s ks).
 Proof.
  intros W;pose proof(input_words _ W) as [G [V B]].
- assert (Rows:forall j,(j<8)%nat -> lane_words (lanes ro slide s ks j)).
+ assert (Rows:forall j,(j<8)%nat -> lane_words (lanes pc ro slide s ks j)).
  { intros j J;unfold lanes,MaskedWords.execute;apply masked_code;[split;[apply G|intros;apply V,J]|vm_compute;reflexivity]. }
  split;[intro r|split;[intros j r J|exact B]].
  - unfold prepared;cbn [regs];unfold Packed.update;destruct (r=?0)%nat;[apply (proj1(Rows 0%nat ltac:(lia)))|apply G].

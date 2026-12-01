@@ -59,7 +59,7 @@ Qed.
 Lemma neg_word h i : bounded h -> (i<5)%nat ->
  Bits.vpsubq (2*(radix-if Nat.eqb i 0 then 19 else 1)) (h i) = neg_digits h i.
 Proof.
- intros B I;apply low64_id. pose proof(proj1(neg_digits_ok _ B) i I).
+ intros B I;apply w64_id. pose proof(proj1(neg_digits_ok _ B) i I).
  unfold word64,neg_digits,split in *;lia.
 Qed.
 Lemma row_field k w j pos c i : kernels_ok k -> cache_bounds false w ->

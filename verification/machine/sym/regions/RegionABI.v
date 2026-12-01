@@ -78,7 +78,7 @@ Theorem call p l loc pol (tracked:cell -> Prop) raw (writable_bytes:Z -> Prop) i
   RegionRun.certificate p raw -> readonly (code_base loc) [(0,raw)] pol ->
   addresses loc l -> (forall a, vector_ok l a false=true -> tracked (VectorCell a)) ->
   (forall a, return_ok l a=true -> w64 (address_of loc a)=address_of loc a) ->
-  (forall off c op, In (off,op) (RegionRun.sites p) -> alignment loc c op) ->
+  (forall fuel, RegionRun.aligned_path loc p l fuel (fst initial)) ->
   (forall x, writable_bytes x -> writable pol x=true) ->
   images_ok (code_base loc) [(0,raw)] s ->
   rip s = w64 (pc_word loc (Blocks.rip (fst initial))) ->
@@ -91,8 +91,8 @@ Theorem call p l loc pol (tracked:cell -> Prop) raw (writable_bytes:Z -> Prop) i
     returns_to s t /\ forall x,byte t x=after x.
 Proof.
   intros Cert Out Rows Map Slots Al Allow Im PC PCret Known M Call.
-  destruct (byte_run_with_access p l loc pol tracked raw Cert Out Rows Map Slots Al initial final (byte s) after s writable_bytes
-    (did_return Call) (byte_guarantee Call) Allow Im PC M) as [k [t [Run [Back [_ Final]]]]].
+  destruct (byte_run_with_access p l loc pol tracked raw Cert Out Rows Map Slots initial final (byte s) after s writable_bytes
+    (did_return Call) (byte_guarantee Call) Al Allow Im PC M) as [k [t [Run [Back [_ Final]]]]].
   exists k,t. split; [exact Run|]. split; [|exact (proj2 (proj2 (proj2 Final)))].
   eapply returned_registers; [exact (restored_stack Call)|exact (saved_registers Call)|exact Known|
     exact M|exact Final|exact Back|exact PCret].
@@ -148,7 +148,7 @@ Lemma resume program l loc fuel st p r (execution:nat->State.state->State.state-
  Blocks.returns program l st (RegionCursor.final_state r) -> KnownRegisters.known_registers(fst st) ->
  Related.related (LinkedRun.machine p) (LinkedRun.carry p) bank c ->
  let last:=RegionCursor.final_state r in let q:=RegionCursor.resumed r in
- (exists n t,execution n c t /\ rip t=w64(caller_pc loc) /\ kmasks t=kmasks c /\
+ (exists n t,execution n c t /\ rip t=w64(caller_pc loc) /\ (forall k j,kbit t k j=kbit c k j) /\
    matches loc (fst last) (snd last) (LinkedCalls.mem(LinkedRun.machine q)) t) ->
  exists n t,execution n c t /\ rip t=w64(LinkedRun.ip q) /\
    Related.related (LinkedRun.machine q) (LinkedRun.carry q) bank t.
@@ -157,5 +157,5 @@ Proof.
  destruct (RegionCursor.view _ _ _ _ _ _ _ Exec) as [Out [Carry PC]];fold last q in Out,Carry,PC,Ret,Reached.
  exists n,t;split;[exact Run|split;[now rewrite PC,Ret|]].
  rewrite Out at 1;rewrite Carry;eapply exported;[eapply KnownRegisters.reaches_known;eassumption|exact Match|].
- intros k j;unfold kbit;rewrite Masks;exact (Related.rel_k _ _ _ _ R k j).
+ intros k j;rewrite Masks;exact (Related.rel_k _ _ _ _ R k j).
 Qed.

@@ -21,8 +21,8 @@ Proof. apply GZnZ.zirr; vm_compute; reflexivity. Qed.
    denote the five read-only X limbs. They are never architectural writes. *)
 Inductive linear := Difference | Sum | Twice.
 Definition prefix op := flat_map (fun i => match op with
- | Difference => [(i,Add i (if Nat.eqb i 0 then 30 else 31));(i,Sub i (5+i))]
- | Sum => [(i,Add i (5+i))] | Twice => [(i,Add i i)] end)%nat (seq 0 5).
+ | Difference => [Add i i (if Nat.eqb i 0 then 30 else 31);Sub i i (5+i)]
+ | Sum => [Add i i (5+i)] | Twice => [Add i i i] end)%nat (seq 0 5).
 Definition formula op a b := match op with Difference=>a-b | Sum=>a+b | Twice=>a+a end.
 Definition expression op :=
  let a:=packE V 0 in let b:=packE V 5 in match op with

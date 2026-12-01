@@ -38,7 +38,6 @@ Proof.
    (apply Part;[lia|intros;apply (permits _ P);left;unfold span;lia]).
  assert (Cache:disjoint s 960 (bias+origin) size) by
    (apply Part;[lia|intros;apply (permits _ P);left;unfold span;lia]).
- assert (PA:pt mod 64=0) by apply (point_alignment _ P).
  assert (SA:(s-1344) mod 64=0) by (replace (s-1344) with (s+(-21)*64) by ring;now rewrite Z.mod_add by lia).
  pose proof(continuation _ _ _ I) as Back.
  assert (Away:~(bias+origin<=back bias<bias+origin+size)).

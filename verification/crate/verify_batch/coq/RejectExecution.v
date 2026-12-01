@@ -10,10 +10,10 @@ Definition finish_chunk bias pc text caller :=
  bind (RejectDispatch.scatter_stores bias pc text caller) (fun cont=>
  option_map (classify cont) (RejectFinish.leave (bias+pc) text cont)).
 From Ed25519Simd.VerifyBatch Require BatchWindow LeaveAccess.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Machine Require sym.cursors.CursorProgram.
 
-Definition permissions bias pc text e := Access.join (RejectDispatch.permissions bias pc text e)
+Definition permissions bias pc text e := Permissions.join (RejectDispatch.permissions bias pc text e)
  (LeaveAccess.permissions (bias+pc) text (sp e)).
 Definition guarded bias pc text e p r := forall dst ks c,Image.matches pc dst text ->
  CursorProgram.at_cursor e (writable e) p ks c -> exists n u,
@@ -91,7 +91,7 @@ Proof.
  { intros dst ks c Shape At;destruct (Checked _ _ _ Shape At) as (k & u & Scatter & Mid).
    destruct (LeaveAccess.returned (bias+pc) pc dst text e Shape P Range Apart cont last ks u Exit
      (conj Map Apart) Mid (proj1 Continued) (proj1(proj2 Continued)) End (proj1 Result)) as (v & Tail & Done).
-   exists (k+RejectFinish.exit_steps cont)%nat,v;split;[exact (Access.run_join _ _ _ _ _ _ _ _ Scatter Tail)|].
+   exists (k+RejectFinish.exit_steps cont)%nat,v;split;[exact (Permissions.run_join _ _ _ _ _ _ _ _ Scatter Tail)|].
    unfold classify;destruct (RejectFinish.stopping cont);exact Done. }
  apply classified with (p:=cont) (q:=last);[exact P|exact (proj2(proj2(proj2 Continued)))|exact Kept|exact B|exact Result|exact Stored|exact Words].
 Qed.

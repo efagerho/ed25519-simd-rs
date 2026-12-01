@@ -41,6 +41,10 @@ Definition child_run slide base e entry ip out :=
 
 Record arena slide pt base : Prop := {
  ladder_placement : LA.placement_ok slide (base-1344) 16 pt base;
+ (* The seed and stage code use aligned moves on both buffers; the ladder
+    step itself does not. *)
+ point_aligned : pt mod 64=0;
+ cache_aligned : base mod 64=0;
  direct_code : forall e, e=DoubleFour \/ (exists f a row,e=Cached f a row) ->
    BitWords.word64 (slide+continuation e) /\
    ~(slide+child_image e<=slide+continuation e<slide+child_image e+
@@ -53,7 +57,7 @@ Lemma direct_double_layout slide pt base s : arena slide pt base ->
  regs s 7%nat=pt -> regs s 4%nat=base-8 -> read_word (mem s) (base-8)=slide+continuation DoubleFour ->
  Double4Memory.valid_placement (double_loc (base-1344) (slide+L.double4_pc) s) dsize 48.
 Proof.
- intros [Place Direct] Pt SP Ret;destruct Place as [_ SA PA CA SF PF CF PS CS CP Code].
+ intros [Place _ _ Direct] Pt SP Ret;destruct Place as [_ SA SF PF CF PS CS CP Code].
  destruct(Direct DoubleFour (or_introl eq_refl)) as [RW Away].
  destruct(Code _ _ (or_intror(or_introl eq_refl))) as [Fit [PD [_ SD]]].
  unfold Double4Memory.valid_placement,PointFrame.point_placement,double_loc,point_location,layout_at;
@@ -67,10 +71,9 @@ Lemma direct_add_layout slide pt base s f a row : arena slide pt base ->
  64*Z.of_nat row+CachedAddABI.cache_length a<=3520 ->
  CachedAddMemory.valid_placement a (add_loc (base-1344) (slide+L.cached_pc) s) asize 48.
 Proof.
- intros [Place Direct] Pt SP Src Ret Len;destruct Place as [_ SA PA CA SF PF CF PS CS CP Code].
+ intros [Place _ _ Direct] Pt SP Src Ret Len;destruct Place as [_ SA SF PF CF PS CS CP Code].
  destruct(Direct (Cached f a row) ltac:(right;eauto)) as [RW Away].
  destruct(Code _ _ (or_intror(or_intror(or_introl eq_refl)))) as [Fit [PD [CD SD]]].
- assert (Al:(base+64*Z.of_nat row) mod 64=0) by (rewrite Z.mul_comm,Z.mod_add by lia;exact CA).
  unfold CachedAddMemory.valid_placement,PointFrame.point_placement,add_loc,point_location,layout_at;
  cbn [origin code_base caller_pc PointFrame.point PointFrame.scratch CachedAddABI.cached];rewrite Pt,Src,SP,Ret.
  repeat apply conj;try assumption;try (unfold fits64,disjoint,BitWords.word64 in *;lia);
@@ -113,7 +116,7 @@ Proof.
  intros w t entry Arena WF Ret P.
  pose proof(ladder_placement _ _ _ Arena) as Place.
  pose proof Place as Layout.
- destruct Layout as [Pad SA PA CA SF PF CF PS CS CP Code].
+ destruct Layout as [Pad SA SF PF CF PS CS CP Code].
  assert (End:BitWords.word64(base-8+8)) by (unfold fits64,BitWords.word64 in *;lia).
  assert (Unique: L.double4_pc<>L.cached_pc) by (vm_compute;discriminate).
  Local Ltac geometry := unfold fits64,disjoint,BitWords.word64 in *;lia.

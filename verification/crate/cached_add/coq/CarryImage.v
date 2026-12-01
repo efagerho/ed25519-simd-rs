@@ -6,7 +6,7 @@ From Machine Require sym.assembly.ProgramLayout sym.assembly.VectorMoves.
 From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition vector_bytes := flat_map Instructions.encode.
+Definition vector_bytes := flat_map Encode.encode.
 Definition byte_slice (image:list Z) offset (expected:list Z) :=
   firstn (length expected) (skipn offset image) = expected.
 

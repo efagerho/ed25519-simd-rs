@@ -2,7 +2,7 @@
    uv values. An inaccessible last byte must stop the run before comparison. *)
 From Coq Require Import List ZArith Bool FSets.FMapPositive.
 From Machine.core Require Bits State Access.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Curve25519 Require Field Radix51.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes.
 From Ed25519Simd.VerifyBatch Require DecoderInputAccess DecoderRootAccess RejectedBatch.
@@ -15,8 +15,8 @@ Local Definition point:=16384.
 Local Definition uv:=point+960.
 Local Definition sp:=power-8.
 Local Definition word row seed x:=Bits.byte_of (seed+(x-row)/8) ((x-row) mod 8).
-Local Definition data x:=if Access.within power 64 x then word power 1 x
- else if Access.within uv 64 x then word uv 3 x else 0.
+Local Definition data x:=if Permissions.within power 64 x then word power 1 x
+ else if Permissions.within uv 64 x then word uv 3 x else 0.
 Local Definition install base bytes:=RejectedBatch.install (Z.to_pos (slide+base)) bytes.
 Local Definition image:=install DecoderBytes.address DecoderBytes.symbol_bytes
  (install HelperBytes.address HelperBytes.symbol_bytes (PositiveMap.empty Z)).
@@ -27,10 +27,10 @@ Local Definition result denied_fetch denied_read denied_write:=
    (fun r=>match r with State.RBX=>point | State.RSP=>power | _=>0 end)
    (fun _ _=>0) (fun _ _=>false) None None
    memory in
- let p:=Access.join (DecoderInputAccess.entry slide) (DecoderRootAccess.permissions slide power uv sp) in
+ let p:=Permissions.join (DecoderInputAccess.entry slide) (DecoderRootAccess.permissions slide power uv sp) in
  let guard:=G.Permissions (fun x=>G.executable p x && negb(x=?denied_fetch)) (fun x=>G.readable p x && negb(x=?denied_read)) in
  option_map (fun s=>(State.rip s,map (fun j=>Radix51.limbs (fun i=>State.lane s i j) mod Field.prime) (seq 0 8)))
-   (G.run guard (State.Policy (fun x=>Access.within (sp-24) 32 x && negb(x=?denied_write)))
+   (G.run guard (State.Policy (fun x=>Permissions.within (sp-24) 32 x && negb(x=?denied_write)))
      (9+DecoderRootAccess.test_ticks) start).
 
 Example all_root_products :
@@ -55,7 +55,7 @@ Local Definition root_digit r j:=match r with
 Local Definition decision denied_fetch denied_read:=
  let base:=slide+DecoderBytes.address in
  let start:=State.State (base+952) (fun r=>match r with State.RDI=>point | _=>0 end) root_digit
-   (fun _ _=>true) None None (fun x=>if Access.within point 320 x then numerator x else memory x) in
+   (fun _ _=>true) None None (fun x=>if Permissions.within point 320 x then numerator x else memory x) in
  let p:=DecoderRootAccess.comparisons slide point in
  let guard:=G.Permissions (fun x=>G.executable p x && negb(x=?denied_fetch)) (fun x=>G.readable p x && negb(x=?denied_read)) in
  option_map (fun s=>(State.rip s,State.reg s State.R10,map (State.kbit s 4) (seq 0 8)))
@@ -74,18 +74,18 @@ From Ed25519Simd.VerifyBatch Require DecoderCoordinateAccess.
 Local Definition coordinate_registers r:=match r with
  | State.RDI=>point | State.RSI=>power | State.RSP=>sp | State.R9=>204 | State.R10=>119 | _=>0 end.
 Local Definition coordinate_memory x:=
- if Access.within power 320 x then Bits.byte_of (if x<?power+64 then 1 else 0) ((x-power) mod 8)
- else if Access.within (point+320) 320 x then
+ if Permissions.within power 320 x then Bits.byte_of (if x<?power+64 then 1 else 0) ((x-power) mod 8)
+ else if Permissions.within (point+320) 320 x then
    Bits.byte_of (if x<?point+384 then 3+(x-point-320)/8 else 0) ((x-point) mod 8)
- else if Access.within (point+960) 64 x then Bits.byte_of 1 ((x-point) mod 8)
- else if Access.within sp 8 x then Bits.byte_of 4095 (x-sp) else memory x.
+ else if Permissions.within (point+960) 64 x then Bits.byte_of 1 ((x-point) mod 8)
+ else if Permissions.within sp 8 x then Bits.byte_of 4095 (x-sp) else memory x.
 Local Definition coordinate_start off:=State.State (slide+DecoderBytes.address+off) coordinate_registers
  (fun r _=>if (r <? 28)%nat then digit Field.sqrt_m1 r else FieldLiterals.constant (r-28))
  (fun r j=>(r=?4)%nat && Nat.odd j) None None coordinate_memory.
 Local Definition coordinate_run off ticks fetch read store:=
  let p:=DecoderCoordinateAccess.permissions slide point power sp in
  G.run (G.Permissions (fun x=>G.executable p x && negb(x=?fetch)) (fun x=>G.readable p x && negb(x=?read)))
-  (State.Policy (fun x=>(Access.within point 1280 x || Access.within (sp-24) 24 x) && negb(x=?store))) ticks (coordinate_start off).
+  (State.Policy (fun x=>(Permissions.within point 1280 x || Permissions.within (sp-24) 24 x) && negb(x=?store))) ticks (coordinate_start off).
 Local Definition coordinate_at s row j:=Radix51.limbs (fun i=>State.load 8 s (point+row+64*Z.of_nat i+8*Z.of_nat j)) mod Field.prime.
 Local Definition expected_x j:=
  let x:=if Nat.odd j then Field.sqrt_m1 else 1 in

@@ -1,6 +1,6 @@
 From Machine.core Require Bits.
 From Coq Require Import List ZArith Znumtheory Lia.
-From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun core.theory.RegisterSpill sym.regions.MemoryGeometry sym.regions.FlatMemory.
+From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.RegisterSpill sym.regions.MemoryGeometry sym.regions.FlatMemory.
 From Machine Require sym.assembly.ProgramLayout.
 From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.

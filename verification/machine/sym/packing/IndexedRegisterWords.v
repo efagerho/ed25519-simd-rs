@@ -15,15 +15,16 @@ Proof. pose proof(Nat.mod_upper_bound (imm/4^(j/2)) 4 ltac:(lia));pose proof(Nat
 
 Lemma step_words st op : words st -> words (step st op).
 Proof.
- intros [G V];destruct op;split;cbn [step vec gp words];try exact G;try exact V.
+ intros [G V];step_cases op;try exact (conj G V);
+ split;cbn [setg set32 setv read_operand vec gp];try exact G;try exact V.
  all: try solve [apply (update _ _ _ (fun t=>indexed t=true));[exact G|reflexivity]].
- all: try solve [apply (update _ _ _ (fun t=>indexed t=true));[exact G|match goal with b:bool|-_=>destruct b;reflexivity end]].
  all: apply (update _ _ _ (fun f=>forall j,j<8 -> indexed(f j)=true));[exact V|intros j J].
- - unfold Packed.unpack_source;apply V,unpack_range,J.
+ - unfold Packed.unpack_source;apply V,(unpack_range false),J.
+ - unfold Packed.unpack_source;apply V,(unpack_range true),J.
  - unfold Packed.shuffle_source;apply V,shuffle_range.
- - destruct (j<?4);reflexivity.
- - reflexivity.
  - destruct (Bool.eqb _ _);[reflexivity|apply V,J].
+ - reflexivity.
+ - destruct (j<?4);reflexivity.
 Qed.
 
 Theorem execute_words ops s : well_formed s -> well_formed (execute ops s).

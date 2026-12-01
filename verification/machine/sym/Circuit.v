@@ -2,8 +2,9 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits.
 From Machine.core Require State.
+From Machine.sym.assembly Require Instructions.
 Import ListNotations. Local Open Scope Z_scope.
-Local Notation put := State.put.
+Local Notation put := Instructions.put.
 
 (* A word circuit denotes each of the eight lanes independently. Mask bits
    are 0 or 1. KMOVW assembles those bits before scalar control observes them. *)
@@ -20,8 +21,8 @@ Definition denote (v:arg->Z) g := match g with
  | MulQ a b=>Bits.vpmullq (v a) (v b) | AndQ a b=>Z.land (v a) (v b)
  | ShiftQ a n=>Bits.vpsrlq (v a) n | MaddQ h acc a b=>Bits.madd52 h (v acc) (v a) (v b)
  | LeftQ a n=>Bits.vpsllq (v a) n
- | MinUQ a b=>Z.min (Bits.low64 (v a)) (Bits.low64 (v b))
- | LessUQ a b=>if Bits.low64 (v a) <? Bits.low64 (v b) then 1 else 0
+ | MinUQ a b=>Z.min (Bits.w64 (v a)) (Bits.w64 (v b))
+ | LessUQ a b=>if Bits.w64 (v a) <? Bits.w64 (v b) then 1 else 0
  | EqQ a b=>if v a =? v b then 1 else 0 | OrK a b=>Z.lor (v a) (v b) end.
 Definition circuit := list gate.
 Fixpoint evaluate lane gs n input initial (w:nat->Z) := match gs with

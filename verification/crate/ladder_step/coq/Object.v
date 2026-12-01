@@ -29,7 +29,7 @@ Proof.
  - split.
    + rewrite End,(History.back _ _ _ _ _ _ _ H).
      change (Bits.w64(read_word (State.byte s) (State.reg s State.RSP))=State.load 8 s (State.reg s State.RSP)).
-     rewrite <-(rd_word _ _ _ _ (StateView.words s) (StateView.represents s));apply w64_small,load8_range.
+     rewrite <-(StateView.word_view s);apply w64_small,load8_range.
    + split.
      * rewrite (rd_reg _ _ _ _ WF Match);change (LinkedCalls.regs(machine q) 4%nat=Bits.w64(State.reg s State.RSP+8)).
        rewrite (History.stack _ _ _ _ _ _ _ H);apply eq_sym,w64_small.

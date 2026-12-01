@@ -105,22 +105,24 @@ Lemma mod64_word x : word64 (x mod 2^64).
 Proof. apply Z.mod_pos_bound; reflexivity. Qed.
 Lemma mod32_word x : word64 (x mod 2^32).
 Proof. pose proof (Z.mod_pos_bound x (2^32) ltac:(reflexivity)); unfold word64; lia. Qed.
-Lemma low64_word x : word64 (Bits.low64 x).
-Proof. unfold Bits.low64; rewrite Z.land_ones by lia; apply mod64_word. Qed.
-Lemma low64_id x : word64 x -> Bits.low64 x = x.
-Proof. unfold word64,Bits.low64; rewrite Z.land_ones by lia; apply Z.mod_small. Qed.
+Lemma w64_word x : word64 (Bits.w64 x).
+Proof. apply mod64_word. Qed.
+Lemma w64_id x : word64 x -> Bits.w64 x = x.
+Proof. apply Z.mod_small. Qed.
 
 Lemma xor_word a b : word64 a -> word64 b -> word64 (Z.lxor a b).
 Proof.
- intros A B. assert (E : Bits.low64 (Z.lxor a b) = Z.lxor (Bits.low64 a) (Bits.low64 b)).
- { apply Z.bits_inj; intro k. unfold Bits.low64. rewrite !Z.land_spec,!Z.lxor_spec,!Z.land_spec.
+ intros A B.
+ assert (E : Z.land (Z.lxor a b) (Z.ones 64) = Z.lxor (Z.land a (Z.ones 64)) (Z.land b (Z.ones 64))).
+ { apply Z.bits_inj; intro k. rewrite !Z.land_spec,!Z.lxor_spec,!Z.land_spec.
    destruct (Z.testbit a k), (Z.testbit b k), (Z.testbit (Z.ones 64) k); reflexivity. }
- rewrite (low64_id _ A),(low64_id _ B) in E. rewrite <-E; apply low64_word.
+ rewrite !Z.land_ones in E by lia. rewrite (Z.mod_small a), (Z.mod_small b) in E by assumption.
+ rewrite <-E; apply mod64_word.
 Qed.
 Lemma and_word a b : word64 b -> word64 (Z.land a b).
 Proof.
- intro B. rewrite <-(low64_id _ B). unfold Bits.low64. rewrite Z.land_assoc.
- apply low64_word.
+ intro B. replace b with (Z.land b (Z.ones 64)) by (rewrite Z.land_ones by lia; apply Z.mod_small, B).
+ rewrite Z.land_assoc, Z.land_ones by lia. apply mod64_word.
 Qed.
 Lemma shr_word a n : word64 a -> word64 (Bits.vpsrlq a n).
 Proof. intro A;apply shr_range;[exact A|lia]. Qed.

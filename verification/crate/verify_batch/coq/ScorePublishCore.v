@@ -44,8 +44,8 @@ Proof.
  eapply RejectExecution.post_map;[exact Verdict|exact Post].
 Qed.
 
-Definition permissions score bias pc text e:=Machine.core.theory.Access.join score
- (Machine.core.theory.Access.join (scatter_permissions bias e) (ExitAccess.permissions (bias+pc) text (Return.sp e))).
+Definition permissions score bias pc text e:=Machine.core.theory.Permissions.join score
+ (Machine.core.theory.Permissions.join (scatter_permissions bias e) (ExitAccess.permissions (bias+pc) text (Return.sp e))).
 
 Corollary guarded_window {w:BatchWindow.t} score pol bias pc text e s : admissible pol bias pc text e ->
  Image.matches pc (destination pol) text -> DispatchBounds.bound pc text -> (0<BatchWindow.remaining e)%nat ->
@@ -56,5 +56,5 @@ Proof.
  intros A Shape Bound N Call;destruct (window _ _ _ _ _ _ _ A Shape Bound N Call)
    as (k & m & mid & back & First & Scatter & _ & z & t & Return & End).
  exists (k+(m+z))%nat,t;split;[|exact End].
- eapply Machine.core.theory.Access.run_join;[exact First|eapply Machine.core.theory.Access.run_join;eassumption].
+ eapply Machine.core.theory.Permissions.run_join;[exact First|eapply Machine.core.theory.Permissions.run_join;eassumption].
 Qed.

@@ -2,7 +2,7 @@
    The eight loads share the prefix proof with the variable-length route. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import RowDispatch MixedRows.
 From Ed25519Simd.Sha512Challenge Require RowReturn RowFrame CoreRows CoreTail Image.
 Import ListNotations. Local Open Scope Z_scope.
@@ -67,5 +67,5 @@ Proof.
    intros i I;rewrite Bytes by exact I;unfold row,CoreRows.output.
    rewrite (proj2 (Z.ltb_ge (row_length u j-reg u R8) 0) ltac:(lia)),
      (proj2 (Z.ltb_ge (row_length u j-reg u R8) 64) ltac:(lia)),Base.
-   unfold byte;now rewrite (RowFrame.memory _ _ _ Frame).
+   now rewrite (RowFrame.memory _ _ _ Frame).
 Qed.

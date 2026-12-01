@@ -1,8 +1,9 @@
 (* The two physical half-blocks in ZMM0–15 at the entry to trailer insertion. *)
 From Coq Require Import List ZArith NArith Bool Lia Strings.Byte.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Memory Reads Octets Program Access BlockWalk.
-From Machine.core.theory Require Policy Images VectorRows Calls.
+From Machine.core.theory Require Import Basics Memory Reads Octets Program Permissions BlockWalk.
+From Machine.core.theory Require Policy Images Calls.
+From Ed25519Simd.Sha512Challenge Require VectorRows.
 From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec.
 From Ed25519Simd.Sha512Challenge Require Image CoreInitial CoreSetup CoreTranspose CallFrame RowCall RowLoader CoreTail RowFrame RowDispatch Frame Rows Loader Output Transpose.
@@ -69,7 +70,7 @@ Qed.
 Definition halves off s t:=
  rip t=w64(a+732) /\ reg t R8=w64(reg s R8+64) /\
  (forall g,RowFrame.saved g -> g<>R8 -> reg t g=reg s g) /\
- mem t=mem (RowCall.pushed s (a+514)) /\
+ (forall x,byte t x=byte (RowCall.pushed s (a+514)) x) /\
  (forall z j,(16<=z<24)%nat -> (j<8)%nat -> lane t z j=lane s z j) /\
  forall w j b,(w<8)%nat -> (j<8)%nat -> (b<8)%nat ->
  vbyte (lane t w) (8*j+b)%nat=vbyte (lane s (8+j)%nat) (8*w+7-b)%nat /\
@@ -83,8 +84,8 @@ Theorem both_halves off s : CallFrame.sources entry s -> reg s RSP=CoreSetup.sta
 Proof.
  intros Source SP L P O Bound PC.
  destruct (half 0%nat s (or_introl eq_refl) Source PC) as (u & Upper & At & [G [M _]] & IV & Columns).
- assert (SourceU:CallFrame.sources entry u) by (intros addr size A x X;unfold byte;rewrite M;apply (Source _ _ A x X)).
- assert (Regs:forall g,reg u g=reg s g) by (intro g;unfold reg;now rewrite G).
+ assert (SourceU:CallFrame.sources entry u) by (intros addr size A x X;rewrite M;apply (Source _ _ A x X)).
+ assert (Regs:forall g,reg u g=reg s g) by exact G.
  assert (Top:reg u RSP=CoreSetup.stack entry) by (now rewrite Regs).
  pose proof (CallFrame.pushed _ _ _ _ layout u (a+514) SourceU Top) as Borrowed.
  pose proof (Frame.stack_fits _ _ _ _ layout) as [SL SH];change (0<=CoreSetup.stack entry-8) in SL.
@@ -98,10 +99,10 @@ Proof.
    ltac:(intros j J;eapply (CallFrame.fits _ _ _ _ layout _ Borrowed);[exact J|now rewrite <-L,<-Regs|now rewrite <-P,<-Regs]))
    as (n & back & Call & Ret & Restored & Offset & Mem & Saved & Vec & Msg).
  assert (SourceB:CallFrame.sources entry back) by
-   (intros addr size A x X;unfold byte;rewrite Mem;apply (Borrowed _ _ A x X)).
+   (intros addr size A x X;rewrite Mem;apply (Borrowed _ _ A x X)).
  destruct (half 8%nat back (or_intror eq_refl) SourceB ltac:(rewrite Ret;apply eq_sym,w64_small;destruct sites as [[Extent _] _];lia))
    as (t & Lower & End & [Gt [Mt _]] & Kept & Final).
- assert (FinalRegs:forall g,reg t g=reg back g) by (intro;unfold reg;now rewrite Gt).
+ assert (FinalRegs:forall g,reg t g=reg back g) by exact Gt.
  exists (33+(n+33))%nat,t;split.
  - eapply run_append;[exact Upper|]. eapply run_append;[|exact Lower].
    eapply (run_weaken (RowDispatch.permissions code a (RowCall.reads u (a+514))) _ _ pol _ Subset);
@@ -112,7 +113,7 @@ Proof.
      * apply gpr_eqb_eq in Is;subst;now rewrite Restored,Regs.
      * rewrite Saved,Regs;auto;intro E;subst;discriminate Is.
    + split.
-     * rewrite Mt,Mem;unfold RowCall.pushed;cbn [mem with_mem];unfold Calls.slot;rewrite Regs,M;reflexivity.
+     * intro x;rewrite Mt,Mem;apply RowCall.pushed_same;[unfold Calls.slot;now rewrite Regs|exact M].
      * split.
        -- intros z j Z J;rewrite Kept,Vec,IV;try exact J;unfold CoreTranspose.kept;intuition lia.
        -- intros w j b W J B;split.
@@ -146,7 +147,7 @@ Proof.
    as (n & t & Body & End & Advance & Regs & Mem & IV & Words).
  exists (41+n)%nat,t;split;[eapply run_append;eassumption|split;[exact End|]].
  assert (Memory:forall q,CoreSetup.stack s<=q -> load 8 t q=load 8 u q).
- { intros q Q;rewrite (load_mem_eq _ _ _ _ Mem);apply load_ext;intros i I.
+ { intros q Q;apply load_ext;intros i I;rewrite Mem.
    apply CallFrame.pushed_byte;rewrite SP;pose proof (Frame.stack_fits _ _ _ _ Layout) as [Low _];
      change (0<=CoreSetup.stack s-8) in Low;lia. }
  constructor.

@@ -5,7 +5,7 @@ From Machine Require Import sym.cursors.LinkedCalls sym.cursors.ScalarBytes sym.
  sym.cursors.InstructionRoute sym.regions.MemoryGeometry.
 From Machine.core Require Import State.
 From Machine.core Require Bits Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Reads Policy.
+From Machine.core.theory Require Permissions Basics BlockAccess Reads Policy.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.cursors.FetchAccess sym.regions.RegionAccess.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
@@ -17,7 +17,7 @@ Local Notation text:=CommonBytes.symbol_bytes.
 Definition ranges table (ptr:nat->bool->Z) :=
  (table,128)::flat_map (fun j=>[(ptr j false,32);(ptr j true,32)]) (seq 0 8).
 Definition permissions bias table ptr := G.Permissions
- (Access.within (bias+PrepareCopies.common) (Z.of_nat(length text)))
+ (Permissions.within (bias+PrepareCopies.common) (Z.of_nat(length text)))
  (RegionAccess.in_regions (ranges table ptr)).
 
 Section Wrapper.
@@ -49,7 +49,7 @@ Proof.
  assert (EA:forall d,0<=d<=64 -> Bits.w64(reg c R15+0+d)=a+d)
    by (intros d D;rewrite Row,Basics.w64_small by lia;ring).
  split.
- - unfold Access.data_allowed;apply Access.single_span;unfold Step.ea;
+ - unfold Permissions.data_allowed;apply Permissions.single_span;unfold Step.ea;
    cbn [Instr.tuple Step.disp_value];rewrite EA by lia;apply Slot;lia.
  - intros u First.
    assert (UD:reg u RDI=ptr j false).
@@ -57,7 +57,7 @@ Proof.
      unfold Step.ea;cbn [Instr.tuple Step.disp_value];rewrite EA by lia;now rewrite Z.add_0_r,Key,Word. }
    assert (UR:reg u R15=reg c R15) by (apply Policy.some_inj in First;subst u;reflexivity).
    split.
-   + unfold Access.data_allowed;apply Access.single_span;unfold Step.ea;
+   + unfold Permissions.data_allowed;apply Permissions.single_span;unfold Step.ea;
      cbn [Instr.tuple Step.disp_value];rewrite UR,EA by lia;apply Slot;lia.
    + intros v Second.
      assert (DI:reg v RDI=ptr j false) by (apply Policy.some_inj in Second;subst v;exact UD).
@@ -66,10 +66,10 @@ Proof.
        unfold Step.ea;cbn [Instr.tuple Step.disp_value];rewrite UR,EA by lia.
        apply Policy.some_inj in First;subst u;rewrite Reads.load_with_pc,Reads.load_set_reg,Z.mul_1_r,Sig,Word;reflexivity. }
      split.
-     * unfold Access.data_allowed;apply Access.single_span;unfold Step.ea;cbn [Instr.tuple Step.disp_value].
+     * unfold Permissions.data_allowed;apply Permissions.single_span;unfold Step.ea;cbn [Instr.tuple Step.disp_value].
        rewrite DI,!Z.add_0_r,Word;apply Src.
      * intros w Move;apply Policy.some_inj in Move;subst w;split.
-       -- unfold Access.data_allowed;apply Access.single_span;unfold Step.ea;cbn [Instr.tuple Step.disp_value].
+       -- unfold Permissions.data_allowed;apply Permissions.single_span;unfold Step.ea;cbn [Instr.tuple Step.disp_value].
           rewrite Reads.reg_with_pc,Reads.reg_set_vec,SI,!Z.add_0_r,Word;apply Src.
        -- intros;apply BlockAccess.without_reads;repeat constructor.
 Qed.
@@ -80,7 +80,7 @@ Local Lemma block off n st cf pre :
  checked n (ScalarBytes.State (Running off) st cf).
 Proof.
  intros Ops Pre;eapply FetchAccess.checked_block;[exact permits|exact fit|exact ro| |exact Ops|exact Pre].
- intros k K;apply Access.within_spec;lia.
+ intros k K;apply Permissions.within_spec;lia.
 Qed.
 Local Ltac no_reads := eapply block with (pre:=fun _=>True);
  [BlockAccess.decode_operands;intros;apply BlockAccess.without_reads;repeat constructor|intros;exact I].
@@ -109,7 +109,7 @@ Proof.
  change (checked (2+2) (ScalarBytes.State (Running 65) s cf)).
  apply FetchAccess.checked_append;[exact ro|no_reads|].
  intros mid ws Guard.
- pose proof (test_zero_branch origin text 65 2 6 187 0 s cf ltac:(certify_linked)) as Test.
+ pose proof (test_zero_branch origin text 65 2 6 false 187 0 s cf ltac:(lia) ltac:(certify_linked)) as Test.
  apply Z.eqb_neq in Live;cbv zeta in Test;rewrite Live in Test.
  change (65+Z.of_nat 2+Z.of_nat 6) with 73 in Test.
  rewrite Test in Guard;injection Guard as <- <-;no_reads.

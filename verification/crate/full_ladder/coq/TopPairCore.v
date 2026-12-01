@@ -4,7 +4,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.MappedFetch sym.cursors.WordSemantics
  sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace sym.cursors.LinkedCalls.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require BlockWalk BlockAccess Access.
+From Machine.core.theory Require BlockWalk BlockAccess Permissions.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.cursors.FetchSim.
 From Ed25519Simd.LadderStep Require Import Callees.
@@ -25,7 +25,7 @@ Definition at_state p c:=State.rip c=Bits.w64(ip p) /\ related (machine p) (carr
 Local Notation origin:=(slide+entry_pc).
 Local Notation raw:=[(0,symbol_bytes)].
 Local Notation permissions := (Audit.permissions slide entry).
-Local Definition push_policy:=State.Policy (Access.within (base-8) 8).
+Local Definition push_policy:=State.Policy (Permissions.within (base-8) 8).
 
 (* Decode up to and including the CALL. All three prefixes set arguments
    in registers and write the return slot. None reads a data operand. *)
@@ -44,11 +44,11 @@ Local Lemma checked_push k c v : Images.images_ok origin raw c ->
 Proof.
  intros Im PC Run;destruct (prefix k) as (ops & Dec & Len & Reads).
  rewrite <-Len in Run|-*.
- eapply Access.run_weaken with (small:=permissions) (inner:=push_policy);try (intros;assumption).
- - intros x H;apply Loan;right;apply Access.within_spec in H;lia.
+ eapply Permissions.run_weaken with (small:=permissions) (inner:=push_policy);try (intros;assumption).
+ - intros x H;apply Loan;right;apply Permissions.within_spec in H;lia.
  - eapply (BlockAccess.run_checked _ _ origin raw);[| |exact Im|exact PC|exact Dec|now apply BlockAccess.without_reads|exact Run].
    + intros off bs [Eq|[]] j J;injection Eq as <- <-;rewrite Z.add_0_r.
-     apply Bool.not_true_is_false;intro Own;apply Access.within_spec in Own.
+     apply Bool.not_true_is_false;intro Own;apply Permissions.within_spec in Own.
      apply (TopPair.outside_image _ _ _ _ Place (or_introl eq_refl) (origin+Z.of_nat j) ltac:(lia)).
      right;lia.
    + intros off bs [Eq|[]] j J;injection Eq as <- <-;rewrite Z.add_0_r.
@@ -62,7 +62,7 @@ Proof.
  destruct (TopPair.code _ _ _ Ready) as [Code Leaves].
  pose proof (TopCall.stores _ _ _ _ _ _ E) as L.
  assert (Slot:forall x,base-8<=x<base -> State.writable push_policy x=true)
-   by (intros x X;apply Access.within_spec;lia).
+   by (intros x X;apply Permissions.within_spec;lia).
  destruct (FetchSim.segment_sim push_policy (fun x=>base-8<=x<base) Slot (slide+entry_pc) symbol_bytes
    (length(TopCall.code k)) p u bank c) as [v [Into [After IP]]].
  - exact (proj1(loaded_images _ _ Place _ _ (or_introl eq_refl))).
@@ -90,7 +90,7 @@ Proof.
      (Maps TopCall.Four) (Maps TopCall.Affine)) as (n & t & Steps & End & Out).
    + intros x H;apply Loan;unfold callee_writable in H;rewrite Pt,SP in H;unfold TopPair.allowed,TopPoint.region;lia.
    + exists (length(TopCall.code k)+n)%nat,t;split.
-     * eapply Access.run_append;[exact Push|]. eapply Access.run_weaken_permissions;[| |exact Steps].
+     * eapply Permissions.run_append;[exact Push|]. eapply Permissions.run_weaken_permissions;[| |exact Steps].
        -- apply leaf_fetch.
        -- apply leaf_read;lia.
      * split;[exact End|now rewrite CF].
@@ -105,6 +105,6 @@ Proof.
  destruct (call TopCall.Affine _ _ _ Rd (TopPoint.at_next _ _ _ _ _ _ D) F A) as (j & v & S & B).
  pose proof (TopPair.next_ready _ _ _ _ _ Place Rd F) as Ra.
  destruct (call TopCall.Even _ _ _ Ra (TopPoint.at_next _ _ _ _ _ _ F) E B) as (k & t & T & End).
- exists (i+j+k)%nat,t;split;[eapply Access.run_append;[eapply Access.run_append; eassumption|exact T]|exact End].
+ exists (i+j+k)%nat,t;split;[eapply Permissions.run_append;[eapply Permissions.run_append; eassumption|exact T]|exact End].
 Qed.
 End Round.

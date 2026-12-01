@@ -20,7 +20,10 @@ registers. [Public statement](coq/Audit.v) · [Theorem](coq/Object.v)
    Fetches must stay in the five linked symbols. Operands may read the
    1,280-byte accumulator, the stack including the caller’s return slot,
    the digit buffers, pointer array and named tables. Only the accumulator
-   and the 5,032 bytes below entry RSP are writable. Each staging call
+   and the 5,032 bytes below entry RSP are writable. The accumulator and
+   the staging buffer are 64-byte aligned (`arena`): the seed and stage code
+   use aligned moves on them, whereas the ladder step's own contract does
+   not ask for it. Each staging call
    further restricts its reads to the selected digits and rows. One lemma derives each round’s placement from the entry ranges and signed-digit bounds.
    [Memory contract](coq/Audit.v) · [Round placement](coq/StageLayout.v) · [Staging](../stage_round/README.md) ·
    [Shared machine and memory assumptions](../../README.md#shared-audit-surface)

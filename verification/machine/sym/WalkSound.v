@@ -10,9 +10,9 @@ From Machine.core.theory Require Alignment.
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Decode Step.
 From Machine.core.theory Require Import Basics BitWords RoundTrip Program Policy Memory Reads.
-From Machine.core.theory Require Access BlockAccess.
+From Machine.core.theory Require Permissions BlockAccess.
 Module Guard := Machine.core.Access.
-Module GuardFacts := Machine.core.theory.Access.
+Module GuardFacts := Machine.core.theory.Permissions.
 From Machine.sym Require Circuit CircuitFacts.
 From Machine.sym Require Import Walk Wires.
 Import ListNotations.
@@ -221,14 +221,6 @@ Proof.
   apply Wires.value_new.
 Qed.
 
-Lemma bitwise_grow s s' a : MT.count s' = S (MT.count s) ->
-  (forall j, val s' j a = val s j a \/ CF.earlier (MT.count s) a = false) ->
-  bitwise s a -> bitwise s' a.
-Proof.
-  intros C V [E B]. split; [rewrite C; apply (Wires.earlier_mono (MT.count s)); [lia|exact E]|].
-  intros j J. destruct (V j) as [-> | F]; [exact (B j J)|congruence].
-Qed.
-
 (* Mask words. *)
 
 Lemma mval_word s a : mval s a = MT.mask_word 8 (fun j => val s j a).
@@ -266,7 +258,6 @@ Proof.
 Qed.
 
 (* Gate denotations agree with the machine's lane operations on lanes. *)
-Hint Rewrite low64_w64 : lanes.
 
 Lemma land_range x y : 0 <= x < 2^64 -> 0 <= y < 2^64 -> w64 (Z.land x y) = Z.land x y.
 Proof.
@@ -369,9 +360,9 @@ Proof.
   - keep Iv.
   - keep Iv.
   - keep Iv.
-  - intro z. cbn [MT.assign MT.regs MT.count]. unfold State.put.
+  - intro z. cbn [MT.assign MT.regs MT.count]. unfold Instructions.put.
     destruct (Nat.eqb d z); [exact E|exact (inv_scope Iv z)].
-  - intros z j J. rewrite lane_with_pc, lane_set_vec. cbn [MT.assign MT.regs]. unfold State.put.
+  - intros z j J. rewrite lane_with_pc, lane_set_vec. cbn [MT.assign MT.regs]. unfold Instructions.put.
     rewrite Nat.eqb_sym. destruct (Nat.eqb d z); [exact (Vs j J)|exact (inv_lanes Iv z j J)].
   - keep Iv.
   - keep Iv.
@@ -393,10 +384,10 @@ Proof.
   - keep Iv.
   - keep Iv.
   - cbn [MT.emit MT.count MT.reversed length]. now f_equal.
-  - intro z. cbn [MT.emit MT.regs]. unfold State.put. destruct (Nat.eqb d z).
+  - intro z. cbn [MT.emit MT.regs]. unfold Instructions.put. destruct (Nat.eqb d z).
     + cbn [CF.earlier MT.count MT.emit]. apply Nat.ltb_lt. lia.
     + exact (earlier_ext s _ C X _ (inv_scope Iv z)).
-  - intros z j J. rewrite lane_with_pc, lane_set_vec. cbn [MT.emit MT.regs]. unfold State.put.
+  - intros z j J. rewrite lane_with_pc, lane_set_vec. cbn [MT.emit MT.regs]. unfold Instructions.put.
     rewrite Nat.eqb_sym. destruct (Nat.eqb d z).
     + rewrite (Vs j J). unfold val at 2. rewrite gates_emit. symmetry. exact (value_fresh s g j C).
     + rewrite (val_ext s _ C X) by exact (inv_scope Iv z). exact (inv_lanes Iv z j J).
@@ -429,7 +420,7 @@ Proof.
   - intro z. exact (earlier_ext s _ C X _ (inv_scope Iv z)).
   - intros z j J. cbn [MT.emit_mask MT.regs].
     rewrite (val_ext s _ C X) by exact (inv_scope Iv z). exact (inv_lanes Iv z j J).
-  - intros k' a M. cbn [MT.emit_mask MT.masks] in M. unfold State.put in M.
+  - intros k' a M. cbn [MT.emit_mask MT.masks] in M. unfold Instructions.put in M.
     destruct (Nat.eqb_spec k k') as [<-|N].
     + injection M as <-. split.
       * split; [cbn [CF.earlier MT.emit_mask MT.count]; apply Nat.ltb_lt; lia|].
@@ -510,7 +501,7 @@ Qed.
 
 Lemma store_kept c t a n p : store pol c a n p = Some t ->
   forall x, writable_window x = false -> byte t x = byte c x.
-Proof. intros Sto x W. unfold byte. now rewrite (store_outside _ _ _ _ _ _ x Sto W). Qed.
+Proof. intros Sto x W. exact (store_outside _ _ _ _ _ _ x Sto W). Qed.
 
 Lemma apart8 a x : a mod 8 = 0 -> x mod 8 = 0 ->
   (forall j, (j < 8)%nat -> x <> a + 8 * Z.of_nat j) -> x + 8 <= a \/ a + 64 <= x.
@@ -640,19 +631,19 @@ Lemma binary_lane pc f s c op d a y g r j : inv pc f s c -> (j < 8)%nat ->
   binary op s d a y = Some g -> val s j y = r j -> 0 <= r j < 2^64 ->
   w64 (masked c 0 false d (vbin_lane op (lane c d) (lane c a) r) j) = MT.denote (val s j) g.
 Proof.
-  intros Iv J B Y R. unfold masked, enabled. cbn [Nat.eqb orb].
+  intros Iv J B Y R. unfold masked, enabled, Step.selected. cbn [Nat.eqb orb].
   pose proof (inv_lanes Iv d j J) as Ld. pose proof (inv_lanes Iv a j J) as La.
   pose proof (lane_range c d j) as Rd. pose proof (lane_range c a j) as Ra.
   destruct op; cbn [binary] in B; try discriminate B; injection B as <-; cbn [vbin_lane MT.denote];
     rewrite Y, <- La; try rewrite <- Ld.
-  - unfold Bits.vpaddq. now rewrite low64_w64, w64_idem.
-  - unfold Bits.vpsubq. now rewrite low64_w64, w64_idem.
-  - unfold Bits.vpmullq. now rewrite low64_w64, w64_idem.
+  - unfold Bits.vpaddq. now rewrite w64_idem.
+  - unfold Bits.vpsubq. now rewrite w64_idem.
+  - unfold Bits.vpmullq. now rewrite w64_idem.
   - now apply land_range.
-  - rewrite !low64_w64, (w64_small (lane c a j)), (w64_small (r j)) by lia.
+  - rewrite (w64_small (lane c a j)), (w64_small (r j)) by lia.
     apply w64_small. lia.
-  - unfold madd52. now rewrite low64_w64, w64_idem.
-  - unfold madd52. now rewrite low64_w64, w64_idem.
+  - unfold madd52. now rewrite w64_idem.
+  - unfold madd52. now rewrite w64_idem.
 Qed.
 
 Lemma cmp_zf pc f s c a imm : inv pc f s c -> MT.cmp s = Some (a, imm) ->
@@ -670,8 +661,6 @@ Qed.
 
 Lemma valid_cmp imm : valid (ALUri Cmp W32 RAX imm ImmAcc) = true -> fits_signed 32 imm = true.
 Proof. cbn [valid valid_imm]. intro V. apply andb_true_iff in V as [V _]. exact V. Qed.
-
-
 
 (* One lemma per form the walker accepts. Each names the instruction, the
    walker's side conditions and its continuation; the machine takes one
@@ -705,7 +694,7 @@ Proof.
            (vbin_lane VPXORQ (lane c d) (lane c a) (lane c a)))) next) m IH);
     [rewrite St; reflexivity| |exact H].
   apply (inv_assign pc); [exact Iv|exact Next|reflexivity|].
-  intros j J. cbn [masked enabled Nat.eqb orb vbin_lane]. now rewrite Z.lxor_nilpotent.
+  intros j J. cbn [masked enabled Step.selected Nat.eqb orb vbin_lane]. now rewrite Z.lxor_nilpotent.
 Qed.
 
 Lemma case_vbin_reg op d a z g :
@@ -756,7 +745,7 @@ Proof.
   eapply (sim_step n _ _ _ c (with_pc (set_vec c d (fun j => w64 (Z.shiftl (lane c a j) cnt))) next) m IH);
     [rewrite St; reflexivity| |exact H].
   apply (inv_emit pc); [exact Iv|exact Next|]. intros j J. cbn [MT.denote].
-  rewrite <- (inv_lanes Iv a j J). unfold Bits.vpsllq. rewrite low64_w64, w64_idem, Z2Nat.id by exact P.
+  rewrite <- (inv_lanes Iv a j J). unfold Bits.vpsllq. rewrite w64_idem, Z2Nat.id by exact P.
   reflexivity.
 Qed.
 
@@ -785,7 +774,7 @@ Proof.
            (Step.vload c (ea c 64 next (Mem b None dd))))) next) m IH);
     [rewrite St; reflexivity| |exact H].
   apply (inv_assign pc); [exact Iv|exact Next|exact E|]. intros j J.
-  cbn [masked enabled Nat.eqb orb]. rewrite <- (Vs j J). unfold Step.vload.
+  cbn [masked enabled Step.selected Nat.eqb orb]. rewrite <- (Vs j J). unfold Step.vload.
   apply w64_small, load8_range.
 Qed.
 
@@ -813,7 +802,7 @@ Proof.
     [rewrite St; reflexivity| |exact H].
   apply (inv_emit_mask pc); [exact Iv|exact Next| |].
   - intros j J. cbn [MT.denote]. destruct (_ =? _); auto.
-  - intro j. cbn [MT.denote enabled Nat.eqb orb]. destruct (Nat.ltb_spec j 8) as [J|J].
+  - intro j. cbn [MT.denote enabled Step.selected Nat.eqb orb]. destruct (Nat.ltb_spec j 8) as [J|J].
     + replace (j <? 64)%nat with true by (symmetry; apply Nat.ltb_lt; lia).
       rewrite (inv_lanes Iv a j J), (inv_lanes Iv z j J). now destruct (_ =? _).
     + now rewrite andb_false_r.
@@ -833,10 +822,10 @@ Proof.
   assert (Rz : 0 <= z < 2^64) by (rewrite <- Lz; apply load8_range).
   apply (inv_emit_mask pc); [exact Iv|exact Next| |].
   - intros j J. cbn [MT.denote]. destruct (_ <? _); auto.
-  - intro j. cbn [MT.denote enabled Nat.eqb orb cmp_holds]. rewrite Lz. destruct (Nat.ltb_spec j 8) as [J|J].
+  - intro j. cbn [MT.denote enabled Step.selected Nat.eqb orb cmp_holds]. rewrite Lz. destruct (Nat.ltb_spec j 8) as [J|J].
     + replace (j <? 64)%nat with true by (symmetry; apply Nat.ltb_lt; lia).
       change (val s j (MT.Lit z)) with z.
-      rewrite <- (inv_lanes Iv a j J), !low64_w64, w64_lane, (w64_small z) by exact Rz.
+      rewrite <- (inv_lanes Iv a j J), w64_lane, (w64_small z) by exact Rz.
       now destruct (_ <? _).
     + now rewrite andb_false_r.
 Qed.
@@ -952,7 +941,6 @@ Proof.
   intros St H. eapply (sim_step n _ _ _ c (with_pc c (next + rel)) m IH); [rewrite St; reflexivity| |exact H].
   apply (inv_jump pc); [exact Iv|unfold next; ring].
 Qed.
-
 
 Lemma case_jne_eq rel a imm :
   Guard.step permissions pol c = exec pol (JCC CondNE true rel) next c -> MT.cmp s = Some (a, imm) ->

@@ -6,7 +6,7 @@ From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.re
   sym.cursors.ScalarWords sym.cursors.WordSemantics sym.regions.MemoryGeometry.
 From Curve25519 Require Radix51 Field.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access Basics BlockWalk.
+From Machine.core.theory Require Permissions Basics BlockWalk.
 From Machine Require Import sym.cursors.Correspond sym.cursors.Related.
 From Machine Require sym.cursors.CursorProgram.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes NativeProduct.
@@ -34,10 +34,10 @@ Local Notation point_permissions make sig:=(make bias (BatchDecode.point e sig) 
 Definition phases:=BatchDecode.copy_permissions bias e::PowerReturn.permissions pol bias e::
  DecoderSetupAccess.pair_phases bias (BatchDecode.source e false) (BatchDecode.source e true)
  (BatchDecode.point e false) (BatchDecode.point e true) (KeySquare.link_slot pol e).
-Local Notation permitted:=(Access.union phases).
+Local Notation permitted:=(Permissions.union phases).
 Local Ltac allow_phase R :=
  lazymatch type of R with GRun ?p _ _ _=Some _ =>
-   eapply (Access.run_member phases p);[cbn [phases DecoderSetupAccess.pair_phases In];tauto|exact R] end.
+   eapply (Permissions.run_member phases p);[cbn [phases DecoderSetupAccess.pair_phases In];tauto|exact R] end.
 
 Definition encoded_words signature t:=State.rip t=Bits.w64(bias+DecoderFrame.origin+355) /\
  forall j w,(j<8)%nat -> (w<4)%nat ->
@@ -132,10 +132,10 @@ Proof.
    rewrite Switch;cbn [bind];now rewrite B.
  - split;[exact (conj PostA PostB)|]. exists s4;split;[|exact At4].
    unfold DecoderSetupAccess.pair_ticks.
-   eapply Access.run_append;[allow_phase Enter|];eapply Access.run_append;[allow_phase Words|].
-   eapply Access.run_append;[allow_phase Square|];eapply Access.run_append;[allow_phase Key|].
-   eapply Access.run_append;[allow_phase Select|];eapply Access.run_append;[allow_phase Rows|].
-   eapply Access.run_append;[allow_phase SecondSquare|allow_phase Sig].
+   eapply Permissions.run_append;[allow_phase Enter|];eapply Permissions.run_append;[allow_phase Words|].
+   eapply Permissions.run_append;[allow_phase Square|];eapply Permissions.run_append;[allow_phase Key|].
+   eapply Permissions.run_append;[allow_phase Select|];eapply Permissions.run_append;[allow_phase Rows|].
+   eapply Permissions.run_append;[allow_phase SecondSquare|allow_phase Sig].
 Qed.
 
 Theorem from_decoder p bank s : BatchDecode.entry pol bias e p -> cursor_at e p bank s ->
@@ -156,7 +156,7 @@ Proof.
  destruct (PowerReturn.from_entry _ _ _ _ _ _ _ site Pwr Pow Cert AtChild) as [m [back [Body AtBack]]].
  exists (PowerWrites.Checkpoints (DecoderPower.Trace pair pwr) last);split;[exact Seen|].
  exists (DecoderSetupAccess.pair_ticks+(5+m))%nat,back;split.
- { eapply Access.run_append;[exact Setup|];eapply Access.run_append;[allow_phase Enter|allow_phase Body]. }
+ { eapply Permissions.run_append;[exact Setup|];eapply Permissions.run_append;[allow_phase Enter|allow_phase Body]. }
  split;[exact AtBack|].
  split;[rewrite (proj1 AtBack);f_equal;exact (proj1(proj2(proj2 Cert)))|split].
  - exact (PowerReturn.stored _ _ _ _ _ AtBack Values).
@@ -174,7 +174,7 @@ Proof.
  intros Enter Entry At;destruct (Enter bank t At) as (v & Copies & D).
  destruct (from_decoder d bank v Entry D) as (r & Seen & n & back & Run & Post).
  exists r;split;[exact Seen|exists (88+n)%nat,back;split;[|exact Post]].
- eapply Access.run_append;[allow_phase Copies|exact Run].
+ eapply Permissions.run_append;[allow_phase Copies|exact Run].
 Qed.
 
 Definition root_result s:=forall j,(j<8)%nat ->
@@ -185,7 +185,7 @@ Definition root_result s:=forall j,(j<8)%nat ->
 Theorem to_comparison scalar d bank t : BatchDecode.guarded_enter bias e scalar d ->
  BatchDecode.entry pol bias e d -> cursor_at e scalar bank t ->
  exists trace,RootTest.observe pol bias e d bank=Some trace /\ RootTest.post pol bias e trace /\ exists n cmp,
- GRun (Access.join permitted (DecoderRootCore.permissions pol bias e false)) policy n t=Some cmp /\
+ GRun (Permissions.join permitted (DecoderRootCore.permissions pol bias e false)) policy n t=Some cmp /\
  cursor_at e (RootTest.at_test trace) (PowerWrites.return_masks(RootTest.power trace)) cmp /\ root_result cmp.
 Proof.
  intros Go Entry Initial;destruct (Go bank t Initial) as (v & _ & D).
@@ -200,13 +200,13 @@ Proof.
  destruct (DecoderRootCore.comparison _ _ _ site false _ _ _ _ Args Test
    (proj1(proj2(RootTest.root_product _ _ _ _ Facts))) AtKey) as (cmp & Tested & AtCmp).
  exists trace;split;[exact Observed|split;[exact Facts|exists ((n+9)+DecoderRootAccess.test_ticks)%nat,cmp;split]].
- - eapply Access.run_join;[eapply Access.run_append;[exact Run|allow_phase Resumed]|exact Tested].
+ - eapply Permissions.run_join;[eapply Permissions.run_append;[exact Run|allow_phase Resumed]|exact Tested].
  - split;[exact AtCmp|];intros j J.
    destruct (RootTest.root_test _ _ _ _ Facts j J) as [_ [_ Value]].
    erewrite Radix51.limbs_ext;[exact Value|intros;apply (rd_vec _ _ _ _ (proj1(proj2 AtCmp)) (proj2(proj2(proj2 AtCmp))) _ j J)].
 Qed.
 
-Definition key_permissions:=Access.join (Access.join permitted (DecoderRootCore.permissions pol bias e false))
+Definition key_permissions:=Permissions.join (Permissions.join permitted (DecoderRootCore.permissions pol bias e false))
  (DecoderRootAccess.comparisons bias (BatchDecode.point e false)).
 
 Theorem key_mask scalar d bank t : BatchDecode.guarded_enter bias e scalar d ->
@@ -224,14 +224,14 @@ Proof.
    (fun j=>Constants 1%nat j ltac:(lia))) as (q & k & Select & IP & Safe & _ & _ & _ & _ & _ & Range & Bits).
  destruct (DecoderRootCore.decision _ _ _ site false _ _ _ _ _ Select Safe PC DI AtCmp) as (s & Decided & Cur).
  exists (Selection.Trace r q k);split;[unfold Selection.observe;rewrite Root;cbn [bind];now rewrite Select|].
- exists (n+19)%nat,s;split;[exact (Access.run_join _ _ _ _ _ _ _ _ Checked Decided)|split;[exact Cur|]].
+ exists (n+19)%nat,s;split;[exact (Permissions.run_join _ _ _ _ _ _ _ _ Checked Decided)|split;[exact Cur|]].
  rewrite (rd_reg _ _ _ _ (proj1(proj2 Cur)) (proj2(proj2(proj2 Cur))) State.R10).
  split;[exact Range|].
  intros j J;change (Z.testbit (regs(machine q) 10%nat) (Z.of_nat j)=true <-> RootDecision.decodable e j).
  rewrite (proj1(Bits j J));exact (RootDecision.bits _ _ _ _ Facts j J).
 Qed.
 
-Definition decoder_permissions:=Access.join key_permissions (Access.union (DecoderPairCore.phases pol bias e)).
+Definition decoder_permissions:=Permissions.join key_permissions (Permissions.union (DecoderPairCore.phases pol bias e)).
 
 Theorem decoded_masks scalar d bank t : BatchDecode.guarded_enter bias e scalar d -> BatchDecode.entry pol bias e d ->
  cursor_at e scalar bank t -> exists r,DecoderReturn.observe pol bias e d bank=Some r /\
@@ -244,12 +244,12 @@ Proof.
  exists r;split;[exact Seen|].
  destruct (key_mask _ _ _ _ Go Entry At) as (decision & Observed & n & v0 & Checked & Cur & _).
  destruct (DecoderPairCore.from_key _ _ _ site _ _ _ _ _ Observed Seen Post Cur) as (s & Body & End).
- exists (n+DecoderPairCore.ticks)%nat,s;split;[eapply Access.run_join;eassumption|split;[exact End|]].
+ exists (n+DecoderPairCore.ticks)%nat,s;split;[eapply Permissions.run_join;eassumption|split;[exact End|]].
  intros j J;rewrite (rd_reg _ _ _ _ (proj1(proj2 End)) (proj2(proj2(proj2 End))) State.RAX).
  split;[exact (DecoderReturn.key_bit _ _ _ _ _ Post j J)|exact (DecoderReturn.signature_bit _ _ _ _ _ Post j J)].
 Qed.
 
-Definition screened_permissions:=Access.join (Access.join decoder_permissions (DecoderPairCore.branch_permissions bias))
+Definition screened_permissions:=Permissions.join (Permissions.join decoder_permissions (DecoderPairCore.branch_permissions bias))
  (RejectedPath.permissions pol bias pc text e).
 
 Lemma window_done scalar bank t d trace : Image.matches pc (destination pol) text -> DispatchBounds.bound pc text -> ScoreSetup.bound pol pc text -> (0<BatchWindow.remaining e)%nat ->
@@ -261,7 +261,7 @@ Lemma window_done scalar bank t d trace : Image.matches pc (destination pol) tex
  (regs(machine(EligibleLanes.stopped trace)) 14%nat=0 -> exists edge,
    RejectedPath.guarded pol bias pc text e (EligibleLanes.stopped trace) edge /\
    @RejectExecution.post iteration (bias+pc) e edge) ->
- exists n u,GRun (Access.join screened_permissions (ReadyCore.permissions pol bias pc text e)) policy n t=Some u /\
+ exists n u,GRun (Permissions.join screened_permissions (ReadyCore.permissions pol bias pc text e)) policy n t=Some u /\
  (regs(machine(EligibleLanes.stopped trace)) 14%nat=0 -> GRun screened_permissions policy n t=Some u) /\
  WindowRun.finished pol bias pc e u.
 Proof.
@@ -273,21 +273,21 @@ Proof.
  destruct (decoded_masks _ _ _ _ Run Entry At) as (r & SeenReturn & n & out & Checked & Cursor & _).
  rewrite Decoded in SeenReturn;injection SeenReturn as <-.
  destruct (DecoderPairCore.eligible _ _ _ site _ _ _ _ Post Branch (EligibleLanes.writes _ _ _ _ _ Screen) Cursor) as (next & Six & Reached).
- pose proof (Access.run_join _ _ _ _ _ _ _ _ Checked Six) as ToBranch.
+ pose proof (Permissions.run_join _ _ _ _ _ _ _ _ Checked Six) as ToBranch.
  destruct (Z.eq_dec (regs(machine stop) 14%nat) 0) as [Zero|Active].
  - destruct (Reject Zero) as (edge & Exit & Result);destruct (Exit _ _ _ Shape Reached) as (m & u & Return & End).
-   pose proof (Access.run_join _ _ _ _ _ _ _ _ ToBranch Return) as Full.
+   pose proof (Permissions.run_join _ _ _ _ _ _ _ _ ToBranch Return) as Full.
    exists ((n+6)+m)%nat,u;split;[|split;[intro;exact Full|]].
-   { eapply Access.run_weaken_permissions;[| |exact Full];intros x X;apply Bool.orb_true_iff;now left. }
+   { eapply Permissions.run_weaken_permissions;[| |exact Full];intros x X;apply Bool.orb_true_iff;now left. }
    exists edge,(EligibleLanes.masks (EligibleLanes.Trace r' stop));split;[exact End|].
    apply WindowRun.rejected_outputs;[|exact Result].
    intros j J _ Sig;apply (proj2(EligibleLanes.live_branch _ _ _ _ _ Screen) ltac:(exists j;split;[exact J|apply HashLayout.candidate_of with (pol:=pol);apply Optimized.accepted_eligible,Sig])),Zero.
  - destruct (@ReadyCore.window_done iteration pol bias pc text e adm live scalar d (EligibleLanes.Trace r' stop) next
      Shape Code Scorer N aligned Digits Entry Handoff (conj Post Screen) Frame Active Reached) as (m & u & Rest & End).
    exists ((n+6)+m)%nat,u;split;[|split;[intros False;contradiction|exact End]].
-   eapply Access.run_append.
-   + eapply Access.run_weaken_permissions;[| |exact ToBranch];intros x X;
+   eapply Permissions.run_append.
+   + eapply Permissions.run_weaken_permissions;[| |exact ToBranch];intros x X;
        apply Bool.orb_true_iff;left;apply Bool.orb_true_iff;now left.
-   + eapply Access.run_weaken_permissions;[| |exact Rest];intros x X;apply Bool.orb_true_iff;now right.
+   + eapply Permissions.run_weaken_permissions;[| |exact Rest];intros x X;apply Bool.orb_true_iff;now right.
 Qed.
 End Pair.

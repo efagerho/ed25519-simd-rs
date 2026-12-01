@@ -166,8 +166,7 @@ Proof.
        unfold word64;lia. }
      assert (SP : word64 (sp s)) by apply W.
      assert (End : word64 (sp s+8)) by (unfold word64 in *;lia).
-     unfold restored. cbn [stack_step stack_top advance_rsp put result_regs result_mem
-                           target_ip return_ip return_sp saved_register after Nat.eqb].
+     unfold restored. cbn [stack_top advance_rsp put return_ip return_sp saved_register after Nat.eqb].
      unfold stack_top,advance_rsp,put; cbn [Nat.eqb]. fold (sp s). rewrite (word_fits _ BP). replace (sp s-8+8) with (sp s) by ring.
      rewrite !(word_fits _ SP), (word_fits _ End), (caller_pc _ _ _ _ P _ K).
      rewrite (word_fits _ (read_word_bound _ _ (proj2 (proj2 W)))).

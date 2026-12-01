@@ -576,12 +576,3 @@ Proof.
   repeat progress (rewrite ?length_app, ?length_le_bytes; cbn [length app]); lia.
 Qed.
 
-(* Legacy clients can ask for a bounded fetch from a verified decode. *)
-Lemma decode_windowed bs n i : decode bs=Some(n,i) ->
-  decode (firstn 15 bs)=Some(n,i).
-Proof.
- intro D. destruct (decode_sound _ _ _ D) as [V [Size _]].
- pose proof (proj2 (encode_length _ V)) as Short.
- rewrite <- (firstn_skipn n (firstn 15 bs)) at 1.
- rewrite firstn_firstn,Nat.min_l by lia. apply decode_complete,D.
-Qed.

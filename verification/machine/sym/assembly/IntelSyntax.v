@@ -116,27 +116,27 @@ Notation "'vzeroupper'" := ZeroUpper (in custom intel_op at level 0).
 
 Notation "'vecs[' x ; .. ; y ']'" := (cons x .. (cons y nil) ..)
   (x custom intel_vector at level 0, y custom intel_vector at level 0, only parsing).
-Notation "'vmovdqa64' d , s" := (d, Copy s)
+Notation "'vmovdqa64' d , s" := (Copy d s)
   (in custom intel_vector at level 0, d custom intel_zmm, s custom intel_zmm).
-Notation "'vmovdqu64' d , 'zmmword' 'ptr' a" := (d, Load (fst a) (snd a))
+Notation "'vmovdqu64' d , 'zmmword' 'ptr' a" := (Load d (fst a) (snd a))
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_memory).
-Notation "'vpxorq' d , a , b" := (d, Xor a b)
+Notation "'vpxorq' d , a , b" := (Xor d a b)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_zmm).
-Notation "'vpaddq' d , a , b" := (d, Add a b)
+Notation "'vpaddq' d , a , b" := (Add d a b)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_zmm).
-Notation "'vpsubq' d , a , b" := (d, Sub a b)
+Notation "'vpsubq' d , a , b" := (Sub d a b)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_zmm).
-Notation "'vpmullq' d , a , b" := (d, Mul a b)
+Notation "'vpmullq' d , a , b" := (Mul d a b)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_zmm).
-Notation "'vpandq' d , a , b" := (d, And a b)
+Notation "'vpandq' d , a , b" := (And d a b)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_zmm).
-Notation "'vpmadd52luq' d , a , b" := (d, Madd false a b)
+Notation "'vpmadd52luq' d , a , b" := (Madd d false a b)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_zmm).
-Notation "'vpmadd52huq' d , a , b" := (d, Madd true a b)
+Notation "'vpmadd52huq' d , a , b" := (Madd d true a b)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_zmm).
-Notation "'vpsllq' d , a , n" := (d, Shl a n%nat)
+Notation "'vpsllq' d , a , n" := (Shl d a n%nat)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, n constr at level 0).
-Notation "'vpsrlq' d , a , n" := (d, Shr a n%nat)
+Notation "'vpsrlq' d , a , n" := (Shr d a n%nat)
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, n constr at level 0).
 
 (* Labels in a listing denote symbol-relative byte addresses. A label is used
@@ -152,9 +152,9 @@ Notation "'pop' 'rbp'" := PopFrame (in custom intel_exit at level 0).
 
 Notation "'mov' 'r9' , 'rsp'" := (MovReg 9 4) (in custom intel_op at level 0).
 Notation "'mov' 'rcx' , 'rdx'" := (MovReg 1 2) (in custom intel_op at level 0).
-Notation "'vpmadd52luq' d , a , 'zmmword' 'ptr' b" := (d, MaddMem false a (fst b) (snd b))
+Notation "'vpmadd52luq' d , a , 'zmmword' 'ptr' b" := (MaddMem d false a (fst b) (snd b))
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_memory).
-Notation "'vpmadd52huq' d , a , 'zmmword' 'ptr' b" := (d, MaddMem true a (fst b) (snd b))
+Notation "'vpmadd52huq' d , a , 'zmmword' 'ptr' b" := (MaddMem d true a (fst b) (snd b))
   (in custom intel_vector at level 0, d custom intel_zmm, a custom intel_zmm, b custom intel_memory).
 Notation "'lea' 'r8' , '[' 'rsi' ']'" := (Lea State.R8 State.RSI 0)
   (in custom intel_op at level 0).

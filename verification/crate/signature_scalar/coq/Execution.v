@@ -38,20 +38,20 @@ Proof.
  rewrite !ro_word by lia;tauto || exact (proj2 constants).
 Qed.
 
-Let state j := lanes ro slide s ks j.
+Let state j := lanes pc ro slide s ks j.
 Let pred j := mask (state j) result_mask.
-Let prep := prepared ro slide s ks.
+Let prep := prepared pc ro slide s ks.
 Let rows := Packed.execute 8 write_digits prep.
-Let last := body ro slide s ks.
+Let last := body pc ro slide s ks.
 Let out := returning last.
 Let dst := LinkedCalls.regs s 7%nat.
 Local Lemma words_ok j : (j<8)%nat -> pred j=accepted s j /\
  forall i,(i<4)%nat -> vectors prep j i=chunk (selected s j+bias 64) i.
-Proof. apply (lane_result P W ks literal_values). Qed.
+Proof. apply (lane_result P W ks pc literal_values). Qed.
 Local Lemma mask_ok : 0<=mask16 pred<256 /\ forall j,(j<8)%nat ->
  (Z.testbit (mask16 pred) (Z.of_nat j)=true <-> scalar s j<L).
 Proof.
- split;[exact (MaskTransfer.low_mask_byte pred (fun j H=>@high_result s ro slide ks j H))|].
+ split;[exact (MaskTransfer.low_mask_byte pred (fun j H=>@high_result s ro slide ks pc j H))|].
  intros j J;rewrite (proj2(MaskTransfer.kmov_value pred) j ltac:(lia)),(proj1(words_ok j J));apply Z.ltb_lt.
 Qed.
 Local Lemma row_result j k : (j<8)%nat -> (k<64)%nat ->

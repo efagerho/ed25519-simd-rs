@@ -2,7 +2,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require BlockWalk Access.
+From Machine.core.theory Require BlockWalk Permissions.
 From Ed25519Simd.VerifyBatch Require Import Audit.
 From Ed25519Simd.VerifyBatch Require LinkedCore CandidateCore TableCertificate ScoreProduct.
 Local Open Scope Z_scope.
@@ -25,7 +25,7 @@ Proof.
  destruct (LadderProduct.checked _ _ _ _ _ site Maps Tables Entry) as (q & Body & Paid & Value).
  destruct (Body _ _ (proj1 Cur) (proj2(proj2(proj2 Cur)))) as (n & t & Run & IP & End).
  exists n,t,q;split.
- { eapply Access.run_weaken_permissions;[apply CandidateAccess.product_fetch|
+ { eapply Permissions.run_weaken_permissions;[apply CandidateAccess.product_fetch|
     apply (CandidateAccess.product_read _ _ _ _ _ Entry)|exact Run]. }
  split;[|exact Value].
  exact (conj IP (conj (LadderProduct.words _ _ _ _ _ Value) (conj Paid End))).
@@ -51,7 +51,7 @@ Proof.
  destruct (LinkedCore.segment _ _ _ site _ _ _ _ _ _ _ (ScoreStart.candidate_image pol) End (CandidateReturn.log_ok _ _ _ Post) Go)
    as (u & Back & Final).
  exists (n+(k+4))%nat,u,q,ks;split.
- { eapply Access.run_append;[exact Run|eapply Access.run_append;[exact Body|]].
+ { eapply Permissions.run_append;[exact Run|eapply Permissions.run_append;[exact Body|]].
    eapply (CandidateAccess.guard _ _ _ site _ _ _ _ _ _ _ (CandidateAccess.unwind _ _ _ P) End);
      [exact (LadderProduct.next _ _ _ _ _ Value)| |exact Back].
    rewrite (Related.rd_reg _ _ _ _ (LadderProduct.words _ _ _ _ _ Value) (proj2(proj2(proj2 End)))).

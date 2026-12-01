@@ -72,7 +72,7 @@ Theorem checked slide k s p : let pt:=regs s 7%nat in let base:=base_of s in
  exists q,result slide k pt base p q.
 Proof.
  intros pt base P PC W SP BX Map Code;pose proof(child_layout _ _ P) as A;fold pt base in A.
- pose proof(ladder_placement _ _ _ A) as Layout;destruct Layout as [Pad SA PA CA SF PF CF PS CS CP Images].
+ pose proof(ladder_placement _ _ _ A) as Layout;destruct Layout as [Pad SA SF PF CF PS CS CP Images].
  destruct(loaded_images _ _ P _ _ (or_introl eq_refl)) as [Text [TextP TextS]].
  assert (Slot:disjoint (slide+entry_pc) (Z.of_nat(length symbol_bytes)) (base-8) 8).
  { unfold base,base_of,staging,pad_of,disjoint in *;pose proof(Z.mod_pos_bound (regs s 4%nat) 64 ltac:(lia));lia. }

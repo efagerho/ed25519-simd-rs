@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds.
 From Machine.core Require State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess BlockWalk Policy Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess BlockWalk Policy Reads.
 From Ed25519Simd.VerifyBatch Require Import Return BatchScalar.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -12,16 +12,16 @@ Module S:=SignatureScalar.Audit.
 Definition wrappers pol:=match pol with
  | Equations.Zip215=>[(PrepareNative.common,PrepareChunk.CommonBytes.symbol_bytes)] end.
 Definition glue pol bias e:=G.Permissions (BlockAccess.image_byte bias (wrappers pol))
- (Access.within (Rows.frame e+576) 64).
+ (Permissions.within (Rows.frame e+576) 64).
 
 Section Window.
 Context {window:BatchWindow.t}.
 Definition callee pol bias e:=let top:=common_top pol e in
- G.Permissions (Access.within (bias+PrepareNative.scalar) scalar_size)
- (fun x=>Access.within (top-104) 64 x ||
-    existsb (fun j=>Access.within (ScalarReject.sig_ptr e (BatchWindow.row e j)+32) 32 x) (seq 0 8) ||
-    Access.within (bias+SignatureScalar.OrderBytes.address) 32 x || Access.within (top-112) 8 x).
-Definition permissions pol bias e:=Access.join (glue pol bias e) (callee pol bias e).
+ G.Permissions (Permissions.within (bias+PrepareNative.scalar) scalar_size)
+ (fun x=>Permissions.within (top-104) 64 x ||
+    existsb (fun j=>Permissions.within (ScalarReject.sig_ptr e (BatchWindow.row e j)+32) 32 x) (seq 0 8) ||
+    Permissions.within (bias+SignatureScalar.OrderBytes.address) 32 x || Permissions.within (top-112) 8 x).
+Definition permissions pol bias e:=Permissions.join (glue pol bias e) (callee pol bias e).
 
 Lemma callee_reads pol bias e child :
  scalar_site pol bias e child -> ScalarInputs.borrowed e -> (0<BatchWindow.remaining e)%nat ->
@@ -54,11 +54,11 @@ Proof.
     apply Policy.some_inj in E;subst u;reflexivity
    |clear Ptr;intros ? Ptr]).
  split.
- - unfold Access.data_allowed;cbn [G.operand_reads];apply Access.single_span;unfold Step.ea;
+ - unfold Permissions.data_allowed;cbn [G.operand_reads];apply Permissions.single_span;unfold Step.ea;
    cbn [Instr.tuple Step.disp_value];rewrite Ptr.
    destruct (stack_ok _ P) as [[Lo Hi] _];set(f:=Rows.frame e).
    assert (Fit:0<=f /\ f+960<2^64) by (unfold f,Rows.frame,sp in *;lia).
-   change (G.span_ok (Access.within (f+576) 64) (Bits.w64 (f+512+0+1*64)) 64=true).
-   rewrite Basics.w64_small by lia;apply Access.span_within;cbn [Z.of_nat];lia.
+   change (G.span_ok (Permissions.within (f+576) 64) (Bits.w64 (f+512+0+1*64)) 64=true).
+   rewrite Basics.w64_small by lia;apply Permissions.span_within;cbn [Z.of_nat];lia.
  - intros;apply BlockAccess.without_reads;repeat constructor.
 Qed.

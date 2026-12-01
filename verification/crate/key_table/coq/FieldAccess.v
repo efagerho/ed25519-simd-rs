@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import State Instr Step Bits.
 From Machine.core.theory Require Import Basics Images.
-From Machine.core.theory Require Access BlockAccess RegisterCalls Reads.
+From Machine.core.theory Require Permissions BlockAccess RegisterCalls Reads.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes DecoderKernel ProductAccess.
 From Ed25519Simd.KeyTable Require ObjectBytes Fields TableKernels TableLinear.
@@ -42,7 +42,7 @@ Proof.
  destruct op;unfold at_;apply (BlockAccess.symbol_fragment p pol bias images ObjectBytes.address raw _ _ _ _ RO (BlockAccess.mapped_executable _ _) (or_introl eq_refl));
  BlockAccess.decode_operands.
  Local Ltac span :=
-   first [solve [intros ? ? []]| unfold Access.data_allowed;apply Access.single_span;
+   first [solve [intros ? ? []]| unfold Permissions.data_allowed;apply Permissions.single_span;
      unfold ea;cbn [tuple disp_value];
      match goal with | A:reg ?s R12=pt |- _=>rewrite ?A end;
      rewrite w64_small by bounds;

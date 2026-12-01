@@ -43,7 +43,7 @@ Proof.
  destruct(point_fit _ P) as [L H];pose proof(point_alignment _ P) as Align.
  assert (Aligned:(pt+960) mod 64=0).
  { replace (pt+960) with (CallLayout.point_ptr e+15*64) by (unfold pt;ring);now rewrite Z.mod_add by lia. }
- destruct(AlignedRows.loads o _ 5 164 0 12 960 (pt+960) a (LinkedRun.carry p) (proj1(proj2 sites))
+ destruct(AlignedRows.loads o _ 5 164 0 12 960 (pt+960) a (LinkedRun.carry p) (proj1(proj2 sites)) ltac:(lia)
   ltac:(now rewrite GA,R12) Aligned ltac:(unfold fits64,pt;change (Z.of_nat 5) with 5;lia))
   as [b [B [GB [MB [FB [Rows Held]]]]]].
  destruct(RipBroadcasts.load o _ _ _ _ _ b (LinkedRun.carry p) (proj2(proj2 sites))) as [t [T [GT [MT [FT [Factor Keep]]]]]].

@@ -22,14 +22,11 @@ Lemma w64_small x : 0 <= x < 2^64 -> w64 x = x.
 Proof. apply Z.mod_small. Qed.
 Lemma w64_idem x : w64 (w64 x) = w64 x.
 Proof. apply w64_small, w64_range. Qed.
-Lemma low64_w64 x : low64 x = w64 x.
-Proof. unfold low64, w64. now rewrite Z.land_ones by lia. Qed.
-
 Lemma madd52_parts high acc a b :
   let product := (a mod 2^52) * (b mod 2^52) in
   madd52 high acc a b = w64 (acc + if high then product / 2^52 else product mod 2^52).
 Proof.
-  cbv zeta. unfold madd52. rewrite low64_w64, !Z.land_ones by lia.
+  cbv zeta. unfold madd52. rewrite !Z.land_ones by lia.
   destruct high; [now rewrite Z.shiftr_div_pow2 by lia|reflexivity].
 Qed.
 
@@ -52,9 +49,6 @@ Proof. unfold kbit, set_mask; cbn [kmasks]; now destruct (Nat.eqb x k). Qed.
 
 Lemma permitted_open a n : permitted open a n = true.
 Proof. unfold permitted; induction (seq 0 n); cbn; auto. Qed.
-Lemma store_open s a n p :
-  store open s a n p = Some (with_mem s (write_mem (mem s) a (Z.of_nat n) p)).
-Proof. unfold store; now rewrite permitted_open. Qed.
 
 (* The parser monad. *)
 Lemma parse_bind {A B} (p : ptree A) (f : A -> ptree B) : forall bs,
@@ -109,10 +103,6 @@ Proof.
   destruct (prefix_eqb (encode c) bs) eqn:P; [|discriminate].
   now rewrite (prefix_eqb_app _ _ tl P).
 Qed.
-
-(* Any step permitted by a policy is a step of the unchecked machine. *)
-Lemma store_erase pol s a n p t : store pol s a n p = Some t -> store open s a n p = Some t.
-Proof. unfold store; destruct (permitted pol a n); [|discriminate]. now rewrite permitted_open. Qed.
 
 (* The displacement an assembler chooses is valid and denotes the offset. *)
 Lemma disp_value_for n g d : 0 < n -> disp_value n (Encode.disp_for n g d) = d.

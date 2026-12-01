@@ -76,7 +76,7 @@ Proof.
    eapply LinkedRun.segment_memory;[exact (proj2(proj1(proj2(proj2 Cur))))|exact A]]. }
  destruct (segment _ _ _ _ _ _ _ Im Cur Mid A) as (u & First & At).
  destruct (segment _ _ _ _ _ _ _ Im At End B) as (t & Last & Done).
- exists t;split;[eapply BlockWalk.run_app;eassumption|exact Done].
+ exists t;split;[eapply Policy.run_append;eassumption|exact Done].
 Qed.
 End Site.
 

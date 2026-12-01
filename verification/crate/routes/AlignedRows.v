@@ -1,13 +1,14 @@
 From Coq Require Import List ZArith Lia.
+From Machine.core Require Encode.
 From Machine Require Import sym.assembly.Instructions sym.assembly.VectorMoves sym.cursors.LinkedCalls sym.regions.WordBounds
  sym.cursors.WordSemantics sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute
  sym.regions.MemoryGeometry sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition width wr r b d := length(row_encoding (Row wr r b d)).
-Fixpoint route wr pc r b d n := match n with
+Definition width wr r b d := length(Encode.encode (Row wr r b d)).
+Fixpoint route wr pc r b d n : list line := match n with
  | O=>[] | S k=>let w:=width wr r b d in
-   (pc,w,AlignedRow(Row wr r b d))::route wr (pc+Z.of_nat w) (S r) b (d+64) k end.
+   (pc,w,Row wr r b d)::route wr (pc+Z.of_nat w) (S r) b (d+64) k end.
 Fixpoint after wr pc r b d n := match n with
  | O=>pc | S k=>after wr (pc+Z.of_nat(width wr r b d)) (S r) b (d+64) k end.
 Definition range a n x := a<=x<a+64*Z.of_nat n.
@@ -17,7 +18,7 @@ Definition saved s out a r n := forall i j,(i<n)%nat -> (j<8)%nat ->
 (* A row store has a 64-byte footprint even when its payload equals the
    previous contents. Every read-back below uses the resulting byte memory. *)
 Theorem stores o text n : forall pc r b d a s c,
- linked text (route true pc r b d n) -> regs s b+d=a -> a mod 64=0 ->
+ linked text (route true pc r b d n) -> (b<16)%nat -> regs s b+d=a -> a mod 64=0 ->
  fits64 a (64*Z.of_nat n) ->
  (forall i j,(i<n)%nat -> (j<8)%nat -> word64 (vectors s j (r+i)%nat)) ->
  exists t ws, run n (ScalarBytes.fetch o text) (State (Running pc) s c)=
@@ -25,17 +26,16 @@ Theorem stores o text n : forall pc r b d a s c,
  regs t=regs s /\ vectors t=vectors s /\ flag t=flag s /\
  confined (range a n) ws /\ saved s t a r n.
 Proof.
- induction n as [|n IH];intros pc r b d a s c Bound Base Al Fit Words.
+ induction n as [|n IH];intros pc r b d a s c Bound B Base Al Fit Words.
  - exists s,[];repeat split;try constructor;intros i j I;lia.
- - unfold linked in Bound;cbn [route] in Bound;inversion Bound as [|h tail One Rest];subst h tail.
-   destruct One as [Pos Dec].
+ - cbn [route] in Bound;apply Forall_cons_iff in Bound as [[Pos Dec] Rest].
    set (w:=vector (word(o+pc)) a (fun j=>vectors s j r)).
    set (mid:=with_words s (regs s) (commit (mem s) w)).
    set (next:=pc+Z.of_nat(width true r b d)).
    assert (Addr:word(regs s b+d)=a) by (rewrite Base;apply word_fits;unfold word64,fits64 in *;lia).
-   assert (Step:step o pc (width true r b d) (AlignedRow(Row true r b d)) s c=Some(State (Running next) mid c,[w])).
-   { cbn [step gpr offset zmm writing];now rewrite Addr,Al. }
-   destruct (IH next (S r) b (d+64) (a+64) mid c Rest
+   assert (Step:step o pc (width true r b d) (Row true r b d) s c=Some(State (Running next) mid c,[w])).
+   { rewrite (step_Row _ _ _ _ _ _ _ _ _ B);cbv zeta;now rewrite Addr,Al. }
+   destruct (IH next (S r) b (d+64) (a+64) mid c Rest B
      ltac:(change (regs s b+(d+64)=a+64);lia)
      ltac:(replace (a+64) with (a+1*64) by ring;now rewrite Z.mod_add by lia)
      ltac:(unfold fits64 in *;lia)
@@ -63,22 +63,21 @@ Proof.
 Qed.
 
 Theorem loads o text n : forall pc r b d a s c,
- linked text (route false pc r b d n) -> regs s b+d=a -> a mod 64=0 -> fits64 a (64*Z.of_nat n) ->
+ linked text (route false pc r b d n) -> (b<16)%nat -> regs s b+d=a -> a mod 64=0 -> fits64 a (64*Z.of_nat n) ->
  exists t,run n (ScalarBytes.fetch o text) (State (Running pc) s c)=
     Some(State (Running (after false pc r b d n)) t c,[]) /\
  regs t=regs s /\ mem t=mem s /\ flag t=flag s /\
  (forall j i,(i<n)%nat -> vectors t j (r+i)%nat=read_word (mem s) (a+64*Z.of_nat i+8*Z.of_nat j)) /\
  forall j k,(k<r \/ r+n<=k)%nat -> vectors t j k=vectors s j k.
 Proof.
- induction n as [|n IH];intros pc r b d a s c Bound Base Al Fit.
+ induction n as [|n IH];intros pc r b d a s c Bound B Base Al Fit.
  - exists s;repeat split;intros;try reflexivity;lia.
- - unfold linked in Bound;cbn [route] in Bound;inversion Bound as [|h tail One Rest];subst h tail.
-   destruct One as [Pos Dec];set (v:=fun j=>read_word (mem s) (a+8*Z.of_nat j)).
+ - cbn [route] in Bound;apply Forall_cons_iff in Bound as [[Pos Dec] Rest];set (v:=fun j=>read_word (mem s) (a+8*Z.of_nat j)).
    set (mid:=vector_dest s r v);set (next:=pc+Z.of_nat(width false r b d)).
    assert (Addr:word(regs s b+d)=a) by (rewrite Base;apply word_fits;unfold fits64,word64 in *;lia).
-   assert (Step:step o pc (width false r b d) (AlignedRow(Row false r b d)) s c=Some(State (Running next) mid c,[])).
-   { cbn [step gpr offset zmm writing];unfold vector_load;now rewrite Addr,Al. }
-   destruct (IH next (S r) b (d+64) (a+64) mid c Rest ltac:(change (regs s b+(d+64)=a+64);lia)
+   assert (Step:step o pc (width false r b d) (Row false r b d) s c=Some(State (Running next) mid c,[])).
+   { rewrite (step_Row _ _ _ _ _ _ _ _ _ B);cbv zeta;unfold vector_load;now rewrite Addr,Al. }
+   destruct (IH next (S r) b (d+64) (a+64) mid c Rest B ltac:(change (regs s b+(d+64)=a+64);lia)
      ltac:(replace (a+64) with (a+1*64) by ring;now rewrite Z.mod_add by lia)
      ltac:(unfold fits64 in *;lia)) as [t [Run [G [M [F [Rows Other]]]]]].
    exists t;split.

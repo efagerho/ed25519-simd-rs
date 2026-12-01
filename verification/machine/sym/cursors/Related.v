@@ -51,10 +51,11 @@ Lemma rd_load n : forall a, load n c a = read_le n (LinkedCalls.mem s) a.
 Proof. intro a; apply Basics.read_le_ext; intros; apply rd_mem. Qed.
 Lemma rd_word a : load 8 c a = read_word (LinkedCalls.mem s) a.
 Proof. apply rd_load. Qed.
-Lemma rd_ea n next a x : laddr n a = Some x -> ea c n next a = ScalarBytes.effective s x.
+Lemma rd_ea next b ix d :
+  ea c 1 next (Mem b ix d) = L.effective s (gn b) (L.scaled_index gn ix) (L.disp_x1 d).
 Proof.
-  destruct a as [b index d|rel]; [|discriminate]. cbn [laddr]. intro H; injection H as <-.
-  cbn [ea ScalarBytes.effective]. rewrite rd_reg. destruct index as [[i sc]|]; [rewrite rd_reg|]; reflexivity.
+  cbn [ea]. rewrite rd_reg, L.disp_x1_value.
+  destruct ix as [[i sc]|]; cbn [L.scaled_index L.effective]; [rewrite rd_reg|]; reflexivity.
 Qed.
 Lemma rd_zf b : flag s = Some b -> zf c = Some b.
 Proof. intro H. pose proof (rel_zf _ _ _ _ R) as F. now rewrite H in F. Qed.

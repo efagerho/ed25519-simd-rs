@@ -4,6 +4,7 @@ From Coq Require Import List ZArith.
 From Curve25519 Require Import Field.
 From Curve25519.group Require Import PointAdmission.
 From Machine.core Require Import Bits State Instr Encode.
+From Machine.core.theory Require LocatedBlock.
 From Ed25519Simd.VerifyBatch Require StrictBytes PointBytes ZipBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -14,7 +15,7 @@ Local Definition branch cc dest pc :=
 Local Definition jump dest pc :=
  let rel := dest-pc-2 in
  if fits_signed 8 rel then JMP true rel else JMP false (dest-pc-5).
-Local Definition assembled := assemble_at (fun pc op=>valid (op pc)) (fun pc op=>encode (op pc)).
+Local Definition assembled := LocatedBlock.assemble_at (fun pc op=>valid (op pc)) (fun pc op=>encode (op pc)).
 Local Definition at_word r off := Mem r None (if off =? 0 then NoDisp else Disp8 off).
 Local Definition load64 dst base off := fixed (MOVrm W64 dst (at_word base off)).
 Local Definition cmp_word off imm := fixed (ALUmi Cmp W64 (at_word RDI off) imm Imm8).

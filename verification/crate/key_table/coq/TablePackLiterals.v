@@ -14,7 +14,7 @@ Definition code:list line:=
  ltac:(InstructionRoute.decoded_lines ObjectBytes.symbol_bytes 1168%nat 4%nat).
 Definition move:=[MaskedResult.FromGpr 1 0].
 Definition bytes:list Z:=[0xc5;0xf8;0x92;0xc8].
-Lemma image:linked CallLayout.text code /\ MaskedResult.assemble 1203 move=Some bytes /\
+Lemma image:linked CallLayout.text code /\ MaskedResult.assemble move=Some bytes /\
  firstn 4 (skipn 1203 CallLayout.text)=bytes.
 Proof. repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Lemma encoded i j : (i<3)%nat -> (j<8)%nat ->

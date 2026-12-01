@@ -15,16 +15,14 @@ Context `{iteration:BatchWindow.t}.
 Theorem checked_frame pc dst o text delta e p values : matches pc dst text -> fits64 o (Z.of_nat(length text)) -> code text delta -> placement e -> ChunkRows.readable e ->
  mapped (mem e) o text -> (forall x,o<=x<o+Z.of_nat(length text) -> ~writable e x) ->
  post_with values o e (NextChunk p) ->
- exists q,ChunkStaging.guarded o text e (BatchWindow.first+8)%nat (BatchWindow.remaining e-8)%nat p q /\
-   ChunkStaging.entry o delta e (BatchWindow.first+8) (BatchWindow.remaining e-8) q /\
- preserved (Return.span (output e) (Z.of_nat(Scatter.count e))) (mem(machine p)) (mem(machine q)).
+ ChunkStaging.guarded o text delta e (BatchWindow.first+8)%nat (BatchWindow.remaining e-8)%nat p.
 Proof.
  intros Shape Fit [Select [Tail [Transfer [BP Decode]]]] P Read Map Sep
     [Paid [_ [_ [More [PC [SP [Remaining [_ [Saved [Bindings W]]]]]]]]]].
  destruct Saved as [Kept RBP];assert (Raw:CallerSpills.saved_caller e (machine p)) by (split;[apply (BatchWindow.raw_saved _ _ Kept)|exact RBP]).
  destruct Bindings as [Globals Cursor Tables].
  pose proof (BatchWindow.total e ltac:(lia)) as Total.
- apply (ChunkStaging.checked_frame pc dst o text delta e _ _ p Shape Fit Decode Select Tail Transfer BP);try assumption;try lia.
+ apply (ChunkStaging.checked_frame pc dst o text delta e _ _ p Shape Fit Decode Select Transfer BP);try assumption;try lia.
  - exact (conj SP Globals).
  - rewrite (Cursor More);unfold ChunkRows.base;rewrite Nat2Z.inj_add.
    destruct Read as [[L H] _];rewrite word_fits by (unfold word64 in *;lia);ring.

@@ -1,15 +1,18 @@
 From Coq Require Import List Bool ZArith Lia.
 From Machine Require Import sym.assembly.VectorMoves sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls sym.cursors.ScalarBytes
  sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
+From Machine.core Require Encode.
 Import ListNotations. Local Open Scope Z_scope.
 
 Inductive part:=Full | Half (high:bool).
 Record output:=Out { source:nat; base:nat; displacement:Z; piece:part }.
 Definition native w:=match piece w with Full=>Output (source w) (base w) (displacement w)
  | Half h=>Extract (source w) (base w) (displacement w) h end.
-Definition width w:=length(VectorMoves.encoding (native w)).
+Definition width w:=length(Encode.encode (native w)).
+(* The base of an output is one of the sixteen general registers. *)
+Definition sound w:=(base w<?16)%nat.
 Fixpoint route pc ws:list line:=match ws with []=>[]|w::rest=>
- (pc,width w,VectorMove(native w))::route (pc+Z.of_nat(width w)) rest end.
+ (pc,width w,native w)::route (pc+Z.of_nat(width w)) rest end.
 Fixpoint after pc ws:=match ws with []=>pc | w::rest=>after (pc+Z.of_nat(width w)) rest end.
 Definition size w:=match piece w with Full=>64%nat | _=>32%nat end.
 Definition shift w:=match piece w with Half true=>4%nat | _=>0%nat end.
@@ -20,16 +23,18 @@ Fixpoint events o pc s ws:=match ws with []=>[] | w::rest=>event o pc s w::event
 
 Lemma same o pc ws s t : regs s=regs t -> vectors s=vectors t -> events o pc s ws=events o pc t ws.
 Proof. intros G V;revert pc;induction ws as [|w rest IH];intro pc;cbn [events];[reflexivity|unfold event,address;now rewrite G,V,IH]. Qed.
-Theorem execute o text ws : forall pc s c, linked text (route pc ws) ->
+Theorem execute o text ws : forall pc s c, linked text (route pc ws) -> forallb sound ws=true ->
  exists t,run (length ws) (ScalarBytes.fetch o text) (State(Running pc) s c)=Some(State(Running(after pc ws)) t c,events o pc s ws) /\
  regs t=regs s /\ vectors t=vectors s /\ flag t=flag s /\ mem t=WriteTrace.replay (mem s) (events o pc s ws).
 Proof.
- induction ws as [|w rest IH];intros pc s c B;[exists s;repeat split;reflexivity|].
+ induction ws as [|w rest IH];intros pc s c B Ok;[exists s;repeat split;reflexivity|].
  cbn [route] in B;apply Forall_cons_iff in B as [[Pos Dec] Tail].
+ apply andb_true_iff in Ok as [Base Ok];unfold sound in Base;apply Nat.ltb_lt in Base.
  set (b:=with_words s (regs s) (commit (mem s) (event o pc s w))).
- assert (Store:step o pc (width w) (VectorMove(native w)) s c=Some(State(Running(pc+Z.of_nat(width w))) b c,[event o pc s w])).
- { destruct w as [src reg disp [|[|]]];reflexivity. }
- destruct(IH _ b c Tail) as [t [R [G [V [F M]]]]]. rewrite (same _ _ _ b s eq_refl eq_refl) in R,M.
+ assert (Store:step o pc (width w) (native w) s c=Some(State(Running(pc+Z.of_nat(width w))) b c,[event o pc s w])).
+ { unfold b;destruct w as [src reg disp [|[|]]];cbn [base] in Base;unfold native;cbn [piece source base displacement];
+   rewrite ?step_Output,?step_Extract by exact Base;reflexivity. }
+ destruct(IH _ b c Tail Ok) as [t [R [G [V [F M]]]]]. rewrite (same _ _ _ b s eq_refl eq_refl) in R,M.
  exists t;split.
  - cbn [length run ScalarBytes.fetch loc cpu_state cf after events];now rewrite (proj2(Z.ltb_ge _ _) Pos),Dec,Store,R.
  - split;[exact G|split;[exact V|split;[exact F|exact M]]].

@@ -45,7 +45,7 @@ Proof.
    rewrite S.
    destruct(ptr_eq a(caller_slot pad))eqn:E;try discriminate;intros[= <-].
    apply ptr_eq_true in E;subst a. pose proof(place_point _ _ _ Place) as P.
-   destruct P as (_&_&_&_&_&_&Bound&_);split;[exact Bound|].
+   destruct P as (_&_&_&_&_&Bound&_);split;[exact Bound|].
    rewrite (proj1 Args) in Ret. change (read_word (mem s) (origin loc scratch+(1288+pad))=caller_pc loc).
    unfold entry_rsp in Ret;now rewrite Z.add_assoc.
 Qed.

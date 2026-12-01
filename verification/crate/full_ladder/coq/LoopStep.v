@@ -76,7 +76,7 @@ Proof.
    + intros pol Loan bank c IP Rel.
      destruct (History.core_return _ _ _ _ _ _ _ End _ _ IP Rel) as (k & t & Body & Stop).
      exists k,t;split;[|exact Stop].
-     eapply Access.run_weaken;[| | |exact Body].
+     eapply Permissions.run_weaken;[| | |exact Body].
      * intros x H;apply Loan,child_region;exact (proj1(LadderStep.CoreRun.permits _ _ _ _) H).
      * apply leaf_fetch.
      * apply leaf_read;lia.

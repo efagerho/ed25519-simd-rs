@@ -13,7 +13,7 @@ Lemma join_pack e f n i : (n<=8)%nat ->
 Proof.
  revert i;induction n;intros i N B;[reflexivity|].
  cbn [join value]. unfold Bits.vpaddq,Bits.vpsllq.
- rewrite !low64_w64, IHn by (try lia;intros;apply B;lia).
+ rewrite IHn by (try lia;intros;apply B;lia).
  rewrite Z.shiftl_mul_pow2 by lia.
  change (2^Z.of_nat 8) with 256.
  pose proof (pack_bound (fun k=>value e (f k)) (S i) n ltac:(intros;apply B;lia)) as Tail.

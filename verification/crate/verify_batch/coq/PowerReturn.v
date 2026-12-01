@@ -53,8 +53,8 @@ Proof.
  { change (State.rip s=Bits.w64(DecoderPower.power bias+0));rewrite Z.add_0_r,PC,(proj1 Entry);reflexivity. }
  pose proof (RegionRun.byte_run_with_access PowerWrites.program abi_layout loc (Return.store_policy e) mapped raw
    Ed25519Simd.Pow2.Object.native_sites RO (Ed25519Simd.Pow2.Native.rows _ _ Place) (fun a H=>H) (Ed25519Simd.Pow2.Native.slots _ _ Place)
-   (RegionRun.align_free _ Ed25519Simd.Pow2.Object.native_alignment loc) st last (mem(machine p)) (mem(machine q)) s _
-   (did_return Call) (byte_guarantee Call) Allow Im Start M) as Body.
+   st last (mem(machine p)) (mem(machine q)) s _
+   (did_return Call) (byte_guarantee Call) (fun fuel=>RegionRun.align_free _ Ed25519Simd.Pow2.Object.native_alignment loc _ fuel _) Allow Im Start M) as Body.
  assert (Known:known_registers (fst st)).
  { intros reg Unknown;specialize (Values reg);change (resolve_scalar loc (Blocks.gpr (fst st) reg)=Some(LinkedCalls.regs(machine p) reg)) in Values.
    rewrite Unknown in Values;discriminate. }

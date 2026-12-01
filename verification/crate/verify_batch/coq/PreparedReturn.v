@@ -20,11 +20,10 @@ Lemma raw o s c top : 112<=top -> top+8<2^64 -> regs s 4%nat=top-104 ->
  forall i r,nth_error ([3;12;13;14;15]%nat) i=Some r -> regs(cpu_state last) r=read_word (mem s) (top-8*(1+Z.of_nat i)).
 Proof.
  intros L H SP;eexists;split;[apply (InstructionRoute.checked _ _ _ linked_suffix);reflexivity|].
- cbn [suffix PrepareUnwind.common_reject skipn app follow step loc cpu_state cf option_map pop caller_step stack_step
-      result_regs result_mem apply_stack advance_rsp stack_top effective set set_regs with_words with_zf regs mem put Nat.eqb].
+ cbn [suffix PrepareUnwind.common_reject skipn app follow step loc cpu_state cf option_map pop advance_rsp stack_top effective set set_regs with_words with_zf regs mem put Nat.eqb LinkedCalls.returning].
  unfold stack_top,advance_rsp,put;cbn [Nat.eqb];rewrite SP;
  repeat match goal with |-context[word ?a]=>rewrite (word_fits a ltac:(unfold word64;lia)) end.
- cbn [target_ip result_regs result_mem];repeat split;try lia;try solve [repeat f_equal;ring].
+ repeat split;try lia;try solve [repeat f_equal;ring].
  intros i r Eq;destruct i as [|[|[|[|[|i]]]]];try (injection Eq as <-;f_equal;ring);destruct i;discriminate.
 Qed.
 

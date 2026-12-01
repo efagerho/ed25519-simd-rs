@@ -68,7 +68,7 @@ Definition live op i := Nat.ltb i (match op with Square=>5 | _=>10 end) ||
  match constant i with Some _=>true | _=>false end.
 Definition field_frame_check code live_inputs :=
  forallb (Dependencies.agreement (fun _ _=>false) code live_inputs) (seq 0 5) &&
- forallb (fun i=>Nat.ltb (fst i) 28) code.
+ forallb (fun i=>Nat.ltb (destination i) 28) code.
 Definition field_frame code live_inputs :=
  forall l l' r r', (forall i, live_inputs i=true -> r i=r' i) ->
  (forall i,(i<5)%nat -> run l code r i=run l' code r' i) /\

@@ -13,7 +13,7 @@ Module MT := Circuit.
 Lemma evaluate_app lane gs : forall g n inp ini w,
   MT.evaluate lane (gs ++ [g]) n inp ini w =
   let w' := MT.evaluate lane gs n inp ini w in
-  State.put w' (n + length gs)%nat (MT.denote (MT.operand lane inp ini w') g).
+  Instructions.put w' (n + length gs)%nat (MT.denote (MT.operand lane inp ini w') g).
 Proof.
   induction gs as [|h gs IH]; intros g n inp ini w; cbn [app MT.evaluate length].
   - now rewrite Nat.add_0_r.
@@ -21,10 +21,10 @@ Proof.
 Qed.
 
 Lemma operand_put lane inp ini w n x a : CircuitFacts.earlier n a = true ->
-  MT.operand lane inp ini (State.put w n x) a = MT.operand lane inp ini w a.
+  MT.operand lane inp ini (Instructions.put w n x) a = MT.operand lane inp ini w a.
 Proof.
   induction a as [| | | i | p IH]; cbn [CircuitFacts.earlier MT.operand]; intro E; try reflexivity.
-  - unfold State.put. apply Nat.ltb_lt in E. now rewrite (proj2 (Nat.eqb_neq n i)) by lia.
+  - unfold Instructions.put. apply Nat.ltb_lt in E. now rewrite (proj2 (Nat.eqb_neq n i)) by lia.
   - now rewrite IH.
 Qed.
 
@@ -44,7 +44,7 @@ Lemma value_new lane gs g inp ini :
   MT.denote (value lane gs inp ini) g.
 Proof.
   unfold value, MT.value. rewrite evaluate_app. cbv zeta. cbn [MT.operand].
-  unfold State.put. now rewrite Nat.eqb_refl.
+  unfold Instructions.put. now rewrite Nat.eqb_refl.
 Qed.
 
 Lemma earlier_mono n m a : (n <= m)%nat -> CircuitFacts.earlier n a = true -> CircuitFacts.earlier m a = true.
@@ -101,7 +101,7 @@ Lemma evaluate_inputs gs : forall n w w', (forall i, w i = w' i) -> circuit_read
 Proof.
   induction gs as [|g gs IH]; intros n w w' W R; cbn [MT.evaluate]; [exact W|].
   cbn [circuit_reads forallb] in R. apply andb_true_iff in R as [Rg Rs].
-  apply IH; [|exact Rs]. intro i. unfold State.put. destruct (Nat.eqb n i); [|apply W].
+  apply IH; [|exact Rs]. intro i. unfold Instructions.put. destruct (Nat.eqb n i); [|apply W].
   apply denote_inputs; [exact Rg|]. intros a A. now apply operand_inputs.
 Qed.
 

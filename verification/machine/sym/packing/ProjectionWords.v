@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds sym.packing.IndexedLoads
  sym.packing.Packed sym.masks.MaskedWords sym.regions.ByteMemory.
+From Machine.core Require Instr.
 Local Open Scope Z_scope.
 
 Definition fits_word x:=(0<=?x)&&(x<?2^64).
@@ -34,8 +35,8 @@ Proof.
  - apply GPR.
  - apply Vec,Nat.ltb_lt,Ok.
  - apply read_word_bound,B.
- - apply low64_word.
- - apply low64_word.
+ - apply w64_word.
+ - apply w64_word.
  - apply shr_word,IHe,Ok.
  - pose proof(word_byte_bound (Packed.value s e) (Z.of_nat k));unfold word64;lia.
  - apply and_word,IHe2,Ok.
@@ -43,17 +44,20 @@ Proof.
 Qed.
 
 Definition lane_words (l:lane) := word64(rax l) /\ forall r,word64(zmm l r).
-Definition literal op := match op with MoveImm _ n=>fits_word n | _=>true end.
-Lemma masked_step j rd l op : lane_words l -> literal op=true -> lane_words (MaskedWords.step j rd l op).
+Definition literal i := match i with Instr.MOVri32 _ n | Instr.MOVri64 _ n=>fits_word n | _=>true end.
+Lemma masked_step j rd next l i : lane_words l -> literal i=true -> lane_words (MaskedWords.step j rd next l i).
 Proof.
- intros [A V] Ok;destruct op;cbn [literal] in Ok;cbn [lane_words MaskedWords.step MaskedWords.step_for_bit rax zmm];
+ intros [A V] Ok;unfold MaskedWords.step;destruct i;try (split;assumption);cbn [literal] in Ok;
+ try match goal with op:Instr.vbin |- _=>destruct op,b;try (split;assumption) end;
+ try match goal with op:Instr.kbin |- _=>destruct op;try (split;assumption) end;
+ cbn [lane_words MaskedWords.step_for_bit rax zmm];
  unfold Packed.update;split;try assumption;try apply fits_word_ok,Ok;
  intro r;cbn [zmm];repeat match goal with |-context[if ?b then _ else _]=>destruct b end;
- try solve [apply V|apply xor_word;apply V|apply low64_word|exact A].
+ try solve [apply V|apply xor_word;apply V|apply w64_word|exact A].
 Qed.
-Lemma masked_code ops : forall l j rd, lane_words l -> forallb literal ops=true ->
- lane_words(fold_left (MaskedWords.step j rd) ops l).
+Lemma masked_code ops : forall pc l j rd, lane_words l -> forallb literal ops=true ->
+ lane_words(MaskedWords.run j rd pc ops l).
 Proof.
- induction ops as [|op ops IH];intros;[assumption|]. cbn [forallb] in *.
+ induction ops as [|i ops IH];intros;[assumption|]. cbn [forallb] in *.
  apply andb_true_iff in H0 as [Head Rest];apply IH;[apply masked_step;assumption|exact Rest].
 Qed.

@@ -5,7 +5,7 @@ From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.re
  core.theory.WriteTrace.
 From Machine Require sym.masks.MaskTransfer sym.masks.MaskedWords sym.masks.MaskedResult sym.masks.PredicateBlock sym.masks.PredicateFlags.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access BlockWalk.
+From Machine.core.theory Require Permissions BlockWalk.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.cursors.ScalarWords sym.cursors.CursorSegment.
 From Machine Require sym.cursors.FetchSim sym.cursors.CursorPath sym.masks.BlockSim sym.masks.MaskSim sym.cursors.FetchAccess.
@@ -62,13 +62,6 @@ Record execution_fragment (execute:nat->State.state->option State.state) p (ks:M
 Definition fragment := execution_fragment (Step.run pol).
 Definition checked_fragment perm := execution_fragment (Machine.core.Access.run perm pol).
 
-Lemma forget_reads perm p ks q out : checked_fragment perm p ks q out -> fragment p ks q out.
-Proof.
- intros [Tail Run];constructor;[exact Tail|]. intros c At Safe.
- destruct (Run c At Safe) as (n & t & Steps & End).
- exists n,t;split;[exact (Access.run_erases _ _ _ _ _ Steps)|exact End].
-Qed.
-
 Lemma compose p ks q k r out : fragment p ks q k -> fragment q k r out ->
  fragment p ks r out.
 Proof.
@@ -78,7 +71,7 @@ Proof.
    rewrite Right in Middle;apply Forall_app in Middle as [Middle _].
    destruct (Run c Initial Middle) as [n [u [A U]]].
    destruct (Next u U Final) as [m [t [B T]]].
-   exists (n+m)%nat,t;split;[eapply BlockWalk.run_app;eassumption|exact T].
+   exists (n+m)%nat,t;split;[eapply Policy.run_append;eassumption|exact T].
 Qed.
 
 Variable image : Z->list Z->Prop.
@@ -119,7 +112,7 @@ Proof.
  - exists (xs++ys);now rewrite Y,X,app_assoc.
  - intros c Cur Safe;pose proof Safe as Mid;rewrite Y in Mid;apply Forall_app in Mid as [Mid _].
    destruct (First _ Cur Mid) as (u & Go & At);destruct (Last _ At Safe) as (t & Back & End).
-   exists t;split;[eapply BlockWalk.run_app;eassumption|exact End].
+   exists t;split;[eapply Policy.run_append;eassumption|exact End].
 Qed.
 
 Lemma fixed_segment o bs n p q ks : image o bs -> segment o bs n p=Some q -> fixed n p ks q ks.
@@ -188,9 +181,9 @@ Qed.
 Lemma masked_count o ops p ks q out : MaskedResult.execute o ops p ks=Some(q,out) -> fixed (length ops) p ks q out.
 Proof.
  intro Run.
- unfold MaskedResult.execute in Run;destruct (MaskedResult.assemble _ _) as [bs|] eqn:Enc;[|discriminate].
+ unfold MaskedResult.execute in Run;destruct (MaskedResult.assemble _) as [bs|] eqn:Enc;[|discriminate].
  pose proof Run as E;apply checked_inv in E as [v [Ev [_ ->]]].
- destruct (MaskedResult.stable _ _ _ _ _ _ Ev) as [_ [M [_ W]]].
+ destruct (MaskedResult.stable _ _ _ _ _ _ _ Ev) as [_ [M [_ W]]].
  eapply register_block;[reflexivity|exact M|exact W|].
  intro c;apply (BlockSim.masked_block_sim pol o ops);unfold MaskedResult.execute;now rewrite Enc.
 Qed.
@@ -201,20 +194,11 @@ Lemma predicate_count o ops p ks q out : PredicateBlock.execute o ops p ks=Some(
 Proof.
  intro Run;pose proof (PredicateBlock.unchanged _ _ _ _ _ _ Run) as Same.
  eapply register_block;[|now rewrite Same|now rewrite Same|intro c;exact (BlockSim.predicate_sim pol _ _ _ _ _ _ c Run)].
- unfold PredicateBlock.execute in Run;destruct (MaskedWords.assemble _ _) as [bs|];[|discriminate].
+ unfold PredicateBlock.execute in Run;destruct (MaskedWords.assemble _) as [bs|];[|discriminate].
  apply checked_inv in Run as [v [_ [_ ->]]];reflexivity.
 Qed.
 Lemma predicate o ops p ks q out : PredicateBlock.execute o ops p ks=Some(q,out) -> fragment p ks q out.
 Proof. intro H;eapply forget_count,predicate_count,H. Qed.
-
-Lemma flag_test k p ks q : PredicateFlags.test k p ks=Some q -> fragment p ks q ks.
-Proof.
- intro Test;pose proof Test as View;unfold PredicateFlags.test in View.
- destruct (k<?8)%nat;[|discriminate]. destruct (fetches _ _);[|discriminate].
- injection View as <-. apply (forget_count 1);eapply register_block;try reflexivity;[intros W;exact W|].
- intros c W R At;destruct (MaskSim.test_sim pol _ _ _ _ c Test W R At) as [v [Tick End]].
- exists v;split;[cbn [Step.run];now rewrite Tick|exact End].
-Qed.
 
 Lemma transfer_count op p ks q out : MaskTransfer.tick op p ks=Some(q,out) -> fixed 1 p ks q out.
 Proof.
@@ -250,11 +234,5 @@ Lemma stay : certifies (fun p ks=>Some(p,ks)).
 Proof.
  intros p ks q out [= <- <-];constructor;[exists [];now rewrite app_nil_r|].
  intros c Start _;exists 0%nat,c;auto.
-Qed.
-Lemma enter_scalar f g : CursorPath.follows image f -> certifies g ->
- certifies (fun p ks=>bind (f p) (fun q=>g q ks)).
-Proof.
- intros F G p ks r out;destruct (f p) as [q|] eqn:A;[|discriminate].
- intro B;eapply compose;[apply scalar;exact (F _ _ A)|exact (G _ _ _ _ B)].
 Qed.
 End Program.

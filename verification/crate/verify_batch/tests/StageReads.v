@@ -3,7 +3,7 @@
    padded stack copy and the saved table pointer. *)
 From Coq Require Import List ZArith Bool.
 From Machine.core Require State Access.
-From Machine.core.theory Require Access ImageMemory.
+From Machine.core.theory Require Permissions ImageMemory.
 From Ed25519Simd.VerifyBatch Require StageAccess StageSelection ChunkRows ZipBytes.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -18,7 +18,7 @@ Local Definition run n grant :=
    (fun _ _=>0) (fun _ _=>false) None None (ImageMemory.contents [(pc,bs)] (fun _=>0)) in
  let p:=StageAccess.permissions pc bs (StageSelection.ranges rows n frame) in
  G.run (G.Permissions (G.executable p) (fun x=>G.readable p x && grant x))
-   (State.Policy (Access.within (frame-8) 968)) (ChunkRows.length n+42) s.
+   (State.Policy (Permissions.within (frame-8) 968)) (ChunkRows.length n+42) s.
 
 Example reaches_preparation :
  let dest:=CommonBytes.address in

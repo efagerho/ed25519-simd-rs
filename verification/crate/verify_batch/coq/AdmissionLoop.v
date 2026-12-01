@@ -3,7 +3,7 @@
 From Coq Require Import ZArith Bool List Lia.
 From Machine.core Require Import State Bits Step.
 From Machine.core.theory Require Import Basics Images Memory.
-From Machine.core.theory Require Access BlockAccess GuardedRun Policy.
+From Machine.core.theory Require Permissions BlockAccess GuardedRun Policy.
 From Ed25519Simd.VerifyBatch Require AdmissionCall AdmissionRow AdmissionDecision StrictBytes PointBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -25,9 +25,9 @@ Definition descriptor_words n s:=forall i f,(Z.of_nat i<total) -> In f fields ->
 Definition stack_slot x:=top-32<=x<top-24.
 Definition private_stack x:=top-32<=x<top.
 Definition array x:=start<=x<start+40*total.
-Definition writes:=State.Policy (fun x=>Access.within (top-32) 8 x || Access.within start (40*total) x).
-Definition data x:=Access.within (top-32) 8 x || Access.within start (40*total) x ||
- existsb (fun i=>Access.within (point i false) 32 x || Access.within (point i true) 32 x) (seq 0 (Z.to_nat total)).
+Definition writes:=State.Policy (fun x=>Permissions.within (top-32) 8 x || Permissions.within start (40*total) x).
+Definition data x:=Permissions.within (top-32) 8 x || Permissions.within start (40*total) x ||
+ existsb (fun i=>Permissions.within (point i false) 32 x || Permissions.within (point i true) 32 x) (seq 0 (Z.to_nat total)).
 Definition perms:=G.Permissions (BlockAccess.image_byte bias AdmissionCall.images) data.
 Record layout:Prop:=Layout {
  stack_fit:32<=top; array_fit:start+40*total<=2^64;
@@ -55,10 +55,10 @@ Proof.
  destruct (proj2 (immutable_points fits n b Live) (point n b+k) ltac:(lia));apply Same;assumption.
 Qed.
 Local Lemma stores x : writable writes x=true <-> stack_slot x \/ array x.
-Proof. unfold writes,stack_slot,array;cbn [writable];rewrite orb_true_iff,!Access.within_spec;intuition lia. Qed.
+Proof. unfold writes,stack_slot,array;cbn [writable];rewrite orb_true_iff,!Permissions.within_spec;intuition lia. Qed.
 Local Lemma after_run s t k : stable s -> G.run perms writes k s=Some t -> stable t.
 Proof.
- intros Before Run x Stack Row;unfold byte;rewrite (Policy.run_confined _ _ _ _ (Access.run_erases _ _ _ _ _ Run) x);
+ intros Before Run x Stack Row;rewrite (Policy.run_confined _ _ _ _ (Permissions.run_erases _ _ _ _ _ Run) x);
  [apply Before;assumption|apply Bool.not_true_is_false;rewrite stores;unfold stack_slot,private_stack in *;intuition lia].
 Qed.
 Local Lemma calls i b : Z.of_nat i<total ->
@@ -124,14 +124,14 @@ Proof.
  - intro b;rewrite PR;apply (proj1(immutable_points fits _ _ I)).
  - rewrite SP,R;intros x A;replace (top-24-8) with (top-32) in A by ring;split;[apply Safe,A|split;[|apply Out,A]].
    intros b Q;rewrite PR in Q;apply (proj1(proj2 (immutable_points fits _ b I) x Q));unfold private_stack;lia.
- - intro b;rewrite R;apply Access.span_checked.
+ - intro b;rewrite R;apply Permissions.span_checked.
    pose proof(array_fit fits) as Fit;pose proof(w64_range(gprs source RDI)) as Lo;fold (reg source RDI) in Lo;fold start in Lo.
    destruct b;unfold addr,AdmissionRow.field; (split;[lia|split;[lia|]]).
    all: intros k K;unfold perms,data;cbn [G.readable];apply orb_true_iff;left;apply orb_true_iff;right;
-     apply Access.within_spec;lia.
+     apply Permissions.within_spec;lia.
  - intro b;rewrite SP,PR;apply calls,I.
- - rewrite SP;intros x Ok;apply stores;left;apply Access.within_spec in Ok;unfold stack_slot;lia.
- - rewrite R;intros x Ok;apply stores;right;apply Access.within_spec in Ok;unfold array,addr in *;lia.
+ - rewrite SP;intros x Ok;apply stores;left;apply Permissions.within_spec in Ok;unfold stack_slot;lia.
+ - rewrite R;intros x Ok;apply stores;right;apply Permissions.within_spec in Ok;unfold array,addr in *;lia.
  - exact PC.
  - exists n,t;split;[exact Run|];unfold accepted;now rewrite !entry_test with (n:=i) in Done by assumption.
 Qed.
@@ -162,9 +162,9 @@ Proof.
    { rewrite Advance,R;unfold addr;rewrite w64_small;pose proof(array_fit fits);pose proof(w64_range(gprs source RDI));
      fold (reg source RDI) in *;change (0<=reg source RDI<2^64) in H0;unfold start in *;lia. }
    destruct (IH (S i) u ltac:(lia) ltac:(lia)
-     (images_after _ _ _ _ _ _ (code_ro fits) Im (Access.run_erases _ _ _ _ _ Run))
+     (images_after _ _ _ _ _ _ (code_ro fits) Im (Permissions.run_erases _ _ _ _ _ Run))
      (after_run _ _ _ Bytes Run) Next At Top Step ltac:(lia) Keep)
      as (m & t & Rest & End).
-   exists (k+m)%nat,t;split;[eapply Access.run_append;eassumption|exact End].
+   exists (k+m)%nat,t;split;[eapply Permissions.run_append;eassumption|exact End].
 Qed.
 End Batch.

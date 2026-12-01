@@ -54,9 +54,14 @@ Definition permitted (p:permissions) s n i :=
  span_ok (executable p) (rip s) n &&
  forallb (fun '(a,width)=>span_ok (readable p) a width) (operand_reads s i (rip s+Z.of_nat n)).
 
-Definition step p writes s := match decode (window s) with
+(* The checked step and its iteration. The permissions and the store policy
+   are fixed for a run, as the policy is for [Step.run]. *)
+Section Run.
+Variables (p:permissions) (writes:policy).
+Definition step s := match decode (window s) with
  | Some (n,i)=>if permitted p s n i then exec writes i (rip s+Z.of_nat n) s else None
  | None=>None end.
 
-Fixpoint run p writes n s := match n with
- | O=>Some s | S k=>match step p writes s with Some t=>run p writes k t|None=>None end end.
+Fixpoint run n s := match n with
+ | O=>Some s | S k=>match step s with Some t=>run k t|None=>None end end.
+End Run.

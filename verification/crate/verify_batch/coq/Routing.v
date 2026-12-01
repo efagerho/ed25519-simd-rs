@@ -22,4 +22,4 @@ Proof.
    do 8 (destruct j as [|j]; [reflexivity|]);lia|]);lia.
 Qed.
 Definition route_bytes := flat_map IndexedLoad.encode transpose ++
- flat_map (fun f=>VectorMoves.encoding (VectorMoves.Output f 4 (512+64*Z.of_nat f))) (seq 0 4).
+ flat_map (fun f=>Encode.encode (VectorMoves.Output f 4 (512+64*Z.of_nat f))) (seq 0 4).

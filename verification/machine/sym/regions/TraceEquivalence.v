@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia FSets.FMapPositive.
 From Machine Require Import sym.assembly.Instructions sym.regions.Blocks sym.regions.Lane
-  sym.masks.MaskTrace sym.masks.CircuitFacts sym.regions.LaneTrace.
+  sym.masks.MaskTrace sym.masks.LowerVector sym.regions.LaneTrace.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* Translation validation for a changed instruction schedule. Both traces
@@ -36,11 +36,11 @@ Section Run.
 Variable T:Type.
 Variable emit_gate : T -> gate -> option (T*arg).
 Definition step (t:T) s a := match a with
- | Vector (dst,op) addr =>
+ | Vector i addr =>
    let read (_:nat) (_:Z) := match addr with Some p=>mem s p | None=>Some (Lit 0) end in
-   match lower_vector read (reg s) dst op with
-   | Some (Existing v)=>Some (t,writes s dst v)
-   | Some (Compute g)=> match emit_gate t g with Some (t',v)=>Some (t',writes s dst v) | None=>None end
+   match lower_vector read (reg s) i with
+   | Some (Existing v)=>Some (t,writes s (destination i) v)
+   | Some (Compute g)=> match emit_gate t g with Some (t',v)=>Some (t',writes s (destination i) v) | None=>None end
    | None=>None end
  | LoadCell r a => match mem s a with Some v=>Some (t,writes s r v) | None=>None end
  | StoreCell r a => Some (t,Symbols (reg s) (fun p=>if ptr_eq p a then Some (reg s r) else mem s p))
@@ -100,19 +100,19 @@ Proof. intros [R M] V;split;[intro r;unfold writes;cbn;unfold put;destruct(Nat.e
 Lemma step_models t u s a u' s' l : consistent t -> models s l ->
  step _ (replay_gate t) u s a=Some(u',s') -> models s' (perform j l a).
 Proof.
- intros C [R M];destruct a as [[d op] addr|d addr|d addr|d n|];cbn [step perform].
+ intros C [R M];destruct a as [i addr|d addr|d addr|d n|];cbn [step perform].
  - set (rd:=fun (_:nat) (_:Z)=>match addr with Some p=>mem s p | None=>Some (Lit 0) end).
    set (load:=fun (_:nat) (_:Z)=>match addr with Some p=>cells l p | None=>0 end).
    assert (Read:forall b off a,rd b off=Some a -> v a=load b off).
    { unfold rd,load;destruct addr;[apply (fun b off=>M p)|intros b off a [= <-];reflexivity]. }
-   destruct(lower_vector rd (reg s) d op)as[[a|g]|]eqn:E;try discriminate.
+   destruct(lower_vector rd (reg s) i)as[[a|g]|]eqn:E;try discriminate.
    + intros [= <- <-];apply write_models;[now split|].
-     pose proof(lower_vector_correct _ _ _ _ _ v _ Read eq_refl E)as H.
-     change (v a=bits load (registers l) d op). rewrite H;destruct op;cbn [bits];now rewrite ?R.
+     pose proof(lower_vector_correct _ _ _ _ v _ Read eq_refl E)as H.
+     change (v a=bits load (registers l) i). rewrite H;now apply bits_ext.
    + destruct(replay_gate t u g)as[[u0 a]|]eqn:G;try discriminate;intros [= <- <-].
      apply write_models;[now split|]. rewrite (checked_gate _ _ _ _ _ C G).
-     pose proof(lower_vector_correct _ _ _ _ _ v _ Read eq_refl E)as H.
-     change (denote v g=bits load (registers l) d op). rewrite H;destruct op;cbn [bits];now rewrite ?R.
+     pose proof(lower_vector_correct _ _ _ _ v _ Read eq_refl E)as H.
+     change (denote v g=bits load (registers l) i). rewrite H;now apply bits_ext.
  - destruct(mem s addr)as[a|]eqn:E;try discriminate;intros[= <- <-];apply write_models;[now split|exact (M _ _ E)].
  - intros[= <- <-];split;[exact R|];intros k a;cbn [mem cells];destruct(ptr_eq k addr);[intros[= <-];apply R|apply M].
  - intros[= <- <-];apply write_models;[now split|reflexivity].

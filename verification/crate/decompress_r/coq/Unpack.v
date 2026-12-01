@@ -55,7 +55,7 @@ Qed.
 Local Lemma splice_slice z offset (r l:nat) : (r+l=64)%nat -> (0<=offset) ->
  splice (slice z offset 64) (slice z (offset+64) 64) r l = slice z (offset+Z.of_nat r) 51.
 Proof.
- intros Total O. unfold splice,masked,Bits.vpsrlq,Bits.vpsllq,Bits.low64,slice. rewrite !Z.land_ones by lia.
+ intros Total O. unfold splice,masked,Bits.vpsrlq,Bits.vpsllq,Bits.w64,slice. rewrite ?Z.land_ones by lia.
  apply Z.bits_inj;intro i. destruct (Z_lt_ge_dec i 0);[rewrite !Z.testbit_neg_r by lia;reflexivity|].
  rewrite !Z.testbit_mod_pow2 by lia. destruct (i <? 51) eqn:I;[apply Z.ltb_lt in I|reflexivity].
  cbn [andb]. rewrite Z.lor_spec,Z.shiftr_spec,Z.testbit_mod_pow2,Z.testbit_mod_pow2 by lia.

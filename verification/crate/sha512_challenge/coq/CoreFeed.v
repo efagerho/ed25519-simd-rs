@@ -4,7 +4,7 @@ From Coq Require Import ZArith NArith List Bool Lia.
 From Machine Require sym.assembly.VectorMoves.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Memory Program StraightLine Policy BlockWalk.
-From Machine.core.theory Require VectorRows.
+From Ed25519Simd.Sha512Challenge Require VectorRows.
 Import VectorRows (frame, trans_frame).
 From SHA512 Require Import Spec Compression.
 From Ed25519Simd.Sha512Challenge Require Import Rounds Image CoreRounds CoreCompression.
@@ -31,7 +31,7 @@ Proof.
 Qed.
 
 Lemma add_row s i m u next : accept i=true -> tracks s m u ->
- exists v, exec readonly (instruction i) next u=Some v /\ pc v=next /\ mem v=mem u /\
+ exists v, exec readonly (instruction i) next u=Some v /\ rip v=w64 next /\ (forall a,byte v a=byte u a) /\
  frame u v /\ tracks s (update s m i) v.
 Proof.
  unfold accept;rewrite andb_true_iff,Nat.ltb_lt;intros [I _] [F L].
@@ -41,7 +41,7 @@ Proof.
    unfold update;destruct (Nat.eqb_spec z (16+i)) as [->|];[|apply L].
    change (w64(w64(lane u (16+i)%nat j+vload u (ea u 64 next (Image.at_ 4 (64*Z.of_nat i))) j))=w64(m (16+i)%nat j+saved s i j)).
    rewrite w64_idem,address by exact I;unfold vload,saved,row.
-   destruct F as [G [M _]]. unfold reg;rewrite G,(load_mem_eq 8 u s _ M),L;reflexivity.
+   destruct F as [G [M _]]. rewrite G,(load_ext 8 u s _ (fun _ _=>M _)),L;reflexivity.
 Qed.
 
 Lemma writes_row s r j : (r<8)%nat ->
@@ -58,7 +58,7 @@ Proof.
  intros Room i m u next _ Good [[Gprs _] _];apply andb_true_iff in Good as [I _];apply Nat.ltb_lt in I.
  intros a n [[= <- <-]|[]].
  change (G.span_ok (GA.within (reg s RSP) 512) (ea u 64 next (Image.at_ 4 (64*Z.of_nat i))) 64=true).
- rewrite address by exact I;unfold row,reg;rewrite Gprs;fold (reg s RSP);pose proof(reg_range s RSP).
+ rewrite address by exact I;unfold row;rewrite Gprs;pose proof(reg_range s RSP).
  rewrite w64_small by lia;apply GA.span_within;change (Z.of_nat 64) with 64;lia.
 Qed.
 
@@ -107,8 +107,8 @@ Proof.
  destruct (Compression origin s initial blocks Map Lo Hi Pos End ROM P R PC L) as [n [v [Rounds [At [Kept Math]]]]].
  pose proof (proj2(proj2 Kept) RSP ltac:(discriminate)) as SP.
  pose proof (proj1 Kept) as M.
- assert (Read:forall b,load 8 v b=load 8 s b) by (intro b;apply load_mem_eq,M).
- assert (Live:Program.loaded v a code) by (intros k K;unfold byte;rewrite M;apply Map,K).
+ assert (Read:forall b,load 8 v b=load 8 s b) by (intro b;apply load_ext;intros;apply M).
+ assert (Live:Program.loaded v a code) by (intros k K;rewrite M;apply Map,K).
  destruct (feed_block _ _ _ Link Live Lo Hi At ltac:(lia)) as [u [Feed [IP [Frame Words]]]].
  exists (n+8)%nat,u;split.
  - eapply GA.run_append.

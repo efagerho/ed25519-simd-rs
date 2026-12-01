@@ -37,7 +37,7 @@ Proof.
      exact (CallFrame.fits _ _ _ _ Layout _ Borrowed j J Lengths Ptrs)))
    as (n & u & Run & At & Count & Top & Off & Mem & Upper & Vec & Regs).
  assert (SourcesU:CallFrame.sources entry u) by
-   (intros addr size A x X;unfold byte;rewrite Mem;apply (Borrowed addr size A x X)).
+   (intros addr size A x X;rewrite Mem;apply (Borrowed addr size A x X)).
  assert (SPu:reg u RSP=CoreSetup.stack entry) by congruence.
  assert (Ou:reg u R8=Z.of_nat(128*S b)) by (rewrite Off,Offset,w64_small;lia).
  assert (Cnt:reg u RSI=Z.of_nat(S b)) by (rewrite Count,Block,w64_small;lia).
@@ -46,11 +46,10 @@ Proof.
    ltac:(rewrite Regs;unfold RowFrame.saved;intuition discriminate) Ou ltac:(lia) At)
    as (m & t & Body & End & Advance & G & M & H & Words).
  assert (Across:forall x,(x<CoreSetup.stack entry-8 \/ CoreSetup.stack entry<=x) -> byte t x=byte s x).
- { intros x X;unfold byte;rewrite M;change (byte (RowCall.pushed u (a+514)) x=byte s x).
-   rewrite CallFrame.pushed_byte by (rewrite SPu;lia). unfold byte;rewrite Mem;apply CallFrame.pushed_byte;rewrite SP;lia. }
+ { intros x X;rewrite M,CallFrame.pushed_byte by (rewrite SPu;lia). rewrite Mem;apply CallFrame.pushed_byte;rewrite SP;lia. }
  exists (n+m)%nat,t;split.
- { eapply Access.run_append;[|exact Body].
-   eapply (Access.run_weaken (RowDispatch.permissions code a (RowCall.reads s (a+Z.of_nat LoopControl.resume))) _ _ _ _ Sub);
+ { eapply Permissions.run_append;[|exact Body].
+   eapply (Permissions.run_weaken (RowDispatch.permissions code a (RowCall.reads s (a+Z.of_nat LoopControl.resume))) _ _ _ _ Sub);
     [intros x X;exact X| |exact Run].
    exact (CallFrame.call_reads _ _ _ _ _ _ Layout Borrowed SP Lengths Ptrs). }
  split;[exact End|split].

@@ -3,7 +3,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits Instr State Step.
 From Machine.core.theory Require Import Program Images BranchTree Basics Memory.
-From Machine.core.theory Require Access BlockAccess Reads.
+From Machine.core.theory Require Permissions BlockAccess Reads.
 From Ed25519Simd.VerifyBatch Require StrictBytes ZipBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -14,7 +14,7 @@ Local Definition cut x:=(x=?outer+5)||(x=?inner+9).
 Local Definition route:=Eval vm_compute in
  match build 7 images cut outer with Some path=>path|None=>End end.
 
-Definition permissions bias sp:=G.Permissions (BlockAccess.image_byte bias images) (Access.within sp 8).
+Definition permissions bias sp:=G.Permissions (BlockAccess.image_byte bias images) (Permissions.within sp 8).
 Theorem returns bias s : images_ok bias images s -> rip s=w64(bias+outer) ->
  reg s RSI=0 -> reg s RSP+8<=2^64 ->
  exists n t,G.run (permissions bias (reg s RSP)) (Policy (fun _=>false)) n s=Some t /\
@@ -31,9 +31,9 @@ Proof.
  change (trunc 64 (Z.land 0 0)=?0) with true.
  cbv beta iota.
  repeat split;try solve [intros ? ? []].
- all: try solve [unfold Access.data_allowed;apply Access.single_span;change
-   (G.span_ok (Access.within (reg s RSP) 8) (reg s RSP) 8=true);
-   apply Access.span_within;pose proof (w64_range (gprs s RSP));fold (reg s RSP) in *;lia].
+ all: try solve [unfold Permissions.data_allowed;apply Permissions.single_span;change
+   (G.span_ok (Permissions.within (reg s RSP) 8) (reg s RSP) 8=true);
+   apply Permissions.span_within;pose proof (w64_range (gprs s RSP));fold (reg s RSP) in *;lia].
  all: try apply w64_small,load8_range;try apply w64_idem.
  all: try (intros g A B;destruct g;reflexivity || contradiction).
 Qed.

@@ -11,8 +11,8 @@ Local Open Scope Z_scope.
 Definition bytes pc n:=firstn n (skipn (Z.to_nat pc) text).
 Theorem checked pol bias e pc n ops p ks v k : loaded pol bias (mem e) (writable e) ->
  0<=pc -> pc+Z.of_nat n<Z.of_nat(length text) -> length(bytes pc n)=n ->
- MaskedResult.assemble pc ops=Some(bytes pc n) -> ip p=base bias+pc -> accounted e (writable e) p ->
- well_formed(machine p) -> MaskedResult.evaluate (base bias) (machine p) ks ops=Some(v,k) ->
+ MaskedResult.assemble ops=Some(bytes pc n) -> ip p=base bias+pc -> accounted e (writable e) p ->
+ well_formed(machine p) -> MaskedResult.evaluate (base bias) pc (machine p) ks ops=Some(v,k) ->
  exists q,MaskedResult.execute (base bias) ops p ks=Some(q,k) /\ machine q=v /\
  ip q=base bias+(pc+Z.of_nat n) /\ accounted e (writable e) q /\ well_formed(machine q) /\
  regs(machine q)=regs(machine p) /\ mem(machine q)=mem(machine p) /\ log q=log p.
@@ -22,7 +22,7 @@ Proof.
  assert (Mapped:mapped (mem(machine p)) (ip p) (bytes pc n)).
  { rewrite PC;replace pc with (Z.of_nat(Z.to_nat pc)) at 1 by (rewrite Z2Nat.id;lia).
    apply MaskTransfer.subimage with (text:=text);[exact Map|rewrite Len;lia|rewrite Len;reflexivity]. }
- destruct(MaskedResult.stable _ _ _ _ _ _ Eval) as [G [M [_ WF]]].
+ destruct(MaskedResult.stable _ _ _ _ _ _ _ Eval) as [G [M [_ WF]]].
  pose proof(MaskedResult.mapped_block _ _ _ _ _ _ _ _ PC Enc Mapped Eval
    ltac:(rewrite PC,Len;eapply fits64_slice;[exact (proj1(symbols _ _ _ _ I _ _ (decode_in pol)))|exact Pos|change (pc+Z.of_nat n<=Z.of_nat(length text));lia])) as Run.
  eexists;split;[exact Run|split;[reflexivity|split]].

@@ -2,10 +2,10 @@
 From Coq Require Import ZArith List Bool.
 From Machine.core Require Import State Instr Encode.
 From Machine.core Require Access.
-From Machine.core.theory Require Access BlockAccess.
+From Machine.core.theory Require Permissions BlockAccess.
 Import ListNotations. Local Open Scope Z_scope.
 Module Guard := Machine.core.Access.
-Module Facts := Machine.core.theory.Access.
+Module Facts := Machine.core.theory.Permissions.
 
 Definition initial (code:list Z) :=
  State 100 (fun r=>if gpr_eqb r RSP then 200 else 300)

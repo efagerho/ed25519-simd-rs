@@ -3,7 +3,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits Instr State Step.
 From Machine.core.theory Require Import Basics Images Program BranchTree Reads.
-From Machine.core.theory Require Access BlockAccess Policy.
+From Machine.core.theory Require Permissions BlockAccess Policy.
 From Ed25519Simd.VerifyBatch Require StrictBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -15,7 +15,7 @@ Local Definition path (second:bool):=match build 8 images stop (decision second)
  | Some p=>p|None=>End end.
 Local Definition after_key:=Eval vm_compute in path false.
 Local Definition after_signature:=Eval vm_compute in path true.
-Definition policy row:=State.Policy (Access.within (row+8) 8).
+Definition policy row:=State.Policy (Permissions.within (row+8) 8).
 Definition replaced base row m:=write_mem m (row+8) 8 (byte_of (base+73)).
 Definition result base s t (second admitted:bool) :=
  let row:=reg s R10 in let count:=reg s R11 in
@@ -36,7 +36,7 @@ Proof.
  intros Map Fit RO PC AX Count Row.
  assert (X:forall j,(j<length text)%nat -> G.executable (BlockAccess.text_only base text) (base+Z.of_nat j)=true) by apply BlockAccess.text_executable.
  assert (Permit:permitted (policy (reg s R10)) (reg s R10+8) 8=true).
- { unfold permitted;apply forallb_forall;intros j J;apply in_seq in J;apply Access.within_spec;lia. }
+ { unfold permitted;apply forallb_forall;intros j J;apply in_seq in J;apply Permissions.within_spec;lia. }
  pose proof (w64_range (gprs s R11)) as CR;fold (reg s R11) in CR.
  pose proof (w64_range (gprs s R10)) as RR;fold (reg s R10) in RR.
  assert(Dec:trunc 64 (reg s R11-1)=reg s R11-1) by (apply Z.mod_small;lia).

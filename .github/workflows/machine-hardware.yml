@@ -19,14 +19,14 @@ jobs:
     runs-on: [self-hosted, linux, x64, avx512ifma, "${{ matrix.vendor }}"]
     steps:
       - uses: actions/checkout@v4
-      - name: Compare seeded cases with XED and native execution
+      - name: Compare seeded cases and single core instructions with XED and native execution
         env:
           EXPECTED_VENDOR: ${{ matrix.vendor }}
         run: |
           test "$(awk '/^vendor_id/{print $3; exit}' /proc/cpuinfo)" = "$EXPECTED_VENDOR"
           export XED_KIT="$RUNNER_TEMP/xed-kit-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           verification/machine/tests/xed/build-kit.sh "$XED_KIT"
-          python3 -B verification/machine/tests/run.py --backend all --seed "$GITHUB_RUN_ID" --random 1000 \
+          python3 -B verification/machine/tests/run.py --backend all --seed "$GITHUB_RUN_ID" --random 1000 --differential 200 \
             --report "$RUNNER_TEMP/machine-report.json" --failure "$RUNNER_TEMP/machine-failure.json"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -2,7 +2,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds core.theory.WriteTrace.
 From Machine.core Require State Step.
-From Machine.core.theory Require Access Basics.
+From Machine.core.theory Require Permissions Basics.
 From Machine Require Import sym.cursors.Related sym.cursors.CursorPath.
 From Machine Require sym.cursors.CursorProgram sym.cursors.StateView sym.cursors.FetchSim.
 From Ed25519Simd.VerifyBatch Require Import Audit.
@@ -34,7 +34,7 @@ Proof.
    Cur (ScoreStart.writes _ _ _ _ _ Result) Save Go) as (u & Run & At).
  pose proof (ScoreAccess.prologue _ _ _ _ _ _ _ site Cur (ScoreCall.target _ _ _ _ _ _ _ Child) Run) as Checked.
  unfold scoring,permissions;destruct pol.
- - eapply ScatterCall.prefix;[apply Machine.core.theory.Access.run_append|exact (ScoreAccess.zip_entry _ _ _ _ _ Checked)|].
+ - eapply ScatterCall.prefix;[apply Machine.core.theory.Permissions.run_append|exact (ScoreAccess.zip_entry _ _ _ _ _ Checked)|].
    exact (ZipScoreCore.scoring _ _ _ _ adm site _ _ _ _ _ _ N Ready At).
 Qed.
 

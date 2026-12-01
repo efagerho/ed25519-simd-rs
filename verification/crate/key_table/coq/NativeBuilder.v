@@ -4,7 +4,7 @@ From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cu
  sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry sym.regions.RegionResult.
 From Machine Require sym.cursors.StoreHistory.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access Basics Images.
+From Machine.core.theory Require Permissions Basics Images.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.KeyTable Require NativeEntry NativeReturn NativeTable TableContents IdentityAccess.
@@ -33,12 +33,12 @@ Record result p q : Prop:=Result {
     (buffer_words (mem(machine p)) (point_ptr e)) (mem(machine q))
 }.
 
-Definition store_policy sp pt dst:=State.Policy (fun x=>Access.within (sp-2424) 2424 x ||
- Access.within pt 1280 x || Access.within dst 21760 x).
+Definition store_policy sp pt dst:=State.Policy (fun x=>Permissions.within (sp-2424) 2424 x ||
+ Permissions.within pt 1280 x || Permissions.within dst 21760 x).
 Lemma stores_spec sp pt dst x : State.writable (store_policy sp pt dst) x=true <-> footprint sp pt dst x.
-Proof. unfold store_policy,footprint,span;cbn [State.writable];rewrite !orb_true_iff,!Access.within_spec;intuition lia. Qed.
+Proof. unfold store_policy,footprint,span;cbn [State.writable];rewrite !orb_true_iff,!Permissions.within_spec;intuition lia. Qed.
 
-Definition permissions bias sp pt dst:=Access.join
+Definition permissions bias sp pt dst:=Permissions.join
  (CorePass.permissions bias (Layout sp pt dst (footprint sp pt dst))) (ExitAccess.permissions bias sp).
 
 Definition return_under bias pol p ks q bank := forall s,
@@ -118,7 +118,7 @@ Proof.
      assert (Args:State.rip s=Bits.w64(bias+KeyTable.ObjectBytes.address+0) /\ State.reg s State.RDX=8).
      { split;[rewrite IP,At,Z.add_0_r;reflexivity|rewrite (Related.rd_reg _ _ _ _ W Rel);exact Eight]. }
      destruct (IdentityAccess.initialize bias local RO s u Code Args Raw) as [Checked _].
-     exists u;split;[eapply Access.run_weaken;[exact Lend| | |exact Checked];auto|split].
+     exists u;split;[eapply Permissions.run_weaken;[exact Lend| | |exact Checked];auto|split].
      * intros j i J I;rewrite <-(Center j i J I);apply Basics.read_le_ext;intros.
        exact (Related.rd_mem _ _ _ _ (proj1(proj2 Cur)) (proj2(proj2(proj2 Cur))) _).
      * destruct (CursorProgram.native _ _ _ _ _ _ _ Pass u Cur (proj1 Paid)) as (n & v & Steps & V).
@@ -129,9 +129,9 @@ Proof.
          rewrite !(Related.rd_reg _ _ _ _ Wv Rv);exact (conj (TableMultiple.multiple _ _ _ Ptr) (TableMultiple.frame_pointer _ _ _ Ptr)). }
        destruct (stack_fit _ P) as [Low High].
        destruct (ExitAccess.checked bias (sp e) local RO ltac:(lia) ltac:(lia) v out
-         (Images.images_after _ _ _ _ _ _ RO (Images.images_after _ _ _ _ _ _ RO Code Raw) (Access.run_erases _ _ _ _ _ Steps)) ArgsV Tail) as [Exit _].
+         (Images.images_after _ _ _ _ _ _ RO (Images.images_after _ _ _ _ _ _ RO Code Raw) (Permissions.run_erases _ _ _ _ _ Steps)) ArgsV Tail) as [Exit _].
        exists (n+11)%nat,out;split;[|exact (conj (proj1 End) (proj2(proj2(proj2 End))))].
-       eapply Access.run_join.
-       -- eapply Access.run_weaken;[exact Lend| | |exact Steps];auto.
-       -- eapply Access.run_weaken;[exact Lend| | |exact Exit];auto.
+       eapply Permissions.run_join.
+       -- eapply Permissions.run_weaken;[exact Lend| | |exact Steps];auto.
+       -- eapply Permissions.run_weaken;[exact Lend| | |exact Exit];auto.
 Qed.

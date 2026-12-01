@@ -3,7 +3,7 @@
 From Coq Require Import ZArith NArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Decode Step.
 From Machine.core.theory Require Import Basics Reads Memory Program BlockWalk.
-From Machine.core.theory Require VectorRows.
+From Ed25519Simd.Sha512Challenge Require VectorRows.
 Import VectorRows (frame, trans_frame).
 From SHA512 Require Import Spec Compression.
 From Ed25519Simd.Sha512Challenge Require Import Rounds Image CoreRounds.
@@ -59,14 +59,14 @@ Proof.
    { rewrite off_succ,Nat2Z.inj_add,End;f_equal;ring. }
    set (rs:=fun j=>execute ex t (fun h=>nth (t-t mod 16+h) constants 0%N) (regs j)).
    assert (M:loaded v (origin+pc)%Z code).
-   { destruct F as [_ [M _]]. intros j J;unfold byte;rewrite M;apply Map,J. }
+   { destruct F as [_ [M _]]. intros j J;rewrite M;apply Map,J. }
    assert (Keys:forall h,h<16 -> key v h=nth (g+h) constants 0%N).
    { intros h H. unfold key at 1;rewrite (CoreRounds.identical_key s v h F),N2Z.id. apply Ks,H. }
    assert (A':forall j,j<8 -> agrees (g+S i) v j (rs j)).
    { intros j J. replace (g+S i) with (S t) by (unfold t;lia).
      destruct (Lanes j J) as [Word Ring]. eapply follow_round;[apply A,J| |exact Word|exact Ring].
      rewrite Slot;replace (t-i+i) with (g+i) by (unfold t;lia);apply Ks,I. }
-   destruct (IH (S i) v rs G ltac:(lia) M (conj Lo Hi) Next ltac:(unfold reg in *;rewrite (proj1 F);auto) Keys A') as [k [u [Rest [F' [Stop Out]]]]].
+   destruct (IH (S i) v rs G ltac:(lia) M (conj Lo Hi) Next ltac:(rewrite (proj1 F);auto) Keys A') as [k [u [Rest [F' [Stop Out]]]]].
    exists (length(program ex i)+k),u;split;[eapply GA.run_append;[exact Run|exact Rest]|].
    split;[eapply trans_frame;eassumption|].
    replace (i+S n) with (S i+n) by lia. split;[exact Stop|].
@@ -85,13 +85,15 @@ Definition control code :=
 
 (* Only the round-constant pointer changes among the general registers.
    The caller still needs its row pointers and both publication masks. *)
-Definition preserves s u := mem u=mem s /\ kmasks u=kmasks s /\
+Definition preserves s u := (forall a,byte u a=byte s a) /\ (forall k j,kbit u k j=kbit s k j) /\
  forall r,r<>R10 -> reg u r=reg s r.
 
 Lemma frame_preserves s u : frame s u -> preserves s u.
-Proof. intros [G [M [K _]]];split;[exact M|split;[exact K|intros;unfold reg;now rewrite G]]. Qed.
+Proof. intros [G [M [K _]]];split;[exact M|split;[exact K|intros;apply G]]. Qed.
 Lemma preserves_trans s u v : preserves s u -> preserves u v -> preserves s v.
-Proof. intros [M [K G]] [N [L H]];split;[congruence|split;[congruence|intros r R;now rewrite H,G]]. Qed.
+Proof.
+ intros [M [K G]] [N [L H]];split;[intro;now rewrite N,M|split;[intros;now rewrite L,K|intros r R;now rewrite H,G]].
+Qed.
 
 (* All four branch decisions are fixed by the live constant pointers. *)
 Lemma loop_control code a table g s :
@@ -99,7 +101,7 @@ Lemma loop_control code a table g s :
  (g<4)%nat -> 0<=table -> table+640<=2^64 ->
  rip s=w64(a+Z.of_nat(round_off true 16)) ->
  reg s R10=table+128*Z.of_nat g -> reg s RDX=table+512 ->
- exists u,G.run (permissions code a table) readonly 3 s=Some u /\ preserves s u /\ vecs u=vecs s /\
+ exists u,G.run (permissions code a table) readonly 3 s=Some u /\ preserves s u /\ (forall z j,lane u z j=lane s z j) /\
  reg u R10=table+128*Z.of_nat (S g) /\
  rip u=w64(a+Z.of_nat(round_off (S g <? 4)%nat 0)).
 Proof.
@@ -196,15 +198,15 @@ Proof.
    (fun j=>Block.run (16*g) true 0 (start j)) ltac:(rewrite Nat.mul_comm;apply Nat.mod_mul;lia)
    ltac:(lia) Map (conj Lo Hi) PC ltac:(lia) (group_keys s table g ltac:(lia) Key Space Keys Ptr)
    ltac:(now rewrite Nat.add_0_r)) as [n [v [Group [Frame [End V]]]]];pose proof Frame as [Regs [Mem _]].
- assert (Mv:Program.loaded v a code) by (intros i I;unfold byte;rewrite Mem;apply Map,I).
- assert (R:forall r,reg v r=reg s r) by (intro r;unfold reg;now rewrite Regs).
+ assert (Mv:Program.loaded v a code) by (intros i I;rewrite Mem;apply Map,I).
+ assert (R:forall r,reg v r=reg s r) by exact Regs.
  destruct (loop_control code a table g v ctrl Mv Lo Hi G Key Space End
     ltac:(rewrite R;exact Ptr) ltac:(rewrite R;exact Limit)) as [u [Back [Kept [Vec [P At]]]]].
  exists (n+3)%nat,u;split;[eapply GA.run_append;[exact Group|exact Back]|].
  pose proof (preserves_trans _ _ _ (frame_preserves _ _ Frame) Kept) as Saved.
  split;[exact Saved|constructor];pose proof (proj1 Saved) as Flat.
- - intros i I;unfold byte;rewrite Flat;apply Map,I.
- - intros i I;rewrite (load_mem_eq _ _ _ _ Flat);apply Keys,I.
+ - intros i I;rewrite Flat;apply Map,I.
+ - intros i I;rewrite (load_ext _ _ _ _ (fun _ _=>Flat _));apply Keys,I.
  - exact P.
  - rewrite (proj2(proj2 Saved) RDX ltac:(discriminate));exact Limit.
  - exact At.
@@ -212,9 +214,8 @@ Proof.
    replace (16*S g)%nat with (16*g+16)%nat by lia.
    rewrite (run_append true 0 (16*g) 16).
    change (agrees (16*g+16) u j (Block.run 16 true (16*g) (Block.run (16*g) true 0 (start j)))).
-   assert (Reads:input u j=input v j).
-   { unfold input,lane;now rewrite Vec. }
-   unfold agrees;rewrite Reads;exact V.
+   assert (Reads:forall r,input u j r=input v j r) by (intro;unfold input;now rewrite Vec).
+   destruct V as [View Ring];split;[rewrite <-View;unfold view;now rewrite !Reads|intros i I;rewrite Reads;apply Ring,I].
 Qed.
 
 Lemma expansion groups : forall g s, (g+groups=4)%nat -> invariant g s ->

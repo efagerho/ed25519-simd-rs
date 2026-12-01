@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require State Bits.
-From Machine.core.theory Require Access BlockAccess Images.
+From Machine.core.theory Require Permissions BlockAccess Images.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.routes Require VectorProcedure.
 From Ed25519Simd.Decode Require ProductAccess DecoderKernel NativeProduct DecoderBytes HelperBytes.

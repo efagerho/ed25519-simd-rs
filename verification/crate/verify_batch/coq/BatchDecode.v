@@ -7,7 +7,7 @@ From Machine Require Import sym.cursors.WordSemantics sym.regions.WordBounds sym
 From Ed25519Simd.Decode Require DecoderBytes.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy Rows Return LoadedImage ScalarInputs BatchScalar.
-From Ed25519Simd.VerifyBatch Require PrepareCopies TailCopy EncodingAccess.
+From Ed25519Simd.VerifyBatch Require PrepareCopies EncodingAccess.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Local Open Scope Z_scope.
 From Ed25519Simd.VerifyBatch Require DecoderFrame.

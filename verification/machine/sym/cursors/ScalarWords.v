@@ -2,7 +2,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
  sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.LinkedRun sym.cursors.StoreInstructions
  sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
-From Machine Require sym.packing.IndexedRegisterWords sym.assembly.QwordRegister sym.assembly.VectorMoves sym.assembly.IndexedLoad sym.packing.Packed sym.packing.IndexedLoads.
+From Machine Require sym.packing.IndexedRegisterWords sym.assembly.IndexedLoad sym.packing.Packed sym.packing.IndexedLoads.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* Defined words in the scalar decoder, including the indexed vector loads
@@ -37,45 +37,45 @@ Proof. intros [G [V B]] W;split;[exact G|split;[intros j k J;apply put_words;aut
 
 Lemma qword_wf next s i v : well_formed s -> qword_op next s i=Some v -> well_formed v.
 Proof.
- intros W;destruct i as [[d op]| | | | |sub d a b disp];cbn [qword_op];try destruct (_=?0);intro R;try discriminate;
- injection R as <-;apply set_vector_words;try exact W;intros j J.
- - apply bits_words;[intros;apply read_word_bound,W|intros;apply W,J].
- - apply mod64_word.
- - apply W;pose proof(Z.mod_pos_bound (vectors s j idx mod 16) 8 ltac:(lia));lia.
- - apply read_word_bound,W.
- - apply low64_word.
- - destruct sub;apply low64_word.
+ intros W.
+ assert (A:forall i,well_formed (vector_dest s (Instructions.destination i) (fun j=>bits (vector_load s j) (vectors s j) i))).
+ { intro k;apply set_vector_words;[exact W|intros j J].
+   apply bits_words;[intros;apply read_word_bound,W|intros;apply W,J]. }
+ assert (K:forall x,well_formed x -> Some x=Some v -> well_formed v) by (intros x H E;injection E as <-;exact H).
+ rewrite qword_op_at;qword_forms i;try destruct (_=?0);try discriminate;apply K;
+ try match goal with |-well_formed (vector_dest _ (Instructions.destination ?k) _)=>exact (A k) end;
+ apply set_vector_words;try exact W;intros j J;
+ first [apply mod64_word|apply read_word_bound,W|apply w64_word|
+   apply W;pose proof(Z.mod_pos_bound (vectors s j a mod 16) 8 ltac:(lia));lia].
 Qed.
+
+Lemma effective_word s b ix d : word64 (effective s b ix d).
+Proof. destruct ix as [[]|];apply mod64_word. Qed.
 
 Lemma step_wf origin off n op s c t ws : well_formed s ->
  step origin off n op s c=Some(t,ws) -> well_formed(cpu_state t).
 Proof.
- intros W;destruct op;cbn [step];intro S.
- all: try solve [destruct (qword_op _ _ _) as [v|] eqn:QV;try discriminate;injection S as <- <-;eapply qword_wf;eassumption].
- all: try match type of S with context[VectorMoves.writing ?i]=>destruct (VectorMoves.writing i) end.
- all: try match type of S with context[if ?b then Some _ else Some _]=>destruct b end.
- all: try match type of S with context[option_map _ ?b]=>destruct b as [[]|];try discriminate end.
- all: try match type of S with context[if ?align then Some (_,_) else None]=>destruct align;try discriminate end.
- all: try (injection S as <- <-;cbn [cpu_state]).
- all: try solve [apply set_wf;[exact W|pose proof (Z.mod_pos_bound (mem s (effective s a)) 256 ltac:(lia));unfold word64;lia]].
- all: try solve [exact W | apply set_wf;[exact W|apply read_word_bound,W] | apply low8_words,W |
-     apply set_wf;[exact W|apply mod64_word] | apply set_wf;[exact W|apply mod32_word] |
-     apply set_wf;[exact W|unfold word64;lia] | apply set_wf;[exact W|pose proof (Z.mod_pos_bound (regs s src) 256 ltac:(lia));unfold word64;lia] | apply wf_copy,W | apply pop_words,W | apply push_wf,W].
- all: try solve [apply commit_words;[exact W|intros;apply word_byte_bound]|
-   apply commit_words;[exact W|intros;apply Z.mod_pos_bound;lia]].
- all: try solve [apply set_vector_words;[exact W|intros;apply W]|
-   apply set_vector_words;[exact W|intros;apply mod64_word]|
-   apply set_vector_words;[exact W|intros;apply read_word_bound,W]|
-   apply set_vector_words;[exact W|intros;destruct (_<?_)%nat;[apply read_word_bound,W|unfold word64;lia]]].
+ intros W;rewrite step_interpret;forms op;try discriminate;
+ try match goal with
+ | |-context[option_map _ (qword_op ?a ?b ?i)]=>destruct (qword_op a b i) eqn:QV
+ | |-context[option_map _ ?x]=>destruct x as [[]|]
+ | |-context[if ?b then _ else _]=>destruct b end;
+ cbn [option_map];intro S;try discriminate;injection S as <- <-;cbn [cpu_state];
+ first [exact W | exact (qword_wf _ _ _ _ W QV) | apply indexed_words,W | apply low8_words,W |
+   apply wf_copy,W | apply pop_words,W | apply push_wf,W |
+   apply commit_words;[exact W|intros;first [apply word_byte_bound|apply Z.mod_pos_bound;lia]] |
+   apply set_vector_words;[exact W|intros;first [apply W|apply read_word_bound,W|
+     destruct (_<?_)%nat;[apply read_word_bound,W|unfold word64;lia]]] |
+   apply set_wf;[exact W|first [apply read_word_bound,W|apply mod64_word|apply mod32_word|
+     apply effective_word|unfold word64;lia|
+     match goal with |-word64 (?x mod 256)=>pose proof (Z.mod_pos_bound x 256 ltac:(lia));unfold word64;lia end]] |
+   idtac].
+ - apply set_wf;[exact W|]. pose proof(read_le_bound 4 (mem s) (effective s (gn base) (scaled_index gn index) (disp_x1 d)) (proj2(proj2 W))) as H.
+   exact (conj (proj1 H) (Z.lt_trans _ 4294967296 (2^64) (proj2 H) ltac:(vm_compute;reflexivity))).
  - apply set_wf;[exact W|]. pose proof (Z.mod_pos_bound (regs s 0%nat) (2^32) ltac:(lia)).
    change (word64 ((regs s 0%nat mod 2^32)/2));unfold word64;split;[apply Z.div_pos|apply Z.div_lt_upper_bound];lia.
- - destruct a;apply set_wf;[exact W|apply mod64_word].
- - destruct op;injection S as <- <-;cbn [cpu_state];try solve [apply indexed_words,W].
-   all: apply commit_words;[exact W|intros;apply word_byte_bound].
  - destruct W as [G [V M]];split;[exact G|split;[|exact M]];intros j r J;cbn [vectors].
    match goal with |- context[if ?b then _ else _]=>destruct b end;[unfold word64;lia|apply V,J].
- - apply set_wf;[exact W|]. pose proof(read_le_bound 4 (mem s) (effective s a) (proj2(proj2 W))) as H.
-   exact (conj (proj1 H) (Z.lt_trans _ 4294967296 (2^64) (proj2 H) ltac:(vm_compute;reflexivity))).
 Qed.
 
 Lemma fetched_wf o text s t ws : well_formed(cpu_state s) -> ScalarBytes.fetch o text s=Some(t,ws) ->

@@ -43,7 +43,7 @@ Proof.
 Qed.
 
 Lemma caller_stack : CallerRun.stack_plan (RegionAccess.G.readable (Audit.permissions slide sc pad pt cache))
- pol (sc+1320+pad) program.
+ pol wrapper_pc (sc+1320+pad) program.
 Proof.
  pose proof (stack_fits _ _ _ _ _ Place) as [Lo Hi];pose proof (padding_bounds _ _ _ _ _ Place) as Pad.
  assert (Slot:forall sp,sc-16<=sp -> sp+8<=sc+1328+pad ->

@@ -57,7 +57,7 @@ Proof.
    replace (o+(ScoreSetup.callee pol-pc)) with (bias+ScoreSetup.callee pol) by (unfold o;ring).
    apply Basics.w64_small,Dest.
  - cbv zeta;rewrite !(rd_reg _ _ _ _ WF R);exact Args.
- - cbv zeta;rewrite !(rd_word _ _ _ _ WF R),!(rd_word _ _ _ _ (StateView.words s) (StateView.represents s)).
+ - cbv zeta;rewrite !(rd_word _ _ _ _ WF R),!(StateView.word_view s).
    exact (conj Ret (conj Base (conj Digits (conj Hash Flags)))).
  - intros x Away;rewrite (rd_mem _ _ _ _ WF R),Mem;apply (WriteTrace.frame _ _ Slots),Away.
 Qed.
@@ -80,8 +80,8 @@ Lemma stage pol bias pc e s child : Return.placement e -> ScoreInputs.inputs pol
 Proof.
  intros Layout Input E;destruct (arguments _ _ _ _ _ _ E) as [_ [_ [_ [DX _]]]].
  destruct (pointers _ _ _ _ _ _ E) as [_ [_ [_ [_ Flags]]]].
- rewrite !(rd_word _ _ _ _ (StateView.words child) (StateView.represents child)),
-   !(rd_word _ _ _ _ (StateView.words s) (StateView.represents s)) in Flags.
+ rewrite !(StateView.word_view child),
+   !(StateView.word_view s) in Flags.
  constructor.
  - intros j J;cbv zeta;change (read_word (State.byte child) (Rows.frame e+856)=read_word (State.byte s) (Rows.frame e+832)) in Flags.
    rewrite <-(read_word_byte _ (Rows.frame e+856) (Z.of_nat j)
@@ -140,7 +140,7 @@ Module G:=Machine.core.Access.
 Local Definition hash_call pol fetch_hole read_hole:=
  let text:=fixture pol in let o:=2^32+code_at pol in
  let data x:=if ((x=?frame+832) || (x=?frame+839))%bool then 1 else
-   if Access.within (frame+704) 64 x then Bits.byte_of (1+(x-(frame+704))/8) ((x-(frame+704)) mod 8) else 0 in
+   if Permissions.within (frame+704) 64 x then Bits.byte_of (1+(x-(frame+704))/8) ((x-(frame+704)) mod 8) else 0 in
  let s:=State.State (o+385) (fun g=>match g with State.RSP=>frame | State.RAX=>1 | _=>0 end)
    (fun _ _=>0) (fun _ _=>false) None None (ImageMemory.contents [(o+385,firstn 73 (skipn 385 text))] data) in
  let p:=DispatchAccess.hash_permissions o text frame in
@@ -148,7 +148,7 @@ Local Definition hash_call pol fetch_hole read_hole:=
    (fun x=>(G.readable p x && negb(x=?read_hole))%bool) in
  option_map (fun t=>(State.rip t,State.load 8 t (frame-8),
    map (fun j=>State.load 8 t (frame+704+8*Z.of_nat j)) (seq 0 8)))
-   (G.run guard (State.Policy (fun x=>(Access.within (frame-8) 8 x || Access.within (frame+704) 64 x)%bool)) 12 s).
+   (G.run guard (State.Policy (fun x=>(Permissions.within (frame-8) 8 x || Permissions.within (frame+704) 64 x)%bool)) 12 s).
 
 Example hash_call_masked_lengths pol :
  hash_call pol (-1) (frame+719)=Some(2^32+HashEntry.callee,2^32+code_at pol+458,[1;0;0;0;0;0;0;8]) /\

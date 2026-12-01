@@ -2,7 +2,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Basics Memory Program Images BranchTree.
-From Machine.core.theory Require Access BlockAccess Octets.
+From Machine.core.theory Require Permissions BlockAccess Octets.
 From Ed25519Simd.VerifyBatch Require PointBytes PointWords Digest Policy.
 From Ed25519 Require Simd0376.
 From Curve25519.group Require Import PointAdmission.
@@ -47,9 +47,9 @@ Local Ltac regs_reduce :=
  end.
 
 Local Ltac operand R SP :=
- unfold Access.data_allowed;core_reduce;regs_reduce;
+ unfold Permissions.data_allowed;core_reduce;regs_reduce;
  repeat rewrite Z.add_0_r;repeat rewrite Z.mul_1_r;
- solve [intros ? ? []|apply Access.single_span;
+ solve [intros ? ? []|apply Permissions.single_span;
    first [exact SP|apply R;simpl;tauto|let E:=fresh in pose proof (R 0 (or_introl eq_refl)) as E;rewrite Z.add_0_r in E;exact E]].
 
 Local Lemma choose_yes r w o after target cc yes no s Q :
@@ -144,8 +144,8 @@ Qed.
 (* Classify exactly the 32 bytes supplied by the caller. The only additional
    data read is the return word. No instruction may store a byte. *)
 Definition permissions origin ptr sp := G.Permissions
- (Access.within origin (Z.of_nat (length PointBytes.symbol_bytes)))
- (fun x=>Access.within ptr 32 x || Access.within sp 8 x).
+ (Permissions.within origin (Z.of_nat (length PointBytes.symbol_bytes)))
+ (fun x=>Permissions.within ptr 32 x || Permissions.within sp 8 x).
 Definition no_writes := State.Policy (fun _=>false).
 
 Local Lemma encoded_input s : reg s RDI+32<=2^64 ->
@@ -175,17 +175,17 @@ Proof.
  assert (Four:forall off,In off [0;8;16;24] ->
    G.span_ok (G.readable p) (w64(reg s RDI+off)) 8=true).
  { intros off I;assert (0<=off<=24) by (destruct I as [<-|[<-|[<-|[<-|[]]]]];lia).
-   rewrite w64_small by lia. eapply Access.span_weaken with (small:=Access.within (reg s RDI) 32).
+   rewrite w64_small by lia. eapply Permissions.span_weaken with (small:=Permissions.within (reg s RDI) 32).
    - intros x X;apply orb_true_iff;now left.
-   - apply Access.span_within;lia. }
+   - apply Permissions.span_within;lia. }
  assert (Ret:G.span_ok (G.readable p) (reg s RSP) 8=true).
- { eapply Access.span_weaken with (small:=Access.within (reg s RSP) 8).
+ { eapply Permissions.span_weaken with (small:=Permissions.within (reg s RSP) 8).
    - intros x X;apply orb_true_iff;now right.
-   - apply Access.span_within;lia. }
+   - apply Permissions.span_within;lia. }
  pose proof (physical _ no_writes origin _ _ _ _ _ Four Ret eq_refl eq_refl eq_refl eq_refl) as Check.
  assert (RO:readonly origin images no_writes) by (apply one_readonly;reflexivity).
  assert (X:BlockAccess.executable (G.executable p) origin images).
- { apply BlockAccess.one_executable;intros j J;apply Access.within_spec;lia. }
+ { apply BlockAccess.one_executable;intros j J;apply Permissions.within_spec;lia. }
  destruct (BranchTree.sound p no_writes origin images (fun _=>false) RO X
    40 0 code s _ ltac:(vm_compute;reflexivity) (one_image _ _ Map Fit)
    ltac:(now rewrite Z.add_0_r) Check) as (n & t & Run & Frame & Verdict & Bit).

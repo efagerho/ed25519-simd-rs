@@ -2,7 +2,7 @@
    message prefix and the byte immediately following it. *)
 From Coq Require Import ZArith List Bool Strings.Byte Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Octets Program Access.
+From Machine.core.theory Require Import Basics Reads Octets Program Permissions.
 Module Guard := Machine.core.Access.
 From Ed25519Simd.Sha512Challenge Require RowFrame Image Loader.
 Import ListNotations. Local Open Scope Z_scope.
@@ -53,16 +53,16 @@ Lemma partial_path pol addr z s r :
  rip s=w64 addr -> reg s RCX=r -> 0<=r<64 -> base s+r<=2^64 -> z<>24%nat ->
  (forall i,(i<64)%nat -> vbyte (lane s 24) i=128) ->
  exists t, checked_path (within (base s) r) pol addr (Image.partial_ops z) s t /\
- rip t=w64(addr+34) /\ mem t=mem s /\
+ rip t=w64(addr+34) /\ (forall a,byte t a=byte s a) /\
  forall i,(i<64)%nat -> vbyte (lane t z) i=row_byte s r i.
 Proof.
  intros At Count Range Fit Dist Marker.
  destruct (one_mark r Range) as [Bit Bound].
  unfold Image.partial_ops.
  eassert (Shift: forall v next,reg v RAX=1 -> reg v RCX=r ->
-    exists u,exec pol (SHIFTcl true W64 RAX) next v=Some u /\ pc u=next /\
+    exists u,exec pol (SHIFTcl true W64 RAX) next v=Some u /\ rip u=w64 next /\
     reg u RAX=2^r /\ reg u R8=reg v R8 /\ reg u R10=reg v R10 /\
-    (forall q j,lane u q j=lane v q j) /\ mem u=mem v).
+    (forall q j,lane u q j=lane v q j) /\ forall a,byte u a=byte v a).
  { intros v next A C. cbn [exec width_bits];rewrite A,C. fold (trunc 64 1). rewrite Bit.
    destruct (r mod 64 =? 0); (eexists;split;[reflexivity|]);repeat split;
      change (w64 (2^r)=2^r);apply w64_small;lia. }
@@ -77,7 +77,7 @@ Proof.
  eexists;split.
  - eapply next_instruction with (u:=v);[exact At|intros a n []|reflexivity|].
    eapply next_instruction;[reflexivity|intros a n []|exact One|].
-   eapply next_instruction;[unfold rip;rewrite PC;reflexivity|intros a n []|reflexivity|].
+   eapply next_instruction;[rewrite PC;reflexivity|intros a n []|reflexivity|].
    eapply next_instruction;[reflexivity|intros a n []|reflexivity|].
    eapply next_instruction;[reflexivity|intros a n []|reflexivity|].
    eapply next_instruction;[reflexivity| |reflexivity|].
@@ -119,7 +119,7 @@ Proof.
      * rewrite K2 by exact I. destruct (Z.of_nat i<?r);[|reflexivity].
        unfold Image.tail_source,ea. cbn [tuple scale_factor disp_value]. rewrite Z.mul_1_r,Z.add_0_r.
        change (State.byte u (w64(reg u R10+reg u R8)+Z.of_nat i)=State.byte s (w64(reg s R10+reg s R8)+Z.of_nat i)).
-       rewrite D,B;unfold State.byte;now rewrite M.
+       rewrite D,B,M;reflexivity.
      * intros k K;destruct (enabled q 2 k);[unfold State.byte;apply Z.mod_pos_bound|];lia.
      * exact I.
 Qed.

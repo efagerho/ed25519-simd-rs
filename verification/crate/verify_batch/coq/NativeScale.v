@@ -16,11 +16,11 @@ Import ListNotations. Local Open Scope Z_scope.
 
 Definition prefix:list line:=ltac:(InstructionRoute.decoded_lines text 509%nat 3%nat).
 Definition halves i:=let src:=if Nat.eqb i 0 then 5%nat else i in let hi:=(15+i)%nat in let lo:=(10+i)%nat in
- [Compute(hi,Xor hi hi);Compute(hi,Madd true src 26);Compute(lo,Mul src 25);Compute(lo,And lo 29)].
+ [Compute(Xor hi hi hi);Compute(Madd hi true src 26);Compute(Mul lo src 25);Compute(And lo lo 29)].
 Definition difference_row i:=let lo:=(10+i)%nat in
- (if Nat.eqb i 0 then [Compute(i,Add i 30)] else [Compute(lo,Add lo (14+i));Compute(i,Add i 31)])++
- [Spill lo i;Compute(i,Sub i lo)].
-Definition actions:=flat_map halves (seq 0 5)++[Compute(10%nat,Madd false 19 28)]++flat_map difference_row (seq 0 5).
+ (if Nat.eqb i 0 then [Compute(Add i i 30)] else [Compute(Add lo lo (14+i));Compute(Add i i 31)])++
+ [Spill lo i;Compute(Sub i i lo)].
+Definition actions:=flat_map halves (seq 0 5)++[Compute(Madd 10 false 19 28)]++flat_map difference_row (seq 0 5).
 Lemma bound : linked text prefix /\ linked text (VectorSpills.route 7 535 actions) /\ forallb (admissible 5) actions=true.
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 
@@ -35,7 +35,7 @@ Proof.
  change (h 30%nat=(radix-19)*1024) in C30;change (h 31%nat=(radix-1)*1024) in C31.
  destruct i as [|[|[|[|[|i]]]]];try lia;
  cbv beta iota zeta delta [actions halves difference_row seq flat_map app fold_left lane registers rows
-   feed put Nat.eqb bits Scale.scaled Scale.difference Scale.low Scale.high Scale.scale_input Nat.add];
+   feed put Nat.eqb bits operand_bits Instructions.destination Step.vbin_lane Instructions.Xor Instructions.Madd Instructions.madd Instructions.Mul Instructions.And Instructions.Add Instructions.Sub Scale.scaled Scale.difference Scale.low Scale.high Scale.scale_input Nat.add];
  rewrite !Z.lxor_nilpotent,?C28,?C29,?C30,?C31;split;reflexivity.
 Qed.
 
@@ -99,7 +99,7 @@ Proof.
      apply (WriteTrace.frame _ _ Safe);unfold VectorWindow.interval;lia. }
  intros j i J I;set (old:=row mid a j).
  pose proof(VectorSpills.execute o text 7 a 5 j actions 535 mid (LinkedRun.carry p) _ ws (View (feed (vectors s j)) old)
-   (proj1(proj2 bound)) (proj2(proj2 bound)) J WM DI Al Fit
+   (proj1(proj2 bound)) ltac:(lia) (proj2(proj2 bound)) J WM DI Al Fit
     ltac:(split;[intro r;reflexivity|intros;reflexivity]) Run) as [Regs Rows].
  destruct(projection (vectors s j) old ltac:(intros k K;apply C,K) i I) as [U Diff].
  split;[rewrite <-U;apply Rows,I|rewrite <-Diff;apply Regs].

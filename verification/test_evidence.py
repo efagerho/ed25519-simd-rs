@@ -20,6 +20,7 @@ sys.path[:0] = [str(HERE / "machine/tests"), str(HERE / "crate/pow2"), str(HERE 
 import audit as double4_audit
 import case_data
 import coq_proof
+import differential
 import evidence
 import elf
 import proof_build
@@ -56,7 +57,7 @@ class ReportTests(unittest.TestCase):
 
     def args(self, **overrides):
         values = dict(backend="model", cases=[], case=None, replay=None, probe=None, record={},
-                      random=0, seed=1, xed_kit=None, report=self.work / "report.json",
+                      random=0, seed=1, differential=0, xed_kit=None, report=self.work / "report.json",
                       failure=self.work / "failure.json")
         return argparse.Namespace(**{**values, **overrides})
 
@@ -130,6 +131,23 @@ class ReportTests(unittest.TestCase):
             native.return_value.execute.return_value = {"registers": wanted}
             self.execute(self.args(backend="native", replay=self.work / "old.json", record=record))
             self.assertEqual([call.args[0] for call in probe.call_args_list], ["control", "mixed", "aligned"])
+
+
+class DifferentialTests(unittest.TestCase):
+    def test_every_constructor_has_a_generator(self):
+        import re
+        source = (HERE / "machine/core/Instr.v").read_text()
+        body = source[source.index("Inductive instr :="):source.index("(* Which instructions a value may be built from. *)")]
+        constructors = set(re.findall(r"^\| (\w+)", body, re.M))
+        self.assertEqual(constructors, set(differential.FORMS) | differential.TRANSFERS)
+
+    def test_cases_are_reproducible_and_stay_in_the_data_page(self):
+        cases = differential.generate(5, 3)
+        self.assertEqual(cases, differential.generate(5, 3))
+        self.assertEqual(len(cases), 3 * len(differential.FORMS))
+        for case in cases:
+            self.assertEqual(case["gprs"][4], differential.DATA_AT + 256)
+            self.assertEqual(len(differential.initial(case)), len(differential.entry_names()))
 
 
 class ReleaseEvidenceTests(unittest.TestCase):

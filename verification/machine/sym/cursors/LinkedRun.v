@@ -60,27 +60,6 @@ Proof.
  split;[exact (proj2 (proj1(fetches_spec _ _) F))|reflexivity].
 Qed.
 
-(* If replacing an auxiliary input preserves the CPU and the observed part
-   of the result, fetching the block preserves the same cursor as well. *)
-Lemma checked_replace {A B} p bytes (u:option(cpu*A)) (v:option(cpu*B))
- (agree:A->B->Prop) q k :
- (forall s, u=Some(s,k) -> exists l,v=Some(s,l) /\ agree k l) ->
- checked_block p bytes u=Some(q,k) ->
- exists l,checked_block p bytes v=Some(q,l) /\ agree k l.
-Proof.
- destruct bytes as [bs|];[|discriminate]. intros Replace One.
- pose proof (checked_fits _ _ _ _ _ One) as Fit;apply checked_inv in One as [s [Eval [Map ->]]].
- destruct (Replace s Eval) as [l [Next Agl]]. exists l;split;[now apply checked_mapped|exact Agl].
-Qed.
-
-Lemma ensures_bind {A B : Type} (step : option A) (next : A -> option B) (middle:A->Prop) (post:B->Prop):
- Composition.ensures (Composition.output step) middle ->
- (forall a,middle a -> Composition.ensures (Composition.output (next a)) post) ->
- Composition.ensures (Composition.output (bind step next)) post.
-Proof.
- intros [[a R] All] Continue. specialize (All a R). unfold Composition.output in R. rewrite R. exact (Continue a All).
-Qed.
-
 Definition accounted (entry:cpu) (allowed:Z->Prop) p :=
  confined allowed (log p) /\ forall x,mem (machine p) x=WriteTrace.replay (mem entry) (log p) x.
 Lemma initial_accounted e allowed start c : accounted e allowed (initial start e c).

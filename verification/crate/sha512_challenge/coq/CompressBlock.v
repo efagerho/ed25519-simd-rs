@@ -2,7 +2,7 @@
    for the entry block and later iterations with an arbitrary chaining state. *)
 From Coq Require Import List ZArith NArith Bool Lia Strings.Byte.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access BlockWalk.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
 From Machine.core.theory Require Policy.
 From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec LengthTrailer.
@@ -60,8 +60,8 @@ Proof.
    - intros x H;apply orb_true_iff;left;unfold Padding.slot in H;unfold within in *.
      apply andb_true_iff in H as [L U];apply Z.leb_le in L;apply Z.ltb_lt in U.
      apply andb_true_iff;split;[apply Z.leb_le|apply Z.ltb_lt];lia. }
- assert (Top:reg p RSP=reg s RSP) by (unfold reg;now rewrite Gp).
- assert (CP:loaded p a code) by (intros i I;unfold byte;rewrite Mp;apply Code,I).
+ assert (Top:reg p RSP=reg s RSP) by apply Gp.
+ assert (CP:loaded p a code) by (intros i I;rewrite Mp;apply Code,I).
  assert (Protect:forall x,a<=x<a+Z.of_nat(length code) -> writable pol x=false)
    by (apply (CallFrame.immutable _ _ _ Text)).
  destruct (CompressionEntry.enter pc code ro slide pol p Spills CP Lo Hi TL TH Protect ltac:(now rewrite Top) ltac:(lia)
@@ -70,7 +70,7 @@ Proof.
  pose proof (run_erases _ _ _ _ _ Enter) as SavedBytes.
  assert (CU:loaded u a code) by (eapply Images.loaded_after;[exact SavedBytes|exact CP|intros i I;apply Protect;lia]).
  assert (RU:loaded u table rom).
- { eapply Images.loaded_after;[exact SavedBytes|intros i I;unfold byte;rewrite Mp;apply ROM,I|].
+ { eapply Images.loaded_after;[exact SavedBytes|intros i I;rewrite Mp;apply ROM,I|].
    intros i I;apply (CallFrame.immutable _ _ _ Literal);rewrite Size in I;lia. }
  assert (Lengths:forall j,(j<8)%nat -> (64<=length(messages entry j))%nat) by (intros;unfold messages;rewrite Output.challenge_size;lia).
  assert (Active:forall j r,(j<8)%nat -> (r<8)%nat -> lane p (16+r)%nat j=lane s (16+r)%nat j).
@@ -78,8 +78,8 @@ Proof.
  destruct (Feed slide u h (fun j=>Loader.load_block (messages entry j) block) CU Lo Hi TL ltac:(rewrite Size;exact TH)
     RU Table Limit PC) as (n & t & RoundsRun & End & [Mt [Kt Gt]] & Math).
  - intros j J;apply agree;[exact J| |].
-   + intros k r L B;unfold lane;rewrite V;fold (lane p (16+r)%nat k);now rewrite Active,Chain by assumption.
-   + intros r B;unfold input,lane;rewrite V;apply (BlockInput.parsed _ _ _ _ Lengths Count Fields Words Result);assumption.
+   + intros k r L B;now rewrite V,Active,Chain by assumption.
+   + intros r B;unfold input;rewrite V;apply (BlockInput.parsed _ _ _ _ Lengths Count Fields Words Result);assumption.
  - rewrite G by discriminate;lia.
  - intros j r J B;rewrite Saved,Active,Chain by assumption;reflexivity.
  - exists (5+(10+n))%nat,t;split.
@@ -94,8 +94,7 @@ Proof.
           apply andb_true_iff in StackRead as [L U];apply Z.ltb_lt in U.
           apply andb_true_iff;split;[exact L|apply Z.ltb_lt;lia].
    + split;[exact End|split].
-     * intros g A B;rewrite Gt,G by assumption;unfold reg;now rewrite Gp.
-     * split;[intros x X;unfold byte;rewrite Mt;change (byte u x=byte s x);rewrite Outside by (now rewrite Top);
-           unfold byte;now rewrite Mp|split;[|exact Math]].
-       intros j;unfold kbit;rewrite Kt,K;apply (BlockInput.masks _ _ _ _ Count Fields Words Result).
+     * intros g A B;rewrite Gt,G by assumption;apply Gp.
+     * split;[intros x X;rewrite Mt,Outside by (now rewrite Top);apply Mp|split;[|exact Math]].
+       intros j;rewrite !Kt,!K;apply (BlockInput.masks _ _ _ _ Count Fields Words Result).
 Qed.

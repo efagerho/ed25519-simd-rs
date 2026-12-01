@@ -52,7 +52,7 @@ Qed.
 End Entry.
 
 From Machine Require sym.cursors.CoreWrites sym.cursors.CursorProgram sym.cursors.StateView.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Machine.core.theory Require WriteTrace.
 
 (* Only these observations of a mask-returning routine survive at its caller.
@@ -76,14 +76,14 @@ Theorem handoff e allowed parent perms depth p bank s n t mask :
     CursorProgram.at_cursor e allowed q (kmasks t) t /\ observations depth p q mask.
 Proof.
  intros Cur Run [PC [SP [AX [Keep Bytes]]]] Loan Permit;pose proof Cur as [_ [W [_ R]]].
- pose proof (Access.run_erases _ _ _ _ _ Run) as Steps.
+ pose proof (Permissions.run_erases _ _ _ _ _ Run) as Steps.
  assert (Lend:forall x,writable (WalkSound.pol s depth) x=true -> allowed x).
  { intros x X;apply Loan;change (WalkSound.writable_window s depth x=true) in X.
    unfold WalkSound.writable_window,WalkSound.top in X;rewrite (rd_reg _ _ _ _ W R) in X.
    now apply andb_true_iff in X as [X Y];apply Z.leb_le in X;apply Z.ltb_lt in Y. }
  destruct (CoreWrites.handoff _ _ _ _ _ _ _ _ Lend Cur Steps) as (ws & _ & At).
  exists (CoreWrites.resume p t ws);split.
- - eapply Access.run_weaken;[intros x B;apply Permit,Lend,B| | |exact Run];auto.
+ - eapply Permissions.run_weaken;[intros x B;apply Permit,Lend,B| | |exact Run];auto.
  - split;[exact At|constructor].
    + unfold WalkSound.top in PC;rewrite (rd_reg _ _ _ _ W R),(rd_word _ _ _ _ W R) in PC;exact PC.
    + unfold WalkSound.top in SP;now rewrite (rd_reg _ _ _ _ W R) in SP.

@@ -36,9 +36,9 @@ Proof. vm_compute;reflexivity. Qed.
 
 Theorem missing_digest : ~Full.native pc code ro literal.
 Proof.
- intro Native;destruct (mapped entry eq_refl) as [Text Table].
+ intro Native;destruct (mapped entry octet) as [Text Table].
  destruct (Native 0 entry layout Text Table eq_refl) as (n & t & Run & Result).
- apply Machine.core.theory.Access.run_erases in Run.
+ apply Machine.core.theory.Permissions.run_erases in Run.
  destruct n as [|[|n]].
  - injection Run as <-. pose proof (Returned.return_stack _ _ Result) as SP.
    vm_compute in SP;discriminate.

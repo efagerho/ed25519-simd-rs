@@ -1,25 +1,19 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.ScalarBytes
  sym.cursors.MappedFetch sym.cursors.StoreInstructions sym.regions.FlatMemory sym.regions.ByteMemory core.theory.WriteTrace.
-From Machine Require sym.assembly.VectorMoves.
 Local Open Scope Z_scope.
 
 (* Memory remains byte-valued independently of the caller's register file. *)
 Lemma step_bytes o off n op s c t ws : byte_memory (mem s) ->
  step o off n op s c=Some(t,ws) -> byte_memory(mem(cpu_state t)).
 Proof.
- intros B;destruct op;cbn [step];intro R.
- all: try solve [destruct (qword_op _ _ _) as [v|] eqn:QV;try discriminate;injection R as <- <-;cbn [cpu_state];rewrite (proj1(qword_state _ _ _ _ QV));exact B].
- all: try match type of R with context[VectorMoves.writing ?i]=>destruct (VectorMoves.writing i) end.
- all: try match type of R with context[if ?b then Some _ else Some _]=>destruct b end.
- all: try match type of R with context[option_map _ ?b]=>destruct b as [[]|];try discriminate end.
- all: try match type of R with context[if ?b then Some (_,_) else None]=>destruct b;try discriminate end.
- all: try (injection R as <- <-;cbn [cpu_state]).
- all: try exact B.
- all: try solve [apply write_bytes_well_formed;[exact B|intros;apply word_byte_bound]|
-   apply write_bytes_well_formed;[exact B|intros;apply Z.mod_pos_bound;lia]].
- destruct op;injection R as <- <-;try exact B.
- all: apply write_bytes_well_formed;[exact B|intros;apply word_byte_bound].
+ intros B R;rewrite (step_memory _ _ _ _ _ _ _ _ R).
+ revert R;rewrite step_interpret;forms op;try discriminate;
+ try match goal with
+ | |-context[option_map _ ?x]=>destruct x as [[]|]
+ | |-context[if ?b then _ else _]=>destruct b end;
+ cbn [option_map];intro R;try discriminate;injection R as _ <-;try exact B;
+ (apply write_bytes_well_formed;[exact B|intros;first [apply word_byte_bound|apply Z.mod_pos_bound;lia]]).
 Qed.
 
 Lemma fetched_bytes o text s t ws : byte_memory(mem(cpu_state s)) ->

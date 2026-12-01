@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun core.theory.WriteTrace sym.regions.MemoryGeometry.
 From Machine.core Require State Bits.
-From Machine.core.theory Require Access BlockAccess GuardedRun Images.
+From Machine.core.theory Require Permissions BlockAccess GuardedRun Images.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.KeyTable Require FieldAccess.
@@ -25,13 +25,13 @@ Proof.
  - exists (xs++ys);now rewrite Y,X,app_assoc.
  - intros c At Paid;pose proof Paid as Mid;rewrite Y in Mid;apply Forall_app in Mid as [Mid _].
    destruct (First c At Mid) as (a&u&A&U);destruct (Last u U Paid) as (b&t&B&T).
-   exists (a+b)%nat,t;split;[eapply Access.run_append;eassumption|exact T].
+   exists (a+b)%nat,t;split;[eapply Permissions.run_append;eassumption|exact T].
 Qed.
 Lemma widen root allowed pol p q c ks d out : GuardedRun.includes q p ->
  C.checked_fragment root allowed pol p c ks d out -> C.checked_fragment root allowed pol q c ks d out.
 Proof.
  intros [X R] [Tail Go];constructor;[exact Tail|]. intros s At Paid;destruct (Go s At Paid) as (n&t&A&T).
- exists n,t;split;[eapply Access.run_weaken_permissions;eassumption|exact T].
+ exists n,t;split;[eapply Permissions.run_weaken_permissions;eassumption|exact T].
 Qed.
 Section Code.
 Variables (root:cpu) (bias:Z) (e:layout).

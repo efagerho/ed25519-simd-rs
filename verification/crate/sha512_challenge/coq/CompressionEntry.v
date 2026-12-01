@@ -2,8 +2,9 @@
    pointers. The compression theorem reads back these exact stack rows. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access BlockWalk.
-From Machine.core.theory Require VectorSpill Images.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
+From Machine.core.theory Require Images.
+From Ed25519Simd.Sha512Challenge Require VectorSpill.
 From Ed25519Simd.Sha512Challenge Require CoreFeed CoreRounds.
 Import ListNotations. Local Open Scope Z_scope.
 Definition spills:=VectorSpill.code RSP 0 16 0 8.
@@ -12,7 +13,7 @@ Definition linked pc code ro:=encoded_at code 771 spills /\ encoded_at code 834 
  (771+length(flat_map encode spills)=834)%nat /\ CoreRounds.round_off true 0=848%nat.
 Definition ready table s t:=reg t R10=table+192 /\ reg t RDX=table+704 /\
  (forall g,g<>R10 -> g<>RDX -> reg t g=reg s g) /\
- vecs t=vecs s /\ kmasks t=kmasks s /\
+ (forall z j,lane t z j=lane s z j) /\ (forall k j,kbit t k j=kbit s k j) /\
  (forall i j,(i<8)%nat -> (j<8)%nat -> CoreFeed.saved t i j=lane s (16+i)%nat j) /\
  forall x,x<reg s RSP \/ reg s RSP+512<=x -> byte t x=byte s x.
 
@@ -44,13 +45,12 @@ Proof.
  destruct Ptrs as [Fit [Bytes Valid]];pose proof (path_in_image _ _ a code 834 _ _ _ Path Valid Fit Bytes Code Lo Hi Protect) as Two.
  exists t;split;[eapply (run_append _ pol 8 2);[exact Save|exact Two]|]. split;[rewrite End;reflexivity|].
  assert (Regs:forall g,g<>R10 -> g<>RDX -> reg t g=reg s g).
- { intros g A B;unfold t,v;repeat first [rewrite reg_with_pc|rewrite reg_set_reg_other by congruence];unfold reg;now rewrite G. }
+ { intros g A B;unfold t,v;repeat first [rewrite reg_with_pc|rewrite reg_set_reg_other by congruence];apply G. }
  split;[change (w64(w64(table+192))=table+192);rewrite w64_idem;apply w64_small;lia|].
  split;[change (w64(w64(table+704))=table+704);rewrite w64_idem;apply w64_small;lia|].
  split;[exact Regs|split;[exact V|split;[exact K|split]]].
  - intros i j I J;unfold CoreFeed.saved,CoreFeed.row;rewrite Regs by discriminate.
    rewrite w64_small by (pose proof(reg_range s RSP);lia).
-   exact (VectorSpill.read_row RSP 0 16 s t 8 0 (mem s) i j Mem ltac:(lia) J).
- - intros x Outside;unfold byte;change (mem u x mod 256=mem s x mod 256);rewrite Mem.
-   rewrite VectorSpill.written_out;[reflexivity|rewrite Base;exact Outside].
+   exact (VectorSpill.read_row RSP 0 16 s t 8 0 (byte s) i j Mem ltac:(lia) J).
+ - intros x Outside;change (byte u x=byte s x);rewrite Mem,VectorSpill.written_out;[reflexivity|rewrite Base;exact Outside].
 Qed.

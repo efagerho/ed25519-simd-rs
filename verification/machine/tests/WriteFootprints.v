@@ -7,16 +7,15 @@ Import ListNotations. Local Open Scope Z_scope.
 (* MOV [rsi+r9],r10b. RSI=100, R9=1 points one past a one-byte output.
    The source and destination both contain 7. Check this instruction's own
    encoding and run it without consulting the permission predicate. *)
-Local Definition mov := IndexedByte 10 6 9.
 Local Definition entry := CPU (fun r=>match r with
  | 6%nat=>100 | 9%nat=>1 | 10%nat=>7 | _=>0 end)
  (fun _ _=>0) None (fun _=>7).
 Example same_byte_escape :
  Encode.encode (Instr.MOVmr8 (Instr.Mem State.RSI (Some (State.R9, Instr.S1)) Instr.NoDisp) State.R10)
    = [0x46;0x88;0x14;0x0e] /\
- let '(out,ws):=byte_step 32 mov entry in
- (forall a, mem out a=mem entry a) /\
- ~confined (fun x=>100<=x<101) ws.
+ let w:=byte_store 32 10 6 9 entry in
+ (forall a, commit (mem entry) w a=mem entry a) /\
+ ~confined (fun x=>100<=x<101) [w].
 Proof.
  split;[reflexivity|]. split.
  - intro x;change (write_bytes (fun _=>7) 101 1 (fun _=>7) x=7).
@@ -89,7 +88,8 @@ Example aligned_zmm_base_moves :
  (exists t w,memop 17 store 64=Some(t,[w]) /\ pc w=17 /\ address w=384 /\ size w=64%nat /\
     mem (ScalarBytes.cpu_state t) (384+56)=224) /\
  (exists t,memop 42 load 64=Some(t,[]) /\ vectors (ScalarBytes.cpu_state t) 7%nat 5%nat=0x0101010101010101) /\
- ScalarBytes.decode load=Some(6%nat,ScalarBytes.AlignedRow(VectorMoves.Row false 5 8 0)).
+ ScalarBytes.decode load=
+  Some(6%nat,Instr.VMOV true 5 0 false (Instr.VMem (Instr.Mem State.R8 None Instr.NoDisp))).
 Proof. split;[reflexivity|split;[reflexivity|split;[do 2 eexists;repeat split;reflexivity|]]].
  split;[eexists;split;reflexivity|reflexivity]. Qed.
 

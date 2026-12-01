@@ -8,7 +8,7 @@ Import ListNotations. Local Open Scope Z_scope.
 (* The two producers store X with Z and Y with T. Each StoreZmm list
    below is used for both the ELF byte comparison and exec_body. *)
 Definition store_field reg disp :=
-  map (fun i => StoreZmm (reg+i) 7 (disp+64*Z.of_nat i)) (seq 0 5).
+  map (fun i => Plain (StoreZmm (reg+i) 7 (disp+64*Z.of_nat i))) (seq 0 5).
 Definition point_stores (yt:bool) :=
   let disp := if yt then 320 else 0 in
   store_field 0%nat disp ++ store_field 5%nat (disp+640).

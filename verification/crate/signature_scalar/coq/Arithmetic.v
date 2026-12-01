@@ -41,11 +41,11 @@ Proof.
    rewrite (proj2 (Z.ltb_lt _ _)) by (unfold B,Q in *;lia);cbn [Z.b2z];ring.
 Qed.
 Lemma biased_mod a : biased a=(a+B+0) mod Q.
-Proof. unfold biased,Bits.vpaddq,Bits.low64,Q;rewrite Z.land_ones,Z.add_0_r by lia;reflexivity. Qed.
+Proof. unfold biased,Bits.vpaddq,Bits.w64,Q;rewrite ?Z.land_ones,Z.add_0_r by lia;reflexivity. Qed.
 Lemma adjust_mod a p x : adjust a p x=(a+B+carry p x) mod Q.
 Proof.
  unfold adjust,carry;rewrite biased_mod;destruct (p<?x);[|reflexivity].
- unfold Bits.vpaddq,Bits.low64,Q;rewrite Z.land_ones,Z.add_mod_idemp_l,Z.add_0_r by lia;reflexivity.
+ unfold Bits.vpaddq,Bits.w64,Q;rewrite ?Z.land_ones,Z.add_mod_idemp_l,Z.add_0_r by lia;reflexivity.
 Qed.
 Definition output_word a b c d i :=
  let w:=biased a in let x:=adjust b w a in let y:=adjust c x b in

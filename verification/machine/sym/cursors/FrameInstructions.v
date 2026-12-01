@@ -1,10 +1,10 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.LinkedCalls
  sym.cursors.WordSemantics sym.regions.WordBounds core.theory.WriteTrace sym.regions.MemoryGeometry.
-From Machine Require sym.assembly.VectorMoves.
+From Machine.core Require Instr.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition line := (nat*instruction)%type.
+Definition line := (nat*Instr.instr)%type.
 Definition width (ops:list line) := fold_right (fun op n => Z.of_nat (fst op)+n) 0 ops.
 Fixpoint decoded text off (ops:list line) : Prop := match ops with
  | []=>True | (n,op)::rest=>ScalarBytes.decode (skipn (Z.to_nat off) text)=Some(n,op) /\
@@ -15,12 +15,14 @@ Fixpoint decoded text off (ops:list line) : Prop := match ops with
    The unconstrained machine step is the one used to execute each instruction. *)
 Definition slot low capacity disp bytes := (low<=?disp)&&(disp+bytes<=?capacity).
 Definition local low capacity op := match op with
- | VectorMove (VectorMoves.Input i)=>match i with
-   | IndexedLoad.LoadY _ _ | IndexedLoad.InsertY _ _ _ _
-   | IndexedLoad.UnpackWords _ _ _ _ | IndexedLoad.ShuffleWords _ _ _ _=>true | _=>false end
- | VectorMove (VectorMoves.Output _ b d)=>Nat.eqb b 4 && slot low capacity d 64
- | Store64 _ (Address b None d)=>Nat.eqb b 4 && slot low capacity d 8
- | CopyG r _ | LeaG r _ | Load64 r _ | Add64 r _=>negb (Nat.eqb r 4)
+ | Instr.VINSERTI64X4 _ _ (Instr.Mem _ None _) _
+ | Instr.VBIN (Instr.VPUNPCKLQDQ | Instr.VPUNPCKHQDQ) _ O false _ (Instr.VReg _)
+ | Instr.VSHUFI64X2 _ _ _ _=>true
+ | Instr.VMOVDQUy _ _=>summarized op
+ | Instr.VMOVstore false (Instr.Mem b None dd) O _=>Nat.eqb (gn b) 4 && slot low capacity (disp_x64 dd) 64
+ | Instr.MOVmr Instr.W64 (Instr.Mem b None dd) _=>Nat.eqb (gn b) 4 && slot low capacity (disp_x1 dd) 8
+ | Instr.MOVrr Instr.W64 r _ | Instr.LEA r (Instr.Mem _ _ _) | Instr.MOVrm Instr.W64 r (Instr.Mem _ _ _)
+ | Instr.ALUri Instr.Add Instr.W64 r _ _=>negb (Nat.eqb (gn r) 4)
  | _=>false end.
 
 Lemma changed_elsewhere s r v : Nat.eqb r 4=false -> regs (set s r v) 4%nat=regs s 4%nat.
@@ -36,24 +38,20 @@ Lemma next low cap base origin off n op s carry : local low cap op=true -> 0<=lo
  step origin off n op s carry=Some(State (Running (off+Z.of_nat n)) t c,ws) /\
  regs t 4%nat=base /\ confined (fun x=>base+low<=x<base+cap) ws.
 Proof.
- intros Valid Low Fit SP;destruct op;cbn [local] in Valid;try discriminate;
+ intros Valid Low Fit SP;rewrite step_interpret;revert Valid;
+ unfold interpret;forms_with ltac:(cbn [interpret_at local summarized]) op;intro Valid;try discriminate;
  try solve [apply Bool.negb_true_iff in Valid;do 3 eexists;split;[reflexivity|];
-   split;[rewrite <- SP;apply changed_elsewhere,Valid|constructor]].
- - destruct a as [b [ix|] d];try discriminate.
-   apply Bool.andb_true_iff in Valid as [B V];apply Nat.eqb_eq in B;subst b.
-   destruct (inside _ _ _ d 8 Low Fit ltac:(lia) V) as [Addr Bounds].
-   do 3 eexists;split;[reflexivity|split;[exact SP|]].
-   constructor;[|constructor]. intros x X;apply Bounds.
-   change (word (regs s 4%nat+0+d)<=x<word (regs s 4%nat+0+d)+8) in X.
-   now rewrite SP,Z.add_0_r,Addr in X.
- - destruct op as [i|r b d|r b d h|r b d];try discriminate.
-   + destruct i;try discriminate. all: do 3 eexists;split;[reflexivity|split;[exact SP|constructor]].
-   + apply Bool.andb_true_iff in Valid as [B V];apply Nat.eqb_eq in B;subst b.
-     destruct (inside _ _ _ d 64 Low Fit ltac:(lia) V) as [Addr Bounds].
-     do 3 eexists;split;[reflexivity|split;[exact SP|]].
-     constructor;[|constructor];intros x X;apply Bounds.
-     change (word(regs s 4%nat+d)<=x<word(regs s 4%nat+d)+64) in X.
-     now rewrite SP,Addr in X.
+   split;[rewrite <- SP;apply changed_elsewhere,Valid|constructor]];
+ try solve [do 3 eexists;split;[reflexivity|split;[exact SP|constructor]]];
+ try solve [apply Bool.negb_true_iff in Valid;rewrite Valid;
+   do 3 eexists;split;[reflexivity|split;[exact SP|constructor]]].
+ all: apply Bool.andb_true_iff in Valid as [B V];apply Nat.eqb_eq in B;
+   match type of V with slot _ _ ?d ?k=true=>
+     destruct (inside _ _ _ d k Low Fit ltac:(lia) V) as [Addr Bounds] end;
+   do 3 eexists;(split;[reflexivity|split;[exact SP|]]);
+   (constructor;[|constructor]);intros x X;apply Bounds;
+   unfold touches in X;cbn [address size qword vector effective scaled_index] in X;
+   rewrite B,SP,?Z.add_0_r,Addr in X;exact X.
 Qed.
 
 Theorem sequence origin text low cap base ops : 0<=low -> fits64 base cap ->
@@ -86,21 +84,22 @@ Qed.
 (* A fixed frame may carry live caller registers across many stores.
    Check register destinations independently of the memory footprint. *)
 Definition keeps (r:nat) op := match op with
- | CopyG d _ | LeaG d _ | Load64 d _ | Add64 d _=>negb (Nat.eqb d r)
- | Store64 _ _ | VectorMove (VectorMoves.Output _ _ _)=>true
- | VectorMove (VectorMoves.Input i)=>match i with
-   | IndexedLoad.LoadY _ _ | IndexedLoad.InsertY _ _ _ _ | IndexedLoad.UnpackWords _ _ _ _
-   | IndexedLoad.ShuffleWords _ _ _ _=>true | _=>false end
+ | Instr.MOVrr Instr.W64 d _ | Instr.LEA d (Instr.Mem _ _ _) | Instr.MOVrm Instr.W64 d (Instr.Mem _ _ _)
+ | Instr.ALUri Instr.Add Instr.W64 d _ _=>negb (Nat.eqb (gn d) r)
+ | Instr.MOVmr Instr.W64 (Instr.Mem _ _ _) _ | Instr.VMOVstore false (Instr.Mem _ None _) O _
+ | Instr.VINSERTI64X4 _ _ (Instr.Mem _ None _) _
+ | Instr.VBIN (Instr.VPUNPCKLQDQ | Instr.VPUNPCKHQDQ) _ O false _ (Instr.VReg _)
+ | Instr.VSHUFI64X2 _ _ _ _=>true
+ | Instr.VMOVDQUy _ _=>summarized op
  | _=>false end.
 
 Lemma kept_step origin off n op s c t ws r : keeps r op=true ->
- step origin off n op s c=Some(t,ws) -> regs (cpu_state t) r=regs s r.
+ step origin off n op s c=Some(t,ws) -> regs (cpu_state t) r=regs s r /\ loc t=Running(off+Z.of_nat n).
 Proof.
- destruct op;cbn [keeps];try discriminate;intros K S;cbn [step] in S;
- try solve [injection S as <- <-;reflexivity];
- try solve [apply Bool.negb_true_iff in K;injection S as <- <-;
-   cbn [cpu_state with_zf set set_regs regs];unfold Instructions.put;now rewrite K].
- destruct op;[destruct i;try discriminate| | |];injection S as <- <-;reflexivity.
+ rewrite step_interpret;unfold interpret;forms_with ltac:(cbn [interpret_at keeps summarized]) op;try discriminate;intros K S;
+ try (apply Bool.negb_true_iff in K;try rewrite K in S);
+ injection S as <- <-;split;try reflexivity;
+ cbn [cpu_state with_zf set set_regs regs];unfold Instructions.put;now rewrite K.
 Qed.
 
 Lemma kept_sequence origin text r ops : forall off s c t ws, 0<=off -> decoded text off ops ->
@@ -115,10 +114,7 @@ Proof.
    rewrite (proj2 (Z.ltb_ge _ _) O),D in R.
    destruct (step origin off n op s c) as [[mid own]|] eqn:M;try discriminate.
    destruct (run _ _ mid) as [[last tail]|] eqn:T;try discriminate;injection R as <- _.
-   pose proof (kept_step _ _ _ _ _ _ _ _ _ K M) as G.
-   assert (Fall:loc mid=Running(off+Z.of_nat n)).
-   { destruct op;cbn [keeps snd] in K;try discriminate;try (injection M as <- _;reflexivity).
-     destruct op;injection M as <- _;reflexivity. }
+   destruct (kept_step _ _ _ _ _ _ _ _ _ K M) as [G Fall].
    destruct mid as [pc m cf];cbn [loc cpu_state] in Fall,G;subst pc.
    rewrite (IH (off+Z.of_nat n) _ _ _ _ ltac:(lia) Ds Ks T);exact G.
 Qed.

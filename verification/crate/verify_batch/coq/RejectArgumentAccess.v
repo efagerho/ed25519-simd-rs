@@ -4,7 +4,7 @@ From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.MappedFetch sym.cursors.InstructionRoute
  sym.cursors.ScalarBytes sym.cursors.WordSemantics sym.regions.MemoryGeometry.
 From Machine.core Require Instr State.
-From Machine.core.theory Require Access BlockAccess BlockWalk.
+From Machine.core.theory Require Permissions BlockAccess BlockWalk.
 From Machine Require Import sym.cursors.Related sym.cursors.FetchSim.
 From Machine Require sym.cursors.FetchAccess.
 From Ed25519Simd.Zip215 Require ScatterBytes.
@@ -27,13 +27,13 @@ Proof.
  assert (NoRead:forall off n st c,BlockAccess.operands (permissions o text) (store_policy e) o text off n (fun _=>True) ->
    FetchAccess.checked (permissions o text) (store_policy e) (writable e) o text n (State (Running off) st c)).
  { intros * Data;eapply FetchAccess.checked_block;[intro x;symmetry;apply store_policy_spec|
-    exact Fit|exact Apart| |exact Data|intros;exact I];intros j J;apply Access.within_spec;lia. }
+    exact Fit|exact Apart| |exact Data|intros;exact I];intros j J;apply Permissions.within_spec;lia. }
  replace 8%nat with (2+6)%nat by reflexivity.
  apply FetchAccess.checked_append;[exact Apart| |].
  - apply NoRead;BlockAccess.decode_operands_from Image.local_code ltac:(destruct Shape as [<- _];reflexivity).
    intros;apply BlockAccess.without_reads;repeat constructor.
  - intros mid ws First.
-   pose proof (test_zero_taken o text 385 2 6 148 0 s cf
+   pose proof (test_zero_taken o text 385 2 6 false 148 0 s cf ltac:(lia)
      ltac:(destruct Shape as [<- _];repeat constructor;vm_compute;discriminate || reflexivity) Zero) as Guard.
    change (385+Z.of_nat 2+Z.of_nat 6+148) with 541 in Guard;rewrite Guard in First;injection First as <- <-.
    apply (NoRead 541 6%nat);exists (call pc);split;[exact Code|split;[reflexivity|]].

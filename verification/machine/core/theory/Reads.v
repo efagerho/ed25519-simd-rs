@@ -77,7 +77,45 @@ Lemma kbit_set_mask_same : kbit (set_mask s k b) k j = (j <? 64)%nat && b j.
 Proof. rewrite kbit_set_mask. now rewrite Nat.eqb_refl. Qed.
 Lemma kbit_set_mask_other : m <> k -> kbit (set_mask s k b) m j = kbit s m j.
 Proof. intro N. rewrite kbit_set_mask. now rewrite (proj2 (Nat.eqb_neq m k) N). Qed.
+
 End Updates.
+
+(* Derived updates. [set_zf] is [set_flags] with the carry kept, and
+   [set_low_byte] is a [set_reg], so the equations above apply to them. *)
+Lemma set_zf_flags s zo : set_zf s zo = set_flags s zo (cf s). Proof. reflexivity. Qed.
+Lemma rip_set_low_byte s g v : rip (set_low_byte s g v) = rip s. Proof. reflexivity. Qed.
+Lemma lane_set_low_byte s g v y j : lane (set_low_byte s g v) y j = lane s y j. Proof. reflexivity. Qed.
+Lemma kbit_set_low_byte s g v m j : kbit (set_low_byte s g v) m j = kbit s m j. Proof. reflexivity. Qed.
+Lemma zf_set_low_byte s g v : zf (set_low_byte s g v) = zf s. Proof. reflexivity. Qed.
+Lemma cf_set_low_byte s g v : cf (set_low_byte s g v) = cf s. Proof. reflexivity. Qed.
+Lemma byte_set_low_byte s g v x : byte (set_low_byte s g v) x = byte s x. Proof. reflexivity. Qed.
+Lemma load_set_low_byte s g v n x : load n (set_low_byte s g v) x = load n s x. Proof. now apply load_mem_eq. Qed.
+Lemma reg_set_low_byte_other s g v h : g <> h -> reg (set_low_byte s g v) h = reg s h.
+Proof. apply reg_set_reg_other. Qed.
+Lemma reg_set_low_byte_same s g v :
+  reg (set_low_byte s g v) g = reg s g - reg s g mod 256 + v mod 256.
+Proof.
+  unfold set_low_byte. rewrite reg_set_reg_same. apply w64_small.
+  pose proof (w64_range (gprs s g)) as R. fold (reg s g) in R.
+  pose proof (Z.mod_pos_bound (reg s g) 256 ltac:(lia)).
+  pose proof (Z.mod_pos_bound v 256 ltac:(lia)).
+  pose proof (Z.div_mod (reg s g) 256 ltac:(lia)).
+  assert (reg s g / 256 < 2 ^ 56) by (apply Z.div_lt_upper_bound; lia). lia.
+Qed.
+
+(* Bytes after a memory update. *)
+Lemma byte_with_mem s memory x : byte (with_mem s memory) x = memory x mod 256. Proof. reflexivity. Qed.
+Lemma write_mem_in (memory : Z -> Z) (a size : Z) (p : Z -> Z) x :
+  a <= x < a + size -> write_mem memory a size p x = p (x - a).
+Proof.
+  intro I. unfold write_mem.
+  now rewrite (proj2 (Z.leb_le a x) (proj1 I)), (proj2 (Z.ltb_lt x (a + size)) (proj2 I)).
+Qed.
+Lemma write_mem_out (memory : Z -> Z) (a size : Z) (p : Z -> Z) x :
+  x < a \/ a + size <= x -> write_mem memory a size p x = memory x.
+Proof.
+  intro O. unfold write_mem. destruct (Z.leb_spec a x), (Z.ltb_spec x (a + size)); try reflexivity; lia.
+Qed.
 
 Global Hint Rewrite rip_with_pc reg_with_pc lane_with_pc kbit_with_pc zf_with_pc cf_with_pc
   byte_with_pc load_with_pc rip_set_reg lane_set_reg kbit_set_reg zf_set_reg cf_set_reg
@@ -85,4 +123,12 @@ Global Hint Rewrite rip_with_pc reg_with_pc lane_with_pc kbit_with_pc zf_with_pc
   byte_set_vec load_set_vec rip_set_mask reg_set_mask lane_set_mask zf_set_mask cf_set_mask
   byte_set_mask load_set_mask rip_set_flags reg_set_flags lane_set_flags kbit_set_flags
   zf_set_flags cf_set_flags byte_set_flags load_set_flags rip_with_mem reg_with_mem
-  lane_with_mem kbit_with_mem zf_with_mem cf_with_mem : reads.
+  lane_with_mem kbit_with_mem zf_with_mem cf_with_mem
+  reg_set_reg_same lane_set_vec_same kbit_set_mask_same set_zf_flags
+  rip_set_low_byte lane_set_low_byte kbit_set_low_byte zf_set_low_byte cf_set_low_byte
+  byte_set_low_byte load_set_low_byte reg_set_low_byte_same byte_with_mem : reads.
+
+(* Equations with a side condition fire only when it is immediate. *)
+Global Hint Rewrite reg_set_reg_other reg_set_low_byte_other lane_set_vec_other kbit_set_mask_other
+  using solve [assumption | discriminate | congruence | lia] : reads.
+Global Hint Rewrite write_mem_in write_mem_out using lia : reads.

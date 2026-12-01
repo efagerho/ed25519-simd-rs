@@ -4,7 +4,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.regions.WordBounds
  sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.regions.MemoryGeometry.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access Basics Images.
+From Machine.core.theory Require Permissions Basics Images.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.cursors.FetchAccess sym.cursors.CursorProgram.
 From Ed25519Simd.Zip215 Require ScatterTrace ScatterBytes.
@@ -14,8 +14,8 @@ Module S:=Zip215.ScatterTrace.
 Module G:=Machine.core.Access.
 Local Notation code:=Zip215.ScatterBytes.symbol_bytes.
 
-Definition permissions origin meta top:=G.Permissions (Access.within origin (Z.of_nat(length code)))
- (fun x=>Access.within meta 80 x || Access.within top 8 x).
+Definition permissions origin meta top:=G.Permissions (Permissions.within origin (Z.of_nat(length code)))
+ (fun x=>Permissions.within meta 80 x || Permissions.within top 8 x).
 
 (* RCX holds the active count. The first unsigned comparison and then the
    loop comparison keep R8 below eight whenever either indexed load runs. *)
@@ -62,26 +62,26 @@ Qed.
 Lemma read_meta origin meta top a n : fits64 meta 80 -> meta<=a -> a+Z.of_nat n<=meta+80 ->
  G.span_ok (G.readable (permissions origin meta top)) a n=true.
 Proof.
- intros [Lo Hi] A B;eapply Access.span_weaken;[|exact (Access.span_within meta 80 _ _ Lo Hi A B)].
+ intros [Lo Hi] A B;eapply Permissions.span_weaken;[|exact (Permissions.span_within meta 80 _ _ Lo Hi A B)].
  intros x X;apply orb_true_iff;now left.
 Qed.
 Lemma read_return origin meta top : fits64 top 8 ->
  G.span_ok (G.readable (permissions origin meta top)) top 8=true.
 Proof.
- intros [Lo Hi];eapply Access.span_weaken;[|apply (Access.span_within top 8);lia].
+ intros [Lo Hi];eapply Permissions.span_weaken;[|apply (Permissions.span_within top 8);lia].
  intros x X;apply orb_true_iff;now right.
 Qed.
 
 Lemma operands origin meta top off s cf ks c : fits64 meta 80 -> fits64 top 8 ->
  invariant meta top (State (Running off) s cf) -> well_formed s -> related s cf ks c ->
  exists n i,Images.fetch [(0,code)] off=Some(n,i) /\
- Access.data_allowed (G.readable (permissions origin meta top)) c (origin+off+Z.of_nat n) i.
+ Permissions.data_allowed (G.readable (permissions origin meta top)) c (origin+off+Z.of_nat n) i.
 Proof.
  intros Meta Stack (l & At & DI & SP & Bound) W Rel;subst off;cbn [cpu_state ScalarBytes.cf] in *.
  destruct l;match goal with |- exists _ _,Images.fetch ?images ?off= _ /\ _=>
     let d:=eval vm_compute in (Images.fetch images off) in
     lazymatch d with Some (?n,?i)=>exists n,i;split;[reflexivity|] end end.
- all: unfold Access.data_allowed;cbn [G.operand_reads];try contradiction;apply Access.single_span.
+ all: unfold Permissions.data_allowed;cbn [G.operand_reads];try contradiction;apply Permissions.single_span.
  all: unfold Step.ea;cbn [Instr.tuple Step.disp_value];
    rewrite !(rd_reg _ _ _ _ W Rel);change (ScalarBytes.gn State.RSP) with 4%nat;change (ScalarBytes.gn State.RDI) with 7%nat;
    change (ScalarBytes.gn State.R8) with 8%nat;cbn [Instr.scale_factor].
@@ -107,7 +107,7 @@ Proof.
  assert (Meta:fits64 meta 80) by (unfold fits64,meta,Rows.frame,sp in *;lia).
  assert (Stack:fits64 top 8) by (unfold fits64,top,Rows.frame,sp in *;lia).
  destruct (FetchAccess.returning o code (permissions o meta top) (store_policy e) (writable e)
-   (fun x=>proj2(store_policy_spec e x)) Fit ltac:(intros j J;apply Access.within_spec;lia) (invariant meta top) (preserved o meta top)
+   (fun x=>proj2(store_policy_spec e x)) Fit ltac:(intros j J;apply Permissions.within_spec;lia) (invariant meta top) (preserved o meta top)
    (fun off s cf ks' u=>operands o meta top off s cf ks' u Meta Stack)
    88 e p q ks c (LoadedImage.symbol_available I Member) Paid End W Rel PC
    ltac:(rewrite At,Z.sub_diag;exists S.Count;exact (conj eq_refl (conj DI (conj SP Logic.I)))) Run)

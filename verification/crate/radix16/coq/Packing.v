@@ -15,10 +15,10 @@ Definition packed i j :=
 Definition limb_words s := buffer_words (mem s) (regs s 7%nat).
 
 Local Lemma small_add a b : 0<=a+b<2^64 -> Bits.vpaddq a b=a+b.
-Proof. unfold Bits.vpaddq,Bits.low64. rewrite Z.land_ones by lia. apply Z.mod_small. Qed.
+Proof. unfold Bits.vpaddq,Bits.w64. rewrite ?Z.land_ones by lia. apply Z.mod_small. Qed.
 Local Lemma pack_add a b shift :
  Bits.vpaddq a (Bits.vpsllq b shift) = (a + b*2^Z.of_nat shift) mod 2^64.
-Proof. unfold Bits.vpaddq,Bits.vpsllq,Bits.low64. rewrite !Z.land_ones, Z.shiftl_mul_pow2,
+Proof. unfold Bits.vpaddq,Bits.vpsllq,Bits.w64. rewrite ?Z.land_ones, Z.shiftl_mul_pow2,
  Z.add_mod_idemp_r by lia. reflexivity. Qed.
 
 Ltac four i := destruct i as [|[|[|[|i]]]]; try lia.

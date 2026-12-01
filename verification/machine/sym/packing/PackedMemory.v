@@ -43,7 +43,7 @@ Proof.
    (unfold q,k;rewrite !Z2Nat.id by lia;pose proof(Z.div_mod (x-base) 64 ltac:(lia));lia).
  assert(Qn:(q<rows)%nat) by (unfold q;lia).
  assert(Kn:(k<64)%nat) by (unfold k;lia).
- rewrite E, row_byte by assumption;cbn [step stores];unfold update.
+ rewrite E, row_byte, step_Store by assumption;cbn [stores];unfold update.
  destruct (Nat.eqb_spec q row) as [->|N].
  - rewrite write_at by lia;now rewrite Nat2Z.id.
  - rewrite write_outside by lia;symmetry;apply row_byte;assumption.
@@ -51,7 +51,7 @@ Qed.
 
 Lemma upper_memory rows s x : mem (execute rows (Upper::nil) s) x=mem s x.
 Proof.
- unfold execute,finish;cbn [List.fold_left step stores mem].
+ unfold execute,finish;cbn [List.fold_left step Upper stores mem].
  destruct (_ && _)%bool;reflexivity.
 Qed.
 Lemma upper_registers rows s r : regs (execute rows (Upper::nil) s) r=regs s r.

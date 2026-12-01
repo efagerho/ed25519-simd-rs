@@ -13,16 +13,18 @@ Module MB:=MaskedWords.
 Definition start (first:bool):=if first then 952 else 1030.
 Definition compares (first:bool):=if first then 970 else 1048.
 Definition stop (first:bool):=if first then 996 else 1072.
-Definition conjunction:=map Arithmetic [(10%nat,And 1 2);(11%nat,And 3 4);(10%nat,And 10 11)].
+Definition conjunction:=map Arithmetic [And 10 1 2;And 11 3 4;And 10 10 11].
 Definition mask1:=MB.Compare MB.EqualQ 1 0 10 (MB.Reg 29).
 Definition low k off:=MB.Compare MB.EqualQ k 1 0 (MB.Rip off).
 Definition ops (first:bool):=mask1::(if first then [low 3 0xb90;low 4 0xb98] else
  [low 2 0xb88;MB.Union 3 3 2;MB.Union 2 3 4]).
 Definition fragment first:=firstn (Z.to_nat(stop first-compares first)) (skipn (Z.to_nat(compares first)) text).
 Lemma images first: linked text (route (start first) conjunction) /\
- MB.assemble (compares first) (ops first)=Some(fragment first) /\
+ MB.assemble (MB.link (compares first) (ops first))=Some(fragment first) /\
  length(fragment first)=Z.to_nat(stop first-compares first).
 Proof. destruct first;repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
+Lemma sources first : Forall MB.source (ops first).
+Proof. destruct first;repeat constructor. Qed.
 Definition execute first bias p bank:=bind (segment (base bias) text 3 p) (fun v=>
  PredicateBlock.execute (base bias) (ops first) v bank).
 Definition high h:=Z.land (Z.land (h 1%nat) (h 2%nat)) (Z.land (h 3%nat) (h 4%nat)).
@@ -89,7 +91,7 @@ Theorem checked first pol bias e p bank : loaded pol bias (mem e) (writable e) -
 Proof.
  intros Image PC Acc Mask;set (o:=base bias) in *;set (s:=machine p) in *.
  destruct(images first) as [Q [Enc Len]].
- destruct(QwordBlock.execute o _ _ _ s (LinkedRun.carry p) Q) as [v [Run [G [M [F Vec]]]]].
+ destruct(QwordBlock.execute o _ _ _ s (LinkedRun.carry p) Q eq_refl) as [v [Run [G [M [F Vec]]]]].
  assert (End:QwordBlock.after (start first) conjunction=compares first) by (destruct first;vm_compute;reflexivity).
  rewrite End in Run;destruct(mapped_now _ _ _ Image _ _ _ Acc (decode_in pol)) as [Map _].
  destruct(CursorSegment.advance o text 3 (LoadedImage.symbol_available Image (decode_in pol)) Acc PC Run (Forall_nil _)) as [A Paid].
@@ -100,19 +102,20 @@ Proof.
    replace (compares first) with (Z.of_nat(Z.to_nat(compares first))) at 1 by (destruct first;reflexivity).
    apply MaskTransfer.subimage with (text:=text);[exact Map|rewrite Len;change (length text) with 2984%nat;destruct first;cbn [compares stop];lia|].
    rewrite Len;reflexivity. }
- pose proof(PredicateBlock.mapped_block _ _ _ _ _ _ _ Start Enc Slice (eval first o v bank)
+ destruct(PredicateBlock.mapped_block _ _ _ _ _ _ _ Start (sources first) Enc Slice (eval first o v bank)
    ltac:(rewrite Start,Len;eapply fits64_slice;[exact (proj1(symbols _ _ _ _ Image _ _ (decode_in pol)))|
      destruct first;cbn [compares];lia|change (Z.of_nat(length DecoderFrame.code)) with 2984;
-     destruct first;vm_compute;discriminate || reflexivity])) as K.
+     destruct first;vm_compute;discriminate || reflexivity])) as (out & K & Same).
  assert (Last:word(ip mid+Z.of_nat(length(fragment first)))=o+stop first).
  { rewrite Start,Len,Z2Nat.id by (destruct first;cbn;lia).
    replace (o+compares first+(stop first-compares first)) with (o+stop first) by ring;apply word_fits.
    exact (DecoderProduct.address_fits pol bias e Image DecoderKernel.Carry (stop first) ltac:(change (0<=stop first<2984);destruct first;cbn [stop];lia)). }
  assert (Other:forall j r,r<>10%nat -> r<>11%nat -> vectors v j r=vectors s j r).
- { intros j r A10 A11;rewrite Vec;cbn [conjunction map lane lane_step bits];unfold put;
+ { intros j r A10 A11;rewrite Vec;cbn [conjunction map lane lane_step bits Instructions.destination Instructions.And];unfold put;
    repeat rewrite (proj2(Nat.eqb_neq 10 r) ltac:(lia));now rewrite (proj2(Nat.eqb_neq 11 r) ltac:(lia)). }
- do 2 eexists;split;[unfold execute;fold o;rewrite A;exact K|].
+ eexists;exists out;split;[unfold execute;fold o;rewrite A;exact K|].
  split;[exact Last|split;[apply app_nil_r|split;[exact M|split;[exact G|split;[exact Other|]]]]].
+ cut (result first s bank (next first o v bank));[intros R j;specialize (R j);destruct first;rewrite !Same;exact R|].
  apply masks.
  - intro j;rewrite Vec;reflexivity.
  - intro j;rewrite Other by discriminate;apply Mask.

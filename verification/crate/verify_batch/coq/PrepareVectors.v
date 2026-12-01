@@ -9,13 +9,13 @@ Import ListNotations. Local Open Scope Z_scope.
 
 Definition text:=CommonBytes.symbol_bytes.
 Definition origin bias:=bias+PrepareNative.common.
-Definition pointers:=[BroadcastGpr 0 3; WidenWords 1 274; BroadcastGpr 2 12; FromGpr 1 15; AddQ 2 1 0 1].
+Definition pointers:=[BroadcastGpr 0 3; WidenWords 1 274 191; BroadcastGpr 2 12; FromGpr 1 15; AddQ 2 1 0 1].
 Definition flags:=[FromGpr 1 14;MaskBytes 0 1;AbsBytes 0 0].
 Definition fragment off len:=firstn len (skipn off text).
 
-Lemma pointer_code:assemble 185 pointers=Some(fragment 185 33).
+Lemma pointer_code:assemble pointers=Some(fragment 185 33).
 Proof. vm_compute;reflexivity. Qed.
-Lemma flag_code:assemble 225 flags=Some(fragment 225 17).
+Lemma flag_code:assemble flags=Some(fragment 225 17).
 Proof. vm_compute;reflexivity. Qed.
 Lemma literal j : (j<8)%nat -> read_le 2 (fun x=>nth (Z.to_nat x) text 0) (274+2*Z.of_nat j)=Caller.table_offset j.
 Proof. intros J;destruct j as [|[|[|[|[|[|[|[|j]]]]]]]];try lia;reflexivity. Qed.
@@ -24,8 +24,8 @@ Definition unchanged e:=MaskedResult.unchanged e (writable e).
 Lemma block pol bias e p ks off n ops v k :
  loaded pol bias (mem e) (writable e) -> ip p=origin bias+Z.of_nat off ->
  accounted e (writable e) p -> well_formed(machine p) -> (off+n<length text)%nat ->
- assemble (Z.of_nat off) ops=Some(fragment off n) ->
- evaluate (origin bias) (machine p) ks ops=Some(v,k) ->
+ assemble ops=Some(fragment off n) ->
+ evaluate (origin bias) (Z.of_nat off) (machine p) ks ops=Some(v,k) ->
  exists q,MaskedResult.execute (origin bias) ops p ks=Some(q,k) /\
  ip q=origin bias+Z.of_nat(off+n) /\ machine q=v /\ unchanged e p q.
 Proof.
@@ -49,7 +49,7 @@ Proof.
  set (v:=vector_dest (vector_dest (vector_dest s 0 (fun _=>regs s 3%nat)) 1 offsets) 2 (fun _=>regs s 12%nat)).
  set (k:=bank_from s ks 15).
  set (t:=merge v k 2 1 (fun j=>Bits.vpaddq (vectors v j 0%nat) (vectors v j 1%nat))).
- assert (E:evaluate o s ks pointers=Some(t,k)) by reflexivity.
+ assert (E:evaluate o 185 s ks pointers=Some(t,k)) by reflexivity.
  destruct(block pol bias e p ks 185 33 pointers t k I PC Acc W ltac:(change (218<290)%nat;lia) pointer_code E)
    as [q [Run [End [CPU U]]]].
  exists q,k;split;[exact Run|split;[exact End|split;[exact U|]]];intros j J;rewrite CPU.
@@ -60,7 +60,7 @@ Proof.
  unfold offsets;rewrite word_fits by (unfold word64;lia).
  replace (o+274+2*Z.of_nat j) with (o+(274+2*Z.of_nat j)) by ring.
  rewrite (DecoderFrame.literal_read _ _ text 2 Map) by (change (Z.of_nat(length text)) with 290;lia).
- rewrite literal,BX by exact J;apply low64_id.
+ rewrite literal,BX by exact J;apply w64_id.
  destruct(scratch_ok _ P) as [[A B] _];unfold Caller.table_offset,Caller.tables_offset,Caller.table_stride,word64;lia.
 Qed.
 
@@ -72,7 +72,7 @@ Proof.
  intros I PC Acc W;set (s:=machine p);set (k:=bank_from s ks 14).
  set (v:=vector_dest s 0 (mask_qword (k 1%nat))).
  set (t:=vector_dest v 0 (fun j=>abs_qword (vectors v j 0%nat))).
- assert (E:evaluate (origin bias) s ks flags=Some(t,k)) by reflexivity.
+ assert (E:evaluate (origin bias) 225 s ks flags=Some(t,k)) by reflexivity.
  destruct(block pol bias e p ks 225 17 flags t k I PC Acc W ltac:(change (242<290)%nat;lia) flag_code E)
    as [q [Run [End [CPU U]]]].
  exists q,k;split;[exact Run|split;[exact End|split;[exact U|]]];intros j J;rewrite CPU.

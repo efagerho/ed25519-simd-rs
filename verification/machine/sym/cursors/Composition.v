@@ -29,15 +29,3 @@ Proof.
   intros y R. unfold output in R. rewrite Run in R. now injection R as <-.
 Qed.
 
-(* A proved deterministic step fixes the state passed to its continuation. *)
-Lemma after_some {A B : Type} {step : option A} {x : A} {next : A -> B -> Prop} {post} :
-  step = Some x -> ensures (next x) post -> ensures (followed_by (output step) next) post.
-Proof.
-  intros Step Rest. apply sequence with (middle := fun y => x = y).
-  - apply option_result. exists x; auto.
-  - intros y <-. exact Rest.
-Qed.
-
-Lemma consequence {A : Type} {run before after : A -> Prop} :
-  ensures run before -> (forall x, run x -> before x -> after x) -> ensures run after.
-Proof. intros [One All] Change. split; [exact One|intros x X; exact (Change x X (All x X))]. Qed.

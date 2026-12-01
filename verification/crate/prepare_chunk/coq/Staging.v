@@ -39,7 +39,7 @@ Definition scalar_inputs p prior slide := let e:=scalar_entry p prior slide in
  disjoint (workspace p-8) (allocation+8) (s_ptr p j) 32.
 
 Definition linked_scalar_call (text:list Z) :=
- firstn 7 (skipn pointer_store_offset text)=VectorMoves.encoding (VectorMoves.Output 0 4 0) /\
+ firstn 7 (skipn pointer_store_offset text)=Encode.encode (VectorMoves.Output 0 4 0) /\
  firstn 5 (skipn scalar_call_offset text)=encoding scalar_site scalar_op /\
  encodable scalar_site scalar_op=true.
 Lemma scalar_dispatched p prior slide : encodable scalar_site scalar_op=true -> BitWords.word64 (workspace p-8) ->
@@ -47,7 +47,7 @@ Lemma scalar_dispatched p prior slide : encodable scalar_site scalar_op=true -> 
    (word (slide+ObjectBytes.address),scalar_entry p prior slide).
 Proof.
  intros Bound Fit;pose proof (call_destination_correct _ _ Bound) as D.
- unfold caller_step,scalar_op,apply_stack,stack_step,push_words;cbn [target_ip result_regs result_mem].
+ unfold caller_step,scalar_op,push,push_words.
  change (regs (before_scalar p prior) 4%nat) with (workspace p);rewrite (word_fits _ Fit).
  change ((word (slide+call_destination scalar_site ObjectBytes.address),scalar_entry p prior slide)=(word (slide+ObjectBytes.address),scalar_entry p prior slide));
  now rewrite D.

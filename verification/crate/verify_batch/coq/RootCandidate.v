@@ -11,7 +11,7 @@ Import ListNotations. Local Open Scope Z_scope.
 
 Definition mov : list line := ltac:(InstructionRoute.decoded_lines text 1076%nat 1%nat).
 Lemma code : linked text mov /\
- ScalarBytes.decode(skipn 1079 text)=Some(5%nat,CallRelative(0xa57-1084)) /\
+ ScalarBytes.decode(skipn 1079 text)=Some(5%nat,Instr.CALL(0xa57-1084)) /\
  linked text (AlignedRows.route true 1084 0 7 960 5).
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition execute bias:=then_run (segment (base bias) text 1)

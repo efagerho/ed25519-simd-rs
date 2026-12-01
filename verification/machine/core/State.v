@@ -9,9 +9,6 @@ From Machine.core Require Import Bits.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(* A point update of a register file or a symbolic wire environment. *)
-Definition put {A} (s:nat->A) i x j := if Nat.eqb i j then x else s j.
-
 Inductive gpr :=
 | RAX | RCX | RDX | RBX | RSP | RBP | RSI | RDI
 | R8 | R9 | R10 | R11 | R12 | R13 | R14 | R15.
@@ -99,9 +96,11 @@ Definition store (p : policy) (s : state) (a : Z) (n : nat) (payload : Z -> Z) :
   if permitted p a n then Some (with_mem s (write_mem (mem s) a (Z.of_nat n) payload))
   else None.
 
-(* Two states are observably equal when every canonical read agrees. Record
-   fields are functions, so this is the equality theorems should use. *)
+(* Two states are observably equal when every canonical read agrees. A vector
+   register has eight lanes. Record fields are functions, so this is the
+   equality between states; [ReadDependence.run_same] proves that the machine
+   cannot tell two such states apart. *)
 Definition same (s t : state) : Prop :=
   rip s = rip t /\ (forall r, reg s r = reg t r) /\
-  (forall z j, lane s z j = lane t z j) /\ (forall k j, kbit s k j = kbit t k j) /\
+  (forall z j, (j < 8)%nat -> lane s z j = lane t z j) /\ (forall k j, kbit s k j = kbit t k j) /\
   zf s = zf t /\ cf s = cf t /\ (forall a, byte s a = byte t a).

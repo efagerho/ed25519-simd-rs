@@ -18,7 +18,7 @@ Definition code op:=match op with Fields.TwoDT=>Kernels.product | _=>Kernels.car
 Definition body bias op:=match op with Fields.TwoDT=>NativeProduct.product bias | _=>NativeProduct.native bias DecoderKernel.Carry end.
 Definition call bias op:=wrapped (CallLayout.base bias) CallLayout.text (bias+DecoderBytes.address) DecoderBytes.symbol_bytes (body bias op).
 Definition disp op:=DecoderBytes.address+target op-(CallLayout.origin+(site op+5)).
-Lemma sites op : ScalarBytes.decode (skipn (Z.to_nat(site op)) CallLayout.text)=Some(5%nat,CallRelative(disp op)).
+Lemma sites op : ScalarBytes.decode (skipn (Z.to_nat(site op)) CallLayout.text)=Some(5%nat,Instr.CALL(disp op)).
 Proof. destruct op;vm_compute;reflexivity. Qed.
 
 Lemma member b:In(NativeProduct.section b,DecoderKernel.image b) children.

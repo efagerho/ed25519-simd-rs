@@ -10,7 +10,7 @@ Inductive field:=Pointers | Flags.
 Definition off f:=match f with Pointers=>218 | Flags=>242 end.
 Definition width f:=match f with Pointers=>7%nat | Flags=>6%nat end.
 Definition operand f:=match f with Pointers=>Output 2 13 0 | Flags=>LowWord 0 13 64 end.
-Lemma code f : linked PrepareVectors.text [(off f,width f,VectorMove(operand f))].
+Lemma code f : linked PrepareVectors.text [(off f,width f,operand f)].
 Proof. destruct f;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 
 Definition dest e:=Rows.frame e+768.
@@ -36,7 +36,8 @@ Proof.
  set (v:=with_words s (regs s) (commit (mem s) w)).
  assert (R:run 1 (ScalarBytes.fetch o PrepareVectors.text) (State(Running(off f)) s (LinkedRun.carry p))=
    Some(State(Running(off f+Z.of_nat(width f))) v (LinkedRun.carry p),[w])).
- { apply (InstructionRoute.checked _ _ _ (code f));unfold v,w;destruct f;cbn [off width operand follow step loc cf cpu_state option_map event];now rewrite ?(proj1 A),?(proj2 A). }
+ { apply (InstructionRoute.checked _ _ _ (code f));unfold v,w;destruct f;cbn [off width operand follow loc cf cpu_state];
+   rewrite ?step_Output,?step_LowWord by lia;cbv zeta;cbn [option_map follow event];now rewrite ?(proj1 A),?(proj2 A). }
  assert (Safe:confined (writable e) [w]).
  { constructor;[|constructor];intros x X;left;destruct f;unfold w,event,touches,vector,qword in X;cbn [address size] in X;
    unfold dest,span,Rows.frame,sp in *;lia. }

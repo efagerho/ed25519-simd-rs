@@ -2,7 +2,7 @@
    permissions. The memory equation includes every byte of every row. *)
 From Coq Require Import List ZArith Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions.
 Import ListNotations. Local Open Scope Z_scope.
 Module Guard:=Machine.core.Access.
 
@@ -17,7 +17,14 @@ Definition address s i:=reg s base+disp i.
 Fixpoint written s i n (before:Z->Z) : Z->Z :=
  match n with O=>before | S k=>written s (S i) k
    (write_mem before (address s i) 64 (vbytes(lane s (first+i)%nat))) end.
-Definition kept s t:=gprs t=gprs s /\ vecs t=vecs s /\ kmasks t=kmasks s /\ zf t=zf s /\ cf t=cf s.
+Definition kept s t:=(forall g,reg t g=reg s g) /\ (forall z j,lane t z j=lane s z j) /\
+ (forall k j,kbit t k j=kbit s k j) /\ zf t=zf s /\ cf t=cf s.
+
+Lemma written_ext s n : forall i m m',(forall x,m x=m' x) -> forall x,written s i n m x=written s i n m' x.
+Proof.
+ induction n as [|n IH];intros i m m' E x;[apply E|]. cbn [written];apply IH;intro y.
+ unfold write_mem;destruct (_ && _)%bool;[reflexivity|apply E].
+Qed.
 
 Lemma written_out s n : forall i m x,
  x<address s i \/ address s i+64*Z.of_nat n<=x -> written s i n m x=m x.
@@ -40,19 +47,14 @@ Proof.
  now replace (address s row+k-address s row) with k by ring.
 Qed.
 
-Lemma read_row s t n i m row j : mem t=written s i n m -> (i<=row<i+n)%nat -> (j<8)%nat ->
+Lemma read_row s t n i m row j : (forall x,byte t x=written s i n m x) -> (i<=row<i+n)%nat -> (j<8)%nat ->
  load 8 t (address s row+8*Z.of_nat j)=lane s (first+row)%nat j.
 Proof.
- intros M R J;set (a:=address s row);set (f:=lane s (first+row)%nat).
- set (one:=with_mem s (write_mem m a 64 (vbytes f))).
- assert (Store:store open (with_mem s m) a 64 (vbytes f)=Some one) by reflexivity.
- rewrite <-(w64_small (f j) (w64_range _)),<-(load_store_lanes _ _ _ _ _ _ Store J).
- apply load_ext;intros k K;change (k<8)%nat in K;unfold byte;rewrite M.
- replace (a+8*Z.of_nat j+Z.of_nat k) with (address s row+(8*Z.of_nat j+Z.of_nat k)) by (unfold a;ring).
- rewrite written_byte by lia;unfold one;cbn [mem with_mem];fold a.
- unfold write_mem;destruct (Z.leb_spec0 a (a+(8*Z.of_nat j+Z.of_nat k))),
-   (Z.ltb_spec0 (a+(8*Z.of_nat j+Z.of_nat k)) (a+64));cbn [andb];try lia.
- replace (a+(8*Z.of_nat j+Z.of_nat k)-a) with (8*Z.of_nat j+Z.of_nat k) by ring;reflexivity.
+ intros M R J;rewrite <-(w64_small (lane s (first+row)%nat j) (w64_range _)).
+ apply load8_bytes;intros k K;rewrite <-Z.add_assoc,M,written_byte by lia;unfold vbytes.
+ replace ((8*Z.of_nat j+Z.of_nat k)/8) with (Z.of_nat j) by (apply Z.div_unique with (r:=Z.of_nat k);lia).
+ replace ((8*Z.of_nat j+Z.of_nat k) mod 8) with (Z.of_nat k) by (apply Z.mod_unique with (q:=Z.of_nat j);lia).
+ now rewrite Nat2Z.id.
 Qed.
 
 Section Path.
@@ -64,7 +66,7 @@ Hypotheses (aligned:address s 0 mod 64=0) (low:0<=address s 0)
 Lemma row_path n : forall i u at_pc, (i+n<=total)%nat -> kept s u -> rip u=w64 at_pc ->
  exists v,checked_path (fun _=>false) pol at_pc (code i n) u v /\
  rip v=w64(at_pc+Z.of_nat(length(flat_map encode (code i n)))) /\
- kept s v /\ mem v=written s i n (mem u).
+ kept s v /\ forall x,byte v x=written s i n (byte u) x.
 Proof.
  induction n as [|k IH];intros i u at_pc N Keep PC.
  - exists u;split;[constructor|split;[now rewrite Z.add_0_r|auto]].
@@ -75,21 +77,24 @@ Proof.
    assert (Allow:State.permitted pol a 64=true).
    { apply forallb_forall;intros j J;apply in_seq in J;apply write;lia. }
    set (next:=at_pc+Z.of_nat(length(encode(store_row i)))).
-   set (t:=with_pc (with_mem u (write_mem (mem u) a 64 (vbytes(lane s r)))) next).
+   set (t:=with_pc (with_mem u (write_mem (mem u) a 64 (vbytes(lane u r)))) next).
+   pose proof Keep as [G [V _]].
    assert (Step:exec pol (store_row i) next u=Some t).
-   { pose proof Keep as [G [V _]].
-     assert (EA:ea u 64 next (Mem base None (disp_for 64 base (disp i)))=a).
-     { cbn [ea];rewrite disp_value_for,Z.add_0_r by lia.
-       replace (reg u base) with (reg s base) by (unfold reg;now rewrite G).
+   { assert (EA:ea u 64 next (Mem base None (disp_for 64 base (disp i)))=a).
+     { cbn [ea];rewrite disp_value_for,Z.add_0_r,G by lia.
        change (w64 a=a);apply w64_small;lia. }
      unfold store_row;cbn [exec tuple];rewrite EA,Align;cbn [Z.eqb negb andb Nat.eqb].
-     unfold store;rewrite Allow;unfold lane;rewrite V;reflexivity. }
+     unfold store;rewrite Allow;reflexivity. }
    destruct (IH (S i) t next ltac:(lia) Keep eq_refl) as (v & Tail & IR & End & M).
    exists v;split;[eapply next_instruction;[exact PC|intros b l []|exact Step|exact Tail]|].
-   split;[|exact (conj End M)]. rewrite IR;f_equal.
-   change (next+Z.of_nat(length(flat_map encode (code (S i) k)))=
-           at_pc+Z.of_nat(length(encode(store_row i)++flat_map encode(code (S i) k)))).
-   rewrite length_app,Nat2Z.inj_add;unfold next;ring.
+   split;[|split;[exact End|]].
+   + rewrite IR;f_equal.
+     change (next+Z.of_nat(length(flat_map encode (code (S i) k)))=
+             at_pc+Z.of_nat(length(encode(store_row i)++flat_map encode(code (S i) k)))).
+     rewrite length_app,Nat2Z.inj_add;unfold next;ring.
+   + intro x;rewrite M;cbn [written];apply written_ext;intro y.
+     unfold t,byte;cbn [mem with_pc with_mem];fold a r;unfold write_mem.
+     destruct (_ && _)%bool;[|reflexivity]. unfold vbytes;rewrite V;unfold byte_of;apply Z.mod_mod;lia.
 Qed.
 End Path.
 
@@ -101,7 +106,7 @@ Theorem run_rows text origin off n pol s : encoded_at text off (code 0 n) ->
  rip s=w64(origin+Z.of_nat off) ->
  exists t,Guard.run (Guard.Permissions (within origin (Z.of_nat(length text))) (fun _=>false))
    pol n s=Some t /\ rip t=w64(origin+Z.of_nat off+Z.of_nat(length(flat_map encode(code 0 n)))) /\
-   kept s t /\ mem t=written s 0 n (mem s).
+   kept s t /\ forall x,byte t x=written s 0 n (byte s) x.
 Proof.
  intros [Room [Bytes Valid]] Map L H Text Al Lo Hi W At.
  destruct (row_path pol s n Al Lo Hi W n 0%nat s _ ltac:(lia) ltac:(repeat split;reflexivity) At)

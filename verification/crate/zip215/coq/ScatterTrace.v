@@ -36,9 +36,9 @@ Definition invariant a n st :=
 
 Lemma octet_allowed o s a n : fits64 a n -> destination s=a ->
  word(index s)<n ->
- permits (fun x=>a<=x<a+n) (byte_store o (IndexedByte 10 6 9) s).
+ permits (fun x=>a<=x<a+n) (byte_store o 10 6 9 s).
 Proof.
- intros [A N] Base B. unfold permits,touches,byte_store;cbn [address size base StoreInstructions.index].
+ intros [A N] Base B. unfold permits,touches,byte_store;cbn [address size].
  change (regs s 6%nat=a) in Base;rewrite Base. fold (index s).
  assert (E:word(a+index s)=a+word(index s)).
  { unfold word. rewrite <-Z.add_mod_idemp_r by lia.

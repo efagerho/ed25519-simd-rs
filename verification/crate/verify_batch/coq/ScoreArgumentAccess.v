@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import State Instr.
 From Machine.core Require Step Access.
-From Machine.core.theory Require Access Basics BlockAccess Reads Policy Program.
+From Machine.core.theory Require Permissions Basics BlockAccess Reads Policy Program.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.VerifyBatch Require Import Return.
 From Ed25519Simd.VerifyBatch Require ScoreSetup.
@@ -12,10 +12,10 @@ Module G:=Machine.core.Access.
 
 Definition ranges f:=[(f+832,8);(f+840,1);(f+944,8)].
 Definition permissions origin (text:list Z) f:=G.Permissions
- (Access.within origin (Z.of_nat(length text))) (RegionAccess.in_regions (ranges f)).
+ (Permissions.within origin (Z.of_nat(length text))) (RegionAccess.in_regions (ranges f)).
 
 Local Ltac read_slot f ptr off slot :=
- unfold Access.data_allowed;cbn [G.operand_reads];apply Access.single_span;
+ unfold Permissions.data_allowed;cbn [G.operand_reads];apply Permissions.single_span;
  unfold Step.ea;cbn [Instr.tuple Step.disp_value];rewrite ptr,Basics.w64_small by lia;
  match goal with |- G.span_ok _ ?addr _=true=>replace addr with (f+off) by ring end;
  apply slot;[cbn [ranges In];tauto|lia|lia].
@@ -70,5 +70,5 @@ Lemma run pol bias pc text e s t : ScoreSetup.bound pol pc text -> placement e -
 Proof.
  intros Code Place Fit RO Map PC SP Steps;eapply BlockAccess.run_symbol;[exact Map|exact Fit| | |exact (reads pol pc _ _ _ Code Place)|exact PC|exact SP|exact Steps].
  - intros j J;apply Bool.not_true_is_false;intro W;apply (RO (bias+pc+Z.of_nat j) ltac:(lia)),store_policy_spec,W.
- - intros j J;apply Access.within_spec;lia.
+ - intros j J;apply Permissions.within_spec;lia.
 Qed.

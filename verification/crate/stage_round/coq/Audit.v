@@ -4,9 +4,9 @@ From Machine Require Import sym.regions.RegionResult sym.cursors.LinkedCalls sym
   sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Curve25519 Require Import SignedRadix16.
 From Machine.core Require State Step.
-From Machine.core.theory Require Program Access.
+From Machine.core.theory Require Program Permissions.
 Module Guard := Machine.core.Access.
-Module GuardFacts := Machine.core.theory.Access.
+Module GuardFacts := Machine.core.theory.Permissions.
 From Machine Require sym.cursors.StateView sym.regions.RegionABI sym.packing.BlockPipeline.
 From Ed25519Simd.StageRound Require Import Program.
 Import ListNotations. Local Open Scope Z_scope.

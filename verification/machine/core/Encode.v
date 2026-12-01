@@ -244,14 +244,3 @@ Definition encode (i : instr) : list Z :=
   | VPTERNLOGQ dst a b imm =>
       evex_op 3 1 true (zn dst) (zn a) (RmReg (zn b)) 0 false false 0x25 [imm]
   end.
-
-(* Concatenate a checked sequence, passing the actual offset to each encoder. *)
-Section Assembly.
-Context {op:Type}.
-Variable good : Z -> op -> bool.
-Variable emit : Z -> op -> list Z.
-Fixpoint assemble_at base ops := match ops with
- | [] => Some []
- | x::xs => if good base x then let head:=emit base x in
-     option_map (app head) (assemble_at (base+Z.of_nat(length head)) xs) else None end.
-End Assembly.

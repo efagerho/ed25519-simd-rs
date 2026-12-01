@@ -38,16 +38,16 @@ Proof.
  intros Site PC Acc W R12 SP Constants;pose proof (site_placement Site) as P;pose proof (site_images Site) as I;set (s:=machine p) in *;set (o:=CallLayout.base bias) in *;
  set (pt:=CallLayout.point_ptr e) in *;set (c:=LinkedRun.carry p).
  destruct(L.image f) as [Copy Linear];destruct(route f) as [Loads [Off1 [Off2 Off3]]].
- destruct(QwordBlock.execute o _ _ _ s c Copy) as [a [A [GA [MA [FA CopyRows]]]]].
+ destruct(QwordBlock.execute o _ _ _ s c Copy (proj1 (L.admitted_code f))) as [a [A [GA [MA [FA CopyRows]]]]].
  rewrite Off1 in A;assert (Five:length(L.keep f)=5%nat) by (unfold L.keep;rewrite length_map;reflexivity);rewrite Five in A.
  assert (Al:(pt+src f) mod 64=0).
  { replace (pt+src f) with (CallLayout.point_ptr e+(5*Z.of_nat(Fields.source(L.operation f)))*64)
       by (unfold pt,src;ring);rewrite Z.mod_add by lia;exact (point_alignment _ P). }
  destruct(point_fit _ P) as [Low High].
  assert (Bound:fits64 (pt+src f) (64*Z.of_nat 5)) by (unfold fits64,pt;destruct f;change (src _) with 320 || change (src _) with 640;lia).
- destruct(AlignedRows.loads o _ 5 _ _ _ _ (pt+src f) a c Loads ltac:(now rewrite GA,R12) Al Bound)
+ destruct(AlignedRows.loads o _ 5 _ _ _ _ (pt+src f) a c Loads ltac:(lia) ltac:(now rewrite GA,R12) Al Bound)
    as [b [B [GB [MB [FB [Rows Held]]]]]];rewrite Off2 in B.
- destruct(QwordBlock.execute o _ _ _ b c Linear) as [t [T [GT [MT [FT Out]]]]];rewrite Off3 in T.
+ destruct(QwordBlock.execute o _ _ _ b c Linear (proj2 (L.admitted_code f))) as [t [T [GT [MT [FT Out]]]]];rewrite Off3 in T.
  pose proof(run_append _ _ _ _ _ (run_append _ _ _ _ _ A _ _ _ B) _ _ _ T) as Run.
  destruct (CursorSegment.checked (o:=o) (builder_available I) (fun _ H=>H)
    (conj Acc W) PC Run (Forall_nil _)) as [Setup [[Paid NextWords] _]].

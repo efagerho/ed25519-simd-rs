@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import State Instr.
 From Machine.core Require Step Access.
-From Machine.core.theory Require Access Basics BlockAccess BlockWalk Policy.
+From Machine.core.theory Require Permissions Basics BlockAccess BlockWalk Policy.
 From Machine Require Import sym.regions.MemoryGeometry.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.VerifyBatch Require Import Image.
@@ -11,7 +11,7 @@ Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
 
 Definition permissions o (text:list Z) areas := G.Permissions
- (Access.within o (Z.of_nat(length text))) (RegionAccess.in_regions areas).
+ (Permissions.within o (Z.of_nat(length text))) (RegionAccess.in_regions areas).
 
 Definition body := Eval vm_compute in
  match BlockWalk.decode_block 41 [(0,Image.local_code)] 82 with Some ops=>ops | None=>[] end.
@@ -30,7 +30,7 @@ Proof.
  change (pre s) in Ptrs.
  Local Ltac read_span areas row frame Regs :=
    first [solve [intros ? ? []]|
-     unfold Access.data_allowed;cbn [G.operand_reads];apply Access.single_span;
+     unfold Permissions.data_allowed;cbn [G.operand_reads];apply Permissions.single_span;
      unfold Step.ea;cbn [tuple Step.disp_value];
      rewrite Regs;rewrite Basics.w64_small by lia;
      first [eapply (RegionAccess.span_region areas row 320);[assumption|lia|lia|lia|lia]|

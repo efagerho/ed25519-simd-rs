@@ -12,7 +12,7 @@ Import ListNotations. Local Open Scope Z_scope.
 
 Definition pointer_code : list line := ltac:(InstructionRoute.decoded_lines text 940%nat 1%nat).
 Lemma bytes : linked text pointer_code /\
- ScalarBytes.decode (skipn 947 text)=Some(5%nat,CallRelative(0xa57-952)).
+ ScalarBytes.decode (skipn 947 text)=Some(5%nat,Instr.CALL(0xa57-952)).
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition pointer bias:=segment (base bias) text 1.
 Definition finish bias:=then_run (FinishSquare.evaluate bias) (then_run (pointer bias) (DecoderProduct.multiply_call bias)).

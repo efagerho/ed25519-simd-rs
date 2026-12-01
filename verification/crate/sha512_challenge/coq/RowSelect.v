@@ -1,7 +1,7 @@
 (* The five-instruction vector test at the shared row-loader entry. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access BitWords.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BitWords.
 From Ed25519Simd.Sha512Challenge Require Import RowDispatch MixedRows.
 From Ed25519Simd.Sha512Challenge Require Image RowFrame CoreTail RowReturn FastRows.
 Import ListNotations. Local Open Scope Z_scope.
@@ -50,13 +50,13 @@ Proof.
    cmp_holds 6 (lane v 24 j) (vload v (ea v 64 p3 (Mem R11 None NoDisp)) j))) p3).
  assert (Word:bits_value 16 (fun j=>kbit b 1 j || kbit b 1 j)=mask s).
  { apply bits_value_ext;intros j J;rewrite orb_diag. unfold b;rewrite kbit_with_pc,kbit_set_mask_same.
-   rewrite (proj2 (Nat.ltb_lt j 64) ltac:(lia));unfold short,enabled,cmp_holds;cbn [Nat.eqb andb].
+   rewrite (proj2 (Nat.ltb_lt j 64) ltac:(lia));unfold short,enabled, Step.selected,cmp_holds;cbn [Nat.eqb andb].
    destruct (Nat.ltb_spec j 8) as [Live|Past];[|reflexivity].
    unfold vload,row_length,address. change ((load 8 s (w64(reg s R11+0+0)+8*Z.of_nat j)<?lane v 24 j)=
      (load 8 s (w64(reg s R11+8*Z.of_nat j))<?reg s R8+64)).
    rewrite !Z.add_0_r,(w64_small _ (reg_range s R11)).
    rewrite (w64_small (reg s R11+8*Z.of_nat j)) by (pose proof (reg_range s R11);lia).
-   unfold v,u;autorewrite with reads;rewrite lane_set_vec_same,reg_set_reg_same,!w64_idem.
+   unfold v,u;autorewrite with reads;rewrite ?lane_set_vec_same,?reg_set_reg_same,?w64_idem.
    rewrite w64_small by (pose proof (reg_range s R8);lia);reflexivity. }
  set (f:=with_pc (set_flags b (Some (mask s=?0)) (Some (mask s=?65535))) p4).
  set (t:=with_pc f (if negb(mask s=?0) then p5+displacement else p5)).

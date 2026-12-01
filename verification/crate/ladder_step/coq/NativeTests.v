@@ -2,7 +2,7 @@
    All three saved-register pops and this RET share the same stack plan. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import State.
-From Machine.core.theory Require Import Access.
+From Machine.core.theory Require Import Permissions.
 From Machine.core.theory Require ImageMemory.
 From Machine Require Import sym.regions.ByteMemory.
 From Machine Require sym.regions.RegionABI.

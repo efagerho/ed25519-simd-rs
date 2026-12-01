@@ -1,7 +1,7 @@
 From Coq Require Import ZArith Lia List Bool.
 Import ListNotations.
 From Curve25519 Require Import Torsion group.Cofactor.
-From Machine Require Import sym.masks.MaskTrace sym.masks.CircuitFacts.
+From Machine Require Import sym.masks.MaskTrace sym.masks.LowerVector.
 From Machine.core Require State Step.
 From Machine Require Import sym.masks.MaskPrograms.
 From Machine.sym Require Walk Wires WalkSound.

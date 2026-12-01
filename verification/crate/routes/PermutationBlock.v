@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import sym.assembly.IndexedLoad sym.assembly.VectorMoves sym.cursors.WordSemantics sym.cursors.LinkedCalls
+From Machine Require Import sym.assembly.IndexedLoad sym.cursors.WordSemantics sym.cursors.LinkedCalls
  sym.packing.IndexedLoads sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute.
 From Machine Require sym.packing.Packed.
 Import ListNotations. Local Open Scope Z_scope.
@@ -11,7 +11,7 @@ Definition destination op:=match op with Unpack _ d _ _ | Shuffle d _ _ _=>d end
 Definition source op:=match op with Unpack hi _ a b=>Packed.unpack_source hi a b | Shuffle _ a b imm=>Packed.shuffle_source a b imm end.
 Definition width op:=length(IndexedLoad.encode (instruction op)).
 Fixpoint route pc ops:list line:=match ops with []=>[] | op::rest=>
- (pc,width op,VectorMove(Input(instruction op)))::route (pc+Z.of_nat(width op)) rest end.
+ (pc,width op,instruction op)::route (pc+Z.of_nat(width op)) rest end.
 Fixpoint after pc ops:=match ops with []=>pc | op::rest=>after (pc+Z.of_nat(width op)) rest end.
 Definition rearrange {A:Type} (r:nat->nat->A) op:=fun reg j=>
  if Nat.eqb reg (destination op) then let '(a,b):=source op j in r a b else r reg j.
@@ -19,11 +19,16 @@ Definition live s r j:=vectors s j r.
 
 Lemma one o pc op s c:
  let t:=IndexedLoads.execute [instruction op] s in
- step o pc (width op) (VectorMove(Input(instruction op))) s c=Some(State(Running(pc+Z.of_nat(width op))) t c,[]) /\
+ step o pc (width op) (instruction op) s c=Some(State(Running(pc+Z.of_nat(width op))) t c,[]) /\
  regs t=regs s /\ mem t=mem s /\ flag t=flag s /\ forall r j,live t r j=rearrange (live s) op r j.
 Proof.
- destruct op as [hi d a b|d a b imm];cbn zeta;repeat split;intros r j;
- unfold live,rearrange,IndexedLoads.execute,IndexedLoads.summary;cbn [instruction fold_left IndexedLoads.step
+ assert (S:step o pc (width op) (instruction op) s c=
+   Some(State(Running(pc+Z.of_nat(width op))) (IndexedLoads.execute [instruction op] s) c,[]))
+   by (destruct op as [[] ? ? ?|? ? ? ?];reflexivity).
+ destruct op as [hi d a b|d a b imm];cbn zeta;(split;[exact S|]);
+ unfold IndexedLoads.execute,IndexedLoads.summary;cbn [instruction fold_left];
+ rewrite ?step_UnpackWords,?step_ShuffleWords;repeat split;intros r j;
+ unfold live,rearrange;cbn [IndexedLoads.setv
   IndexedLoads.initial IndexedLoads.vec IndexedLoads.gp IndexedLoads.zf vectors destination source];
  unfold Packed.update;destruct(Nat.eqb r d) eqn:E;try rewrite Nat.eqb_sym,E;
  try destruct(Packed.unpack_source hi a b j);try destruct(Packed.shuffle_source a b imm j);reflexivity.

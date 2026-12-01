@@ -2,7 +2,7 @@
    address order. An exhausted row clears its register without a data read. *)
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Octets Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Octets Program Permissions.
 Module Guard:=Machine.core.Access.
 From Ed25519Simd.Sha512Challenge Require Image CoreTail RowFrame.
 Import ListNotations. Local Open Scope Z_scope.

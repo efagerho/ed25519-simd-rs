@@ -1,4 +1,4 @@
-From Machine.core Require Bits.
+From Machine.core Require Bits State Instr Step.
 From Coq Require Import List ZArith Bool.
 From Machine Require Import sym.assembly.Instructions.
 From Machine Require sym.assembly.ProgramLayout sym.regions.MachineState.
@@ -24,50 +24,88 @@ Definition update_slots (m : pointer -> option pc) e :=
 Definition capture c bases := flat_map (fun b => match pointer_at c b 0 with
  | Some a => [(b,a)] | None => [] end) bases.
 
-Definition exec_op p l c op : option (control * list effect) :=
- match op with
- | Mov32 d n => Some (set_gpr c d (Int (n mod 2^32)), [])
- | MovAbsRax n | MovRaxImm32 n => Some (set_gpr c 0 (Int (n mod 2^64)), [])
- | BroadcastRax d => match gpr c 0%nat with Int n => Some (c,[Broadcast d n]) | _ => None end
- | Lea dst base d => match pointer_at c (Z.to_nat (State.gpr_num base)) d with
-   | Some a => Some (set_gpr c (Z.to_nat (State.gpr_num dst)) (Ptr a),[]) | None => None end
- | AdjustRsp sub n => match pointer_at c 4 (if sub then -n else n) with
+(* A scalar instruction acts on the control state. Register operands are
+   read as register numbers and a displacement as the offset it denotes. *)
+Definition exec_instr l c (i : Instr.instr) : option (control * list effect) :=
+ let num g := Z.to_nat (State.gpr_num g) in
+ let move_rsp d := match pointer_at c 4 d with
    | Some a => Some (Control (rip c) (put (gpr c) 4 (Ptr a)) None (return_memory c),[])
-   | None => None end
- | Test32 r mask => match gpr c r with
+   | None => None end in
+ match i with
+ | Instr.MOVri32 d n => Some (set_gpr c (num d) (Int (n mod 2^32)), [])
+ | Instr.MOVri64 State.RAX n | Instr.MOVrsi State.RAX n => Some (set_gpr c 0 (Int (n mod 2^64)), [])
+ | Instr.VPBROADCASTQr d State.RAX => match gpr c 0%nat with Int n => Some (c,[Broadcast d n]) | _ => None end
+ | Instr.LEA dst (Instr.Mem base None d) => match pointer_at c (num base) (Step.disp_value 1 d) with
+   | Some a => Some (set_gpr c (num dst) (Ptr a),[]) | None => None end
+ | Instr.ALUri Instr.Sub Instr.W64 State.RSP n Instr.Imm32 => move_rsp (-n)
+ | Instr.ALUri Instr.Add Instr.W64 State.RSP n Instr.Imm32 => move_rsp n
+ | Instr.TESTri r mask => match gpr c (num r) with
    | Int n => Some (Control (rip c) (gpr c) (Some (Z.land (n mod 2^32) mask =? 0)) (return_memory c),[])
    | _ => None end
- | Cmp32Imm8 r imm => match gpr c r with
+ | Instr.ALUri Instr.Cmp Instr.W32 r imm Instr.Imm8 => match gpr c (num r) with
    | Int n => Some (Control (rip c) (gpr c) (Some (n mod 2^32 =? imm mod 2^32)) (return_memory c),[])
    | _ => None end
- | Dec32 dst => let r := Z.to_nat (State.gpr_num dst) in match gpr c r with
+ | Instr.DEC Instr.W32 dst => let r := num dst in match gpr c r with
    | Int n => let v := (n-1) mod 2^32 in
      Some (Control (rip c) (put (gpr c) r (Int v)) (Some (v =? 0)) (return_memory c),[])
    | _ => None end
- | LoadZmm r b d => match pointer_at c b d with
+ | Instr.VMOV false r O false (Instr.VMem (Instr.Mem b None d)) =>
+   match pointer_at c (num b) (Step.disp_value 64 d) with
    | Some a => if vector_ok l a false then Some (c,[Read r a]) else None | None => None end
- | StoreZmm r b d => match pointer_at c b d with
+ | Instr.VMOVstore false (Instr.Mem b None d) O r =>
+   match pointer_at c (num b) (Step.disp_value 64 d) with
    | Some a => if vector_ok l a true then Some (c,[Write r a]) else None | None => None end
+ | Instr.VZEROUPPER => Some (c,[ClearUpper])
+ | Instr.MOVrr Instr.W64 d s => Some (set_gpr c (num d) (gpr c (num s)),[])
+ (* Pointer alignment uses a region whose physical origin is 64-byte aligned.
+    Consumers must prove that placement condition; double4's scratch origin is
+    the aligned frame base. Alignment changes flags, which are not consumed. *)
+ | Instr.ALUri Instr.And Instr.W64 State.RSP (-64) Instr.Imm8 => match pointer_at c 4 0 with
+   | Some (r,n) => Some (Control (rip c) (put (gpr c) 4 (Ptr (r,n-n mod 64)))
+                           None (return_memory c),[])
+   | None => None end
+ | _ => None
+ end.
+(* A fragment reference evaluates the whole kernel as one effect. *)
+Definition exec_op p l c op : option (control * list effect) :=
+ match op with
+ | Plain i => exec_instr l c i
  | VectorCode id => match lookup_fragment p id with
    | None => None
    | Some code => let loads := load_operands code in
    if forallb (fun bd => match pointer_at c (fst bd) (snd bd) with
         | Some a => vector_ok l a false | None => false end) loads then
      Some (c,[Evaluate id (capture c (nodup Nat.eq_dec (map fst loads)))]) else None end
- | ZeroUpper => Some (c,[ClearUpper])
- | MovReg d s => Some (set_gpr c d (gpr c s),[])
- (* Pointer alignment uses a region whose physical origin is 64-byte aligned.
-    Consumers must prove that placement condition; double4's scratch origin is
-    the aligned frame base. Alignment changes flags, which are not consumed. *)
- | AlignRsp64 => match pointer_at c 4 0 with
-   | Some (r,n) => Some (Control (rip c) (put (gpr c) 4 (Ptr (r,n-n mod 64)))
-                           None (return_memory c),[])
-   | None => None end
  end.
+Lemma exec_scalar_shape l c i r : exec_instr l c i = Some r -> scalar_shape i.
+Proof.
+ destruct i; try discriminate.
+ - destruct w; try discriminate; intros _; constructor.
+ - intros _; constructor.
+ - destruct dst; try discriminate; intros _; constructor.
+ - destruct dst; try discriminate; intros _; constructor.
+ - destruct a as [base [ix|] d|rel]; try discriminate; intros _; constructor.
+ - destruct op, w, dst, e; try discriminate;
+   first [exact (fun _ => AdjustRspShape true _) | exact (fun _ => AdjustRspShape false _) |
+          intros _; constructor | idtac].
+   all: destruct imm as [|q|q]; try discriminate; do 7 (destruct q as [q|q|]; try discriminate).
+   intros _; constructor.
+ - intros _; constructor.
+ - destruct w; try discriminate; intros _; constructor.
+ - destruct aligned, k as [|k], zero, src as [z|[base [ix|] d|rel]|m]; try discriminate; intros _; constructor.
+ - destruct aligned, a as [base [ix|] d|rel], k as [|k]; try discriminate; intros _; constructor.
+ - destruct src; try discriminate; intros _; constructor.
+ - intros _; constructor.
+Qed.
+
+(* Split a successful scalar instruction into the supported forms. *)
+Ltac scalar_forms E :=
+ let S := fresh in pose proof (exec_scalar_shape _ _ _ _ E) as S; revert E;
+ destruct S as [| | |[]| | | | | | | | | |]; cbn [exec_instr].
 
 (* Use the same instruction traversal for plain effects and for effects
    annotated with their instruction address. *)
-Fixpoint walk_ops {P A} (emit:P -> list effect -> list A) (next:P -> operation -> P)
+Fixpoint walk_ops {P A} (emit:P -> list effect -> list A) (next:P -> piece -> P)
  p l c pos ops : option (control * list A) := match ops with
  | [] => Some (c,[])
  | op::rest => match exec_op p l c op with
@@ -89,34 +127,47 @@ Definition transfer_recorded l c next e : option (control * list event) :=
    Some (Control t regs (zf c) (fold_left update_slots es (return_memory c)), es) in
  let jump t := finish t (gpr c) [] in
  match e with
- | Next => jump (At next)
- | JmpRel8 d | JmpRel32 d => jump (At (next+d))
- | JeRel8 d => match zf c with
+ | None => jump (At next)
+ | Some (Instr.JMP _ d) => jump (At (next+d))
+ | Some (Instr.JCC Instr.CondE true d) => match zf c with
       | Some zero => jump (At (if zero then next+d else next)) | None => None end
- | JneRel8 d => match zf c with
+ | Some (Instr.JCC Instr.CondNE true d) => match zf c with
       | Some zero => jump (At (if zero then next else next+d)) | None => None end
- | CallRel32 d => match pointer_at c 4 (-8) with
+ | Some (Instr.CALL d) => match pointer_at c 4 (-8) with
    | Some a => if return_ok l a then
      finish (At (next+d)) (put (gpr c) 4 (Ptr a)) [Push a (At next)] else None
    | None => None end
- | PushRbp => match pointer_at c 4 (-8), gpr c 5%nat with
+ | Some (Instr.PUSH State.RBP) => match pointer_at c 4 (-8), gpr c 5%nat with
    | Some a, Int n => if return_ok l a then
        finish (At next) (put (gpr c) 4 (Ptr a)) [Push a (SavedWord (stack_word n))]
        else None
    | _,_ => None end
- | PopRbp => match pointer_at c 4 0 with
+ | Some (Instr.POP State.RBP) => match pointer_at c 4 0 with
    | Some a => if return_ok l a then match return_memory c a with
      | Some (SavedWord n) => finish (At next)
          (put (put (gpr c) 4 (Ptr (offset a 8))) 5 (Int (stack_word n)))
          [Pop a (SavedWord n)]
      | _ => None end else None
    | None => None end
- | Ret => match pointer_at c 4 0 with
+ | Some Instr.RET => match pointer_at c 4 0 with
    | Some a => if return_ok l a then match return_memory c a with
      | Some t => finish t (put (gpr c) 4 (Ptr (offset a 8))) [Pop a t]
      | None => None end else None | None => None end
+ | Some _ => None
  end.
+Lemma transfer_exit_shape l c next e r : transfer_recorded l c next e = Some r -> exit_shape e.
+Proof.
+ destruct e as [i|]; [|constructor]. destruct i; try discriminate; try (intros _; constructor).
+ - destruct r0; try discriminate; intros _; constructor.
+ - destruct r0; try discriminate; intros _; constructor.
+ - destruct c0, short; try discriminate; intros _; constructor.
+Qed.
 Definition transfer l c next e := option_map fst (transfer_recorded l c next e).
+Lemma transfer_exit l c next e last : transfer l c next e = Some last -> exit_shape e.
+Proof.
+ unfold transfer. destruct (transfer_recorded l c next e) eqn:T; [|discriminate].
+ intros _. exact (transfer_exit_shape _ _ _ _ _ T).
+Qed.
 
 (* Compute a block once. Both projections use the same body, branch, and
    stack transfer, including the events produced by CALL and RET. *)

@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
 From Machine.core Require Import State Instr Step Bits.
-From Machine.core.theory Require Access BlockAccess Images Reads.
+From Machine.core.theory Require Permissions BlockAccess Images Reads.
 From Machine Require sym.cursors.Related sym.cursors.CursorProgram.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.KeyTable Require BuilderBlocks FieldAccess ObjectBytes.

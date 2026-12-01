@@ -4,13 +4,13 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Decode Step.
 From Machine.core Require Access.
 From Machine.core.theory Require Import Basics RoundTrip Program.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Machine Require Import sym.cursors.LinkedCalls sym.regions.MemoryGeometry.
 From Machine Require Import sym.cursors.Correspond sym.cursors.Related.
 From Ed25519Simd.VerifyBatch Require Import Image Scatter Return.
 Import ListNotations. Local Open Scope Z_scope.
 Module Guard := Machine.core.Access.
-Module GuardFacts := Machine.core.theory.Access.
+Module GuardFacts := Machine.core.theory.Permissions.
 
 Definition at_offset text off n op := Decode.decode (skipn off text)=Some(n,op).
 Definition image text :=

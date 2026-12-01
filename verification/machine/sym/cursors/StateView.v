@@ -3,7 +3,7 @@
 From Coq Require Import ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds.
 From Machine.core Require Bits State.
-From Machine.core.theory Require Basics.
+From Machine.core.theory Require Basics ByteRanges.
 From Machine Require Import sym.cursors.Correspond sym.cursors.Related.
 From Machine Require sym.regions.RegionABI.
 Local Open Scope Z_scope.
@@ -25,6 +25,12 @@ Qed.
 
 Lemma words s : well_formed (cpu s).
 Proof. repeat split;intros;try apply Basics.w64_range;apply Z.mod_pos_bound;lia. Qed.
+
+(* Reads of the view are the canonical reads of the state. *)
+Lemma reg_view s g : State.reg s g=regs (cpu s) (gn g).
+Proof. exact (rd_reg _ _ _ _ (words s) (represents s) g). Qed.
+Lemma word_view s a : State.load 8 s a=ByteRanges.read_word (mem (cpu s)) a.
+Proof. exact (rd_word _ _ _ _ (words s) (represents s) a). Qed.
 
 Lemma unknown_carry s : related (cpu s) None (State.kmasks s) s.
 Proof. destruct (represents s);constructor;auto;exact I. Qed.

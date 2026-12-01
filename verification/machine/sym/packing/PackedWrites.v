@@ -3,9 +3,9 @@ From Machine Require Import sym.cursors.LinkedCalls sym.packing.Packed sym.packi
   sym.regions.FlatMemory core.theory.WriteTrace.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition instruction ip s sym op : list store := match op with
- | Packed.Store row r | StoreAligned row r =>
-   [WriteTrace.Store ip (regs s 7%nat+64*Z.of_nat row) 64
+Definition instruction ip s sym (op:Instr.instr) : list store := match op with
+ | Instr.VMOVstore _ m _ r =>
+   [WriteTrace.Store ip (regs s 7%nat+64*Z.of_nat (row_of m)) 64
      (fun k=>value s (byte (zmm sym r) (Z.to_nat k)))]
  | _=>[] end.
 Fixpoint trace pc s sym ops := match ops with []=>[] | op::tail=>
@@ -18,9 +18,11 @@ Lemma one_store aligned rows pc s sym op :
  forall x,mem (finish rows (step sym op) s) x=
    replay (mem (finish rows sym s)) (instruction pc s sym op) x.
 Proof.
- intros V;destruct op;try solve [split;[constructor|reflexivity]].
- all: cbn [valid_with_alignment] in V;repeat rewrite andb_true_iff in V;
+ intros V;pose proof (valid_shape _ _ _ V) as S;revert V;
+ destruct S as [[]| []| | | | | |[]|[]| |row r|row r|];intro V;try solve [split;[constructor|reflexivity]].
+ all: rewrite ?valid_Store,?valid_StoreAligned in V;repeat rewrite andb_true_iff in V;
  assert (R:(row<rows)%nat) by (apply Nat.ltb_lt;tauto);
+ unfold StoreAligned,Packed.Store,instruction;rewrite row_of_addr;
  split;[constructor;[unfold region,permits,touches;cbn [size address];lia|constructor]|
         intro;apply store_writes_bytes,R].
 Qed.

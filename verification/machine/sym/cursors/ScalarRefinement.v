@@ -20,5 +20,3 @@ Proof. unfold word;apply Z.mod_mod;lia. Qed.
 Lemma word_add n d : word(word n+d)=word(n+d).
 Proof. unfold word;apply Z.add_mod_idemp_l;lia. Qed.
 
-Example signed_immediate_boundary : signed_value(2^31)(2^31)= -(2^31).
-Proof. reflexivity. Qed.

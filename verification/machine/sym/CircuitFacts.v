@@ -3,7 +3,7 @@ From Machine.core Require Bits State.
 From Machine.core.theory Require BitWords.
 From Machine.sym Require Import Circuit.
 Import ListNotations. Local Open Scope nat_scope.
-Local Notation put := State.put.
+Local Notation put := Instructions.put.
 
 Fixpoint earlier (n:nat) a := match a with Wire i=>Nat.ltb i n
  | UpperCleared p=>earlier n p | _=>true end.

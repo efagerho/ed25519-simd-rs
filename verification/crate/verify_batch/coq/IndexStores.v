@@ -3,12 +3,14 @@ From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sy
  sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.FrameInstructions sym.regions.MemoryGeometry
  sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.VerifyBatch Require Import Image Rows Return Prologue DescriptorStores StageWrites.
+From Machine.core Require State Instr.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition pair j : list line :=
  let src:=40*Z.of_nat j+32 in
- [(if src<?128 then 4%nat else 7%nat,Load64 0 (Address 3 None src));
-  (8%nat,Store64 0 (Address 4 None (864+8*Z.of_nat j)))].
+ [(if src<?128 then 4%nat else 7%nat,
+   Instr.MOVrm Instr.W64 State.RAX (Instr.Mem State.RBX None (if src<?128 then Instr.Disp8 src else Instr.Disp32 src)));
+  (8%nat,Instr.MOVmr Instr.W64 (Instr.Mem State.RSP None (Instr.Disp32 (864+8*Z.of_nat j))) State.RAX)].
 Definition index_slot frame j := frame+864+8*Z.of_nat j.
 Definition source_slot base j := base+40*Z.of_nat j+32.
 Definition args frame base s := regs s 4%nat=frame /\ regs s 3%nat=base.
@@ -25,11 +27,11 @@ Proof.
  unfold pair in Load,Store|-*;set (n:=if 40*Z.of_nat j+32<?128 then 4%nat else 7%nat) in *.
  cbn [run];rewrite (fetch_at o text off s c n _ O Load);cbn [step].
  rewrite (fetch_at o text (off+Z.of_nat n) _ _ _ _ ltac:(lia) Store);cbn [step option_map app].
- do 2 eexists;split.
- - unfold FrameInstructions.width;cbn [fold_right fst];replace (off+(Z.of_nat n+(Z.of_nat 8+0))) with (off+Z.of_nat n+Z.of_nat 8) by ring;reflexivity.
- - split;[exact (conj SP BX)|]. cbn [mem with_words set set_regs regs effective put Nat.eqb].
-   rewrite SP,BX,!Z.add_0_r. repeat rewrite word_fits by (unfold word64;lia).
-   unfold index_slot,source_slot;replace (base+(40*Z.of_nat j+32)) with (base+40*Z.of_nat j+32) by ring.
+ destruct (40*Z.of_nat j+32<?128);(do 2 eexists;split;
+ [unfold FrameInstructions.width;cbn [fold_right fst];replace (off+(Z.of_nat n+(Z.of_nat 8+0))) with (off+Z.of_nat n+Z.of_nat 8) by ring;reflexivity|]);
+ (split;[exact (conj SP BX)|]);cbn [mem with_words set set_regs regs effective put Nat.eqb];
+   rewrite SP,BX,!Z.add_0_r;repeat rewrite word_fits by (unfold word64;lia);
+   unfold index_slot,source_slot;replace (base+(40*Z.of_nat j+32)) with (base+40*Z.of_nat j+32) by ring;
    replace (frame+(864+8*Z.of_nat j)) with (frame+864+8*Z.of_nat j) by ring;rewrite (word_fits (frame+864+8*Z.of_nat j)),(word_fits (base+40*Z.of_nat j+32)) by (unfold word64;lia);reflexivity.
 Qed.
 
@@ -85,7 +87,7 @@ Proof.
  destruct (prefix_decoded _ after_load publish _ Rest) as [Stores Rest'].
  set (after_store:=after_load+FrameInstructions.width publish) in *.
  destruct (prefix_decoded _ after_store StageWrites.indices _ Rest') as [Pairs Finish].
- pose proof (DescriptorStores.read_block o text Routing.transpose (offset Stage) s c ltac:(change (0<=82);lia) Loads) as L.
+ pose proof (DescriptorStores.read_block o text Routing.transpose eq_refl (offset Stage) s c ltac:(change (0<=82);lia) Loads) as L.
  set (loaded:=load_vectors Routing.transpose s) in *.
  destruct (store_block o text frame (seq 0 4) Fit ltac:(repeat constructor;lia)
    after_load loaded c ltac:(change (0<=166);lia) Stores SP) as [writes V].
@@ -101,7 +103,7 @@ Proof.
    + intros k K;change (0<=k<8) in K;unfold source_slot,allowed_inputs,disjoint in *;lia.
  - rewrite <-Count;apply preserved_read with (outside:=fun x=>~(frame+512<=x<frame+768));[exact Outside|intros k K;lia].
  - intros i I;lia.
- - set (lastops:=[(7%nat,Add64 3 320)]++setup).
+ - set (lastops:=[(7%nat,Instr.ALUri Instr.Add Instr.W64 State.RBX 320 Instr.Imm32)]++setup).
    set (off:=after_store+FrameInstructions.width StageWrites.indices) in *.
    destruct (sequence o text 0 0 frame lastops ltac:(lia) ltac:(unfold fits64 in *;lia)
       eq_refl off mid c ltac:(vm_compute;discriminate) Finish Top) as [args [ca [zs [F [Stack Empty]]]]].

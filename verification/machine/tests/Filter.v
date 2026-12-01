@@ -6,7 +6,7 @@ Import ListNotations. Local Open Scope Z_scope.
 (* RIP-relative broadcast multiply and unsigned compare, followed by both
    outcomes of a self-KORTESTW. The comparison straddles the sign bit. *)
 Definition filter_probe := [
-  Op (Vector (25%nat, Load 7 0)); Op (Vector (3%nat, Load 6 0));
+  Op (Vector (Load 25 7 0)); Op (Vector (Load 3 6 0));
   Op (RipMul 18 25 35); Op (MinUnsigned 17 18 3); Op (RipLessUnsigned 4 17 26);
   Op (TestMask 4); Op (Jne8 7); Op ZeroEax; Op (Jump 4); Op (KmovEax 4); Op Return;
   Literal [3;0;0;0;0;0;0;0; 1;0;0;0;0;0;0;128]].

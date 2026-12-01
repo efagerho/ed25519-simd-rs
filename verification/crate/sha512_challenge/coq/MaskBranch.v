@@ -1,7 +1,7 @@
 (* KORTESTW followed by a short JZ on the same 16-bit mask. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads BitWords Program Access.
+From Machine.core.theory Require Import Basics Reads BitWords Program Permissions.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition ops k off target :=
@@ -16,7 +16,8 @@ Lemma select code origin off target k s read pol :
  exists t,Machine.core.Access.run (Machine.core.Access.Permissions (within origin (Z.of_nat(length code))) read)
   pol 2 s=Some t /\
  rip t=w64(origin+Z.of_nat(if value s k=?0 then target else (off+6)%nat)) /\
- gprs t=gprs s /\ mem t=mem s /\ vecs t=vecs s /\ kmasks t=kmasks s.
+ (forall g,reg t g=reg s g) /\ (forall a,byte t a=byte s a) /\ (forall z j,lane t z j=lane s z j) /\
+ forall k j,kbit t k j=kbit s k j.
 Proof.
  intros K [Room [Image Valid]] Map Lo Hi Apart PC.
  set (a:=origin+Z.of_nat off) in *. set (m:=value s k).

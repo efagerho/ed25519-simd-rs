@@ -5,11 +5,11 @@ From Ed25519Simd.Scalar Require ObjectBytes.
 From Ed25519Simd.Radix16 Require Import LinkedBytes Program Audit MutantBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
-Fixpoint corrupt (code:list op) : list op := match code with
+Fixpoint corrupt (code:list Instr.instr) : list Instr.instr := match code with
 | []=>[]
-| ShiftQ false 6 0 52 :: rest => if Nat.eqb mutation 0 then ShiftQ false 6 0 53 :: rest
+| Instr.VSHIFT false 6 0 52 :: rest => if Nat.eqb mutation 0 then ShiftQ false 6 0 53 :: rest
                                 else ShiftQ false 6 0 52 :: corrupt rest
-| Shuffle 2 0 1 0x88 :: rest => if Nat.eqb mutation 1 then Shuffle 2 0 1 0x89 :: rest
+| Instr.VSHUFI64X2 2 0 1 0x88 :: rest => if Nat.eqb mutation 1 then Shuffle 2 0 1 0x89 :: rest
                                 else Shuffle 2 0 1 0x88 :: corrupt rest
 | h::rest=>h::corrupt rest end.
 Definition damaged := corrupt tail.

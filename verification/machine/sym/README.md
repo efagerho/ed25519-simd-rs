@@ -8,23 +8,24 @@ A deterministic symbolic transition can report zero or more events. The same fin
 
 | Interpreter | Theorem | File |
 | --- | --- | --- |
-| Complete `Blocks` routine with a recorded byte execution and preservation of the caller’s opmask bank | `byte_run_with_access`, `call`, `exported` | [RegionRun.v](regions/RegionRun.v) · [RegionABI.v](regions/RegionABI.v) |
-| `ScalarBytes.step`, each instruction | `lower_sim` | [StepSim.v](cursors/StepSim.v) |
+| Complete `Blocks` routine with a recorded byte execution. `byte_run_with_access` also proves the opmask registers unchanged; `call` states the SysV return and the final bytes; `exported` converts the returned state for a cursor caller | `byte_run_with_access`, `call`, `exported` | [RegionRun.v](regions/RegionRun.v) · [RegionABI.v](regions/RegionABI.v) |
+| `ScalarBytes.step`, on each valid core instruction it has a step for | `step_sim` | [StepSim.v](cursors/StepSim.v) |
 | `ScalarBytes.fetch`, one fetch from a symbol's bytes | `fetch_sim` | [FetchSim.v](cursors/FetchSim.v) |
 | `MappedFetch.run`, n fetches from live memory with each intermediate RIP in the symbol | `run_sim_in_image`, `run_sim` | [FetchSim.v](cursors/FetchSim.v) |
-| `MappedFetch.steps`, the unbounded relation | `steps_sim` | [FetchSim.v](cursors/FetchSim.v) |
 | A scalar fragment starting at the physical state returned by a callee | `from_state` | [ScalarRun.v](cursors/ScalarRun.v) |
 | `LinkedRun.segment` and `LinkedRun.returning` on cursors | `segment_sim`, `returning_sim` | [FetchSim.v](cursors/FetchSim.v) |
 | `MaskTransfer.tick` (VPMOVQ2M, KMOVW) | `tick_sim` | [MaskSim.v](masks/MaskSim.v) |
 | `PredicateFlags.test` (KORTESTW) | `test_sim` | [MaskSim.v](masks/MaskSim.v) |
 | `MaskedResult.execute`, a block of masked vector and opmask operations | `masked_block_sim` | [BlockSim.v](masks/BlockSim.v) |
 | `PredicateBlock.execute`, a block of comparisons into opmasks | `predicate_sim` | [BlockSim.v](masks/BlockSim.v) |
-| Mask branches and stack spills decoded from the linked bytes | `trace_sound` | [WalkSound.v](WalkSound.v) |
-| Indexed loads, including addresses obtained from earlier loads | `execute_sim`, `check_run` | [IndexedSim.v](packing/IndexedSim.v) · [IndexedAccess.v](packing/IndexedAccess.v) |
+| Mask branches and stack spills decoded from the linked bytes | `trace_sound`, and `placed_return` for a caller that states the entry conditions | [WalkSound.v](WalkSound.v) |
+| Indexed loads, including addresses obtained from earlier loads | `execute_sim`; `execute_checked` gives the permission-checked run in one statement | [IndexedSim.v](packing/IndexedSim.v) · [IndexedAccess.v](packing/IndexedAccess.v) |
 | Packed vectors with interleaved row loads and stores | `execute_checked` | [PackedSim.v](packing/PackedSim.v) |
-| Masked word arithmetic and comparisons with memory operands | `execute_sim`, `check_run` | [MaskedWordsSim.v](masks/MaskedWordsSim.v) · [MaskedWordsAccess.v](masks/MaskedWordsAccess.v) |
+| Masked word arithmetic and comparisons with memory operands | `execute_sim`; `execute_checked` gives the permission-checked run in one statement | [MaskedWordsSim.v](masks/MaskedWordsSim.v) · [MaskedWordsAccess.v](masks/MaskedWordsAccess.v) |
 
-The four region routines use `byte_run_with_access`. It proves a checked run with the same step count, returned registers and output bytes as the arithmetic proof. Coq checks each full memory-source IFMA operand against the placed buffer. For a POP or RET, the byte trace identifies the source slot as an incoming word or a previous push. This matters for a dynamically aligned frame whose last vector-sized cell also contains bytes above the caller’s return address. [Read permissions](regions/RegionAccess.v) · [Path proof](regions/RegionRun.v)
+The four region routines use `byte_run_with_access`. Its only alignment
+premise is `aligned_path`: the region RSP names must have a 64-byte aligned
+origin at each `and rsp,-64` the walk executes. It proves a checked run with the same step count, returned registers and output bytes as the arithmetic proof. Coq checks each full memory-source IFMA operand against the placed buffer. For a POP or RET, the byte trace identifies the source slot as an incoming word or a previous push. This matters for a dynamically aligned frame whose last vector-sized cell also contains bytes above the caller’s return address. [Read permissions](regions/RegionAccess.v) · [Path proof](regions/RegionRun.v)
 
 [RegionABI](regions/RegionABI.v) imports a caller cursor into a region routine and relates its return to the same caller, including all mask registers. Both pow2 and cached addition use this rule at nested calls.
 
@@ -32,24 +33,45 @@ The four region routines use `byte_run_with_access`. It proves a checked run wit
 
 Every theorem is closed under the global context.
 
+Qword addition, subtraction, multiplication and the 52-bit multiply-add are
+single definitions in [core/Bits.v](../core/Bits.v): `Step.exec` computes with
+them and so does every evaluator here. The masked-word comparison is
+`Step.cmp_holds` at the predicate number the instruction encodes. Lane
+selection under an opmask is `Step.selected`, and the source lane of an
+unpack or a 128-bit shuffle is `Bits.unpack_source` or `Bits.shuffle_source`,
+in the core and in the evaluators alike. Every evaluator reads `Instr.instr`,
+the core's one instruction type: the names programs are written with (`AddRow`,
+`LoadZmm`, `Invoke`, ...) are definitions that build core instructions, and
+each evaluator has a `shape` predicate with an inversion lemma in place of case
+analysis on a type of its own. Most evaluators still run on their own state
+record; the simulation theorems above tie it to the core state.
+
 ## How the link is made
 
 [Related.v](cursors/Related.v) defines `related s carry ks c`: the core state `c`
 reads the same registers, lanes, flags, memory bytes and opmask bits as the
-legacy CPU `s`, its carry flag `carry` and its opmask bank `ks`. A flag the
-legacy state does not know may have any value on the core. Legacy values are
+cursor CPU record `s`, its carry flag `carry` and its opmask bank `ks`. A flag the
+cursor state does not know may have any value on the core. Its values are
 unbounded integers and rely on `well_formed`; the core reduces on every read.
 Writes therefore preserve the relation with no range condition, and
 `well_formed` is needed only to read.
 
-The byte-level interpreter has no decoder of its own. It decodes with
-`Decode.decode` and executes `ScalarBytes.lower` of the result, the form it
-has for that core instruction. `lower_sim` in [StepSim.v](cursors/StepSim.v) proves,
-once and for every instruction `lower` accepts, that the legacy step and
-`Step.exec` take related states to related states. `fetch_sim` combines it with
+A proof that starts from a core state does not have to supply a record.
+`StateView.cpu c` is the record whose fields are the canonical reads of `c`;
+`StateView.words` and `StateView.represents` prove it well formed and related
+to `c`, and `reg_view` and `word_view` read a register or a stored qword back
+without either argument. `BlockPipeline.execute_view` is the block theorem in
+that form. The cursor proofs of the components remain stated on an arbitrary
+related record. [State view](cursors/StateView.v)
+
+The byte-level interpreter has no decoder and no instruction type of its
+own. It decodes with `Decode.decode` and steps on the core instruction;
+an instruction outside `ScalarBytes.supported` has no step. `step_sim` in
+[StepSim.v](cursors/StepSim.v) proves, once and for every valid instruction,
+that the cursor step and `Step.exec` take related states to related states. `fetch_sim` combines it with
 `Basics.decode_app`: the fifteen bytes the core fetches begin with the
 symbol's bytes, so both machines execute the same instruction. The run
-theorems require what the legacy proofs already establish: the code stays
+theorems require what the cursor proofs already establish: the code stays
 mapped because every store is confined to a region disjoint from it. The same confinement evidence discharges the core store policy at each instruction, including writes that leave the old byte value intact.
 
 A scalar routine with branches or a loop can use an invariant to identify the fetched instruction and its readable operands. `FetchAccess.returning` carries that invariant through the byte trace and yields a permission-checked core run to the physical return. Scatter uses the unsigned loop test to bound reads from its metadata. [Return rule](cursors/FetchAccess.v) · [Scatter invariant](../../crate/verify_batch/coq/ScatterAccess.v)
@@ -60,7 +82,8 @@ The opmask evaluators compare memory at the instruction pointer with
 
 Both block interpreters compare live memory with their assembled bytes and
 check that the entire image fits in the 64-bit address space.
-`masked_block_sim` proves the core run for the operations of `MaskedResult`.
+`MaskedResult` evaluates a list of core instructions placed at an offset in
+the image, and `masked_block_sim` proves the core run of that list.
 For a predicate block, `PredicateBlock.lanes` proves that its compares and
 unions return the same mask bits as the full masked-word evaluator.
 `predicate_sim` then applies the existing `MaskedWordsSim.execute_sim` to
@@ -77,7 +100,7 @@ Signature-scalar preparation composes this run directly with the masked
 comparison from the linked symbol entry. The theorem uses total byte memory.
 [Indexed block](packing/IndexedSim.v) · [Linked prefix](../../crate/signature_scalar/coq/Comparison.v)
 
-`PackedSim.execute_sim` covers every packed operation. It checks the
+`PackedSim.execute_checked` covers every packed operation. It checks the
 aligned-store precondition, executes reads against earlier row stores, and
 proves that the remaining linked bytes survive each instruction. The
 signature-scalar public theorem uses it to follow digit stores through the
@@ -110,8 +133,8 @@ to the caller's return and state the arithmetic result on the same returned
 byte memory. The batch decoder uses the pow2 read permissions at its nested call, and the key-table builder uses the cached-add read permissions for each digit. Both resume on the physical return state under the parent store policy. [Decoder handoff](../../crate/verify_batch/coq/PowerReturn.v) · [Key-table handoff](../../crate/key_table/coq/CoreAdd.v)
 
 `RegionRun.byte_run_with_access` uses the recorded path as a witness. Coq checks the
-decoder against every operation and terminator at its linked offset.
-`Operations.operation` relates a decoded operation to the previous lane and
+decoder against every body instruction, fragment and terminator at its linked offset.
+`Operations.operation` relates a decoded instruction or fragment to the previous lane and
 buffer proofs. `Transfers.transfer_sound` checks the live condition flag,
 the physical stack address, permissions for a push, and the word loaded by
 a pop. The byte-execution theorem supplies these memory facts for every
@@ -141,7 +164,7 @@ callee-saved registers, and the bytes outside the permitted write regions.
 
 ## An independent ISA specification
 
-Both the core and the older interpreters are handwritten from the Intel SDM,
+Both the core and the symbolic evaluators are handwritten from the Intel SDM,
 so the simulations above relate two views of this repository's semantics.
 The open obligation is a theorem against an independent ISA specification:
 for every valid instruction `i` and every state meeting its preconditions,

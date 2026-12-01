@@ -13,16 +13,15 @@ Inductive ins := Simple (cmd:command) | Align | Allocate (n:Z)
  | Zero (d:nat) | Compare (r:nat) (imm:Z) | Dec (r:nat) | Jne (disp:Z)
  | SeedBlock.
 Definition encoding pc op : list Z := match op with
- | Simple (Immediate r n)=>Encode.encode (Instr.MOVri32 (ProgramLayout.gpr_nat r) n)
  | Simple cmd=>LinkedCalls.encoding pc cmd
- | Align=>op_bytes (Program [] []) AlignRsp64
- | Allocate n=>op_bytes (Program [] []) (AdjustRsp true n)
+ | Align=>Encode.encode AlignRsp64
+ | Allocate n=>Encode.encode (AdjustRsp true n)
  | Lea8 r b d=>Encode.encode (Instr.LEA (ProgramLayout.gpr_nat r) (Instr.Mem (ProgramLayout.gpr_nat b) None (Instr.Disp8 d)))
  | Reload w r b d=>Encode.encode (Instr.MOVrm (if w then Instr.W64 else Instr.W32) (ProgramLayout.gpr_nat r) (Instr.Mem (ProgramLayout.gpr_nat b) None (Instr.Disp8 d)))
  | Zero r=>Encode.encode (Instr.ALUrr Instr.Xor Instr.W32 (ProgramLayout.gpr_nat r) (ProgramLayout.gpr_nat r))
  | Compare r n=>Encode.encode (Instr.ALUri Instr.Cmp Instr.W32 (ProgramLayout.gpr_nat r) n Instr.Imm8)
  | Dec r=>Encode.encode (Instr.DEC Instr.W32 (ProgramLayout.gpr_nat r))
- | Jne d=>exit_bytes (JneRel8 d) | SeedBlock=>flat_map Seed.encode Seed.code end.
+ | Jne d=>Encode.encode (JneRel8 d) | SeedBlock=>flat_map Seed.encode Seed.code end.
 Definition code :=
  map Simple [Save 5;Copy 5 4;Save 3;Save 12;Save 13;Save 14;Save 15;Save 8;Save 9] ++
  [Align;Allocate 3520] ++
@@ -98,14 +97,17 @@ Fixpoint walk table fuel (pad pc:Z) s : option (list event) := match fuel with
   if known v then match w,v with true,_=>go (set s d v) | false,Num k=>go (set s d (Num (k mod 2^32))) | _,_=>None end else None
  | _=>None end in
  match op with
- | Simple (Save r)=>match save s (gp s r) with Some t=>go t|_=>None end
- | Simple (Restore r)=>match gp s 4 with Stack a=>if known (slot s a) then
-   go (set (set s r (slot s a)) 4 (Stack (a+8))) else None | _=>None end
- | Simple (Copy d r)=>go (set s d (gp s r))
- | Simple (Immediate d k)=>go (set s d (Num (k mod 2^32)))
- | Simple (LeaSIB d b k) | Lea8 d b k=>go (set s d (offset (gp s b) k))
- | Simple (Invoke target)=>match call pad next (call_destination pc target) s with Some t=>go t|_=>None end
- | Simple Return=>if returned s then Some (rev (trace s)) else None
+ | Simple cmd=>let g:=WordSemantics.gn in match cmd pc with
+   | Instr.PUSH r=>match save s (gp s (g r)) with Some t=>go t|_=>None end
+   | Instr.POP r=>match gp s 4 with Stack a=>if known (slot s a) then
+     go (set (set s (g r) (slot s a)) 4 (Stack (a+8))) else None | _=>None end
+   | Instr.MOVrr Instr.W64 d r=>go (set s (g d) (gp s (g r)))
+   | Instr.MOVri32 d k=>go (set s (g d) (Num (k mod 2^32)))
+   | Instr.LEA d (Instr.Mem b None (Instr.Disp32 k))=>go (set s (g d) (offset (gp s (g b)) k))
+   | Instr.CALL _=>match call pad next (destination pc cmd) s with Some t=>go t|_=>None end
+   | Instr.RET=>if returned s then Some (rev (trace s)) else None
+   | _=>None end
+ | Lea8 d b k=>go (set s d (offset (gp s b) k))
  | Align=>match gp s 4 with Stack a=>go (unknown_flags (set s 4 (Stack (a-(pad+a) mod 64))))|_=>None end
  | Allocate k=>go (unknown_flags (set s 4 (offset (gp s 4) (-k))))
  | Reload w d b k=>load w d (offset (gp s b) k)
@@ -121,8 +123,8 @@ Definition schedule full := [Stage 31;SeedXYZ;DoubleFour;Cached true true 20;Cac
  flat_map (fun n=>[Stage n;Ladder (full && Nat.eqb n 0)]) (rev (seq 0 31)).
 
 Definition legal pc op := match op with
- | Simple (Immediate r v)=>Nat.ltb r 16 && unsigned 32 v
- | Simple cmd=>encodable pc cmd | Align=>true | Allocate k=>unsigned 31 k
+ | Simple cmd=>match cmd pc with Instr.MOVri32 _ v=>unsigned 32 v | _=>encodable pc cmd end
+ | Align=>true | Allocate k=>unsigned 31 k
  | Lea8 d b k | Reload _ d b k=>Nat.ltb d 16 && Nat.ltb b 16 && negb (Nat.eqb (b mod 8) 4) && signed 8 k
  | Zero r | Dec r=>Nat.ltb r 16 | Compare r k=>Nat.ltb r 16 && unsigned 7 k
  | Jne k=>signed 8 k | SeedBlock=>forallb Seed.valid Seed.code end.

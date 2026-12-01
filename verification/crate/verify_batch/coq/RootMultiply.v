@@ -12,8 +12,8 @@ Import ListNotations. Local Open Scope Z_scope.
 
 Definition literal i:=0xe20+8*Z.of_nat i.
 Definition broadcast i:=let pc:=0xa23+10*Z.of_nat i in
- (pc,10%nat,BroadcastRip (5+i) (DecoderFrame.helper+literal i-(DecoderFrame.origin+pc+10))).
-Definition prefix:=map broadcast (seq 0 5)++[(0xa55,2%nat,Jump (0xa79-0xa57))].
+ (pc,10%nat,Instr.VPBROADCASTQm (5+i) (Instr.RipRel (DecoderFrame.helper+literal i-(DecoderFrame.origin+pc+10)))).
+Definition prefix:=map broadcast (seq 0 5)++[(0xa55,2%nat,Instr.JMP true (0xa79-0xa57))].
 Lemma code:linked text prefix.
 Proof. InstructionRoute.certify_linked. Qed.
 Definition rhs (s:cpu) j n:=if ((5<=?n)&&(n<?10))%nat then Radix51Digits.sqrt_limbs (n-5)%nat else vectors s j n.

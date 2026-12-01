@@ -2,7 +2,7 @@
    The real return path has no permission to write its stack. *)
 From Coq Require Import ZArith Lia.
 From Machine.core Require Import State.
-From Machine.core.theory Require Import Access.
+From Machine.core.theory Require Import Permissions.
 From Ed25519Simd.Sha512Challenge Require Import Audit LoopControl.
 From Mutations Require Code Literals RowFixture.
 Module Guard := Machine.core.Access.

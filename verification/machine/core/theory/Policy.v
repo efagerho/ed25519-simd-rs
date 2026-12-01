@@ -6,7 +6,7 @@
    execution, simply by exhibiting a successful run under the policy. *)
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Decode Step.
-From Machine.core.theory Require Import Basics.
+From Machine.core.theory Require Import Basics Runs.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -18,10 +18,10 @@ Proof.
 Qed.
 
 Lemma store_outside pol s a n p t x : store pol s a n p = Some t ->
-  writable pol x = false -> mem t x = mem s x.
+  writable pol x = false -> byte t x = byte s x.
 Proof.
   unfold store. destruct (permitted pol a n) eqn:P; [|discriminate].
-  intro H; injection H as <-. intro X. cbn [mem with_mem]. unfold write_mem.
+  intro H; injection H as <-. intro X. unfold byte. cbn [mem with_mem]. unfold write_mem.
   destruct ((a <=? x) && (x <? a + Z.of_nat n)) eqn:In; [|reflexivity].
   apply andb_true_iff in In as [Lo Hi]. apply Z.leb_le in Lo. apply Z.ltb_lt in Hi.
   rewrite (permitted_in _ _ _ x P) in X by lia. discriminate.
@@ -85,11 +85,7 @@ Theorem step_weaken s t : step pol s = Some t -> step outer s = Some t.
 Proof. unfold step. destruct (decode (window s)) as [[len i]|]; [apply exec_weaken|discriminate]. Qed.
 
 Theorem run_weaken n : forall s t, run pol n s = Some t -> run outer n s = Some t.
-Proof.
-  induction n as [|n IH]; intros s t; cbn [run]; [exact (fun H => H)|].
-  destruct (step pol s) as [u|] eqn:S; [|discriminate].
-  rewrite (step_weaken _ _ S). apply IH.
-Qed.
+Proof. exact (iterate_weaken (step pol) (step outer) step_weaken n). Qed.
 
 End Weaken.
 
@@ -97,7 +93,7 @@ Corollary run_erase pol n s t : run pol n s = Some t -> run open n s = Some t.
 Proof. apply run_weaken. now intros x _. Qed.
 
 Lemma store_lanes_outside pol base on v x : writable pol x = false -> forall n j s t,
-  store_lanes pol s base on v j n = Some t -> mem t x = mem s x.
+  store_lanes pol s base on v j n = Some t -> byte t x = byte s x.
 Proof.
   intro X. induction n as [|n IH]; intros j s t; cbn [store_lanes].
   - intro H; injection H as <-. reflexivity.
@@ -112,7 +108,7 @@ Proof. intro H; now injection H. Qed.
 
 (* A successful instruction changes only bytes the policy lets it write. *)
 Theorem exec_confined pol i next s t : exec pol i next s = Some t ->
-  forall x, writable pol x = false -> mem t x = mem s x.
+  forall x, writable pol x = false -> byte t x = byte s x.
 Proof.
   intros H x X. destruct i; unfold exec in H; crack H;
   match goal with E : Some _ = Some ?t |- _ => apply some_inj in E; subst t end;
@@ -124,13 +120,13 @@ Proof.
 Qed.
 
 Theorem step_confined pol s t : step pol s = Some t ->
-  forall x, writable pol x = false -> mem t x = mem s x.
+  forall x, writable pol x = false -> byte t x = byte s x.
 Proof.
   unfold step. destruct (decode (window s)) as [[len i]|]; [apply exec_confined|discriminate].
 Qed.
 
 Theorem run_confined pol n : forall s t, run pol n s = Some t ->
-  forall x, writable pol x = false -> mem t x = mem s x.
+  forall x, writable pol x = false -> byte t x = byte s x.
 Proof.
   induction n as [|n IH]; intros s t; cbn [run].
   - intro H; injection H as <-. reflexivity.
@@ -144,38 +140,23 @@ Lemma load_after pol n s t : run pol n s=Some t -> forall width a,
   (forall x,a<=x<a+Z.of_nat width -> writable pol x=false) ->
   load width t a=load width s a.
 Proof.
-  intros Run width a Outside. apply read_le_ext. intros k K. unfold byte.
-  now rewrite (run_confined _ _ _ _ Run (a+k) (Outside (a+k) ltac:(lia))).
+  intros Run width a Outside. apply read_le_ext. intros k K.
+  exact (run_confined _ _ _ _ Run (a+k) (Outside (a+k) ltac:(lia))).
 Qed.
 
 (* Every prefix of a successful run is itself a successful run, so the
    guarantee above holds at every intermediate state. *)
+(* The run is the generic iteration of the step function, so the laws of
+   [Runs] apply to it directly. *)
+Lemma run_add pol n m s :
+  run pol (n + m) s = match run pol n s with Some u => run pol m u | None => None end.
+Proof. exact (iterate_add (step pol) n m s). Qed.
+
+Lemma run_append pol n m s u t : run pol n s = Some u ->
+  run pol m u = Some t -> run pol (n + m) s = Some t.
+Proof. exact (iterate_append (step pol) n m s u t). Qed.
+
 Lemma run_prefix pol n : forall k s t, run pol (k + n) s = Some t ->
   exists u, run pol k s = Some u /\ run pol n u = Some t.
-Proof.
-  intros k; induction k as [|k IH]; intros s t; cbn [Nat.add run].
-  - intro H. exists s. split; [reflexivity|exact H].
-  - destruct (step pol s) as [u|]; [apply IH|discriminate].
-Qed.
+Proof. intros k s t. exact (iterate_prefix (step pol) k n s t). Qed.
 
-(* Every ordinary prefix before a given instruction pointer runs with the
-   same store permissions as a checked execution that reaches that pointer.
-   This includes stores that leave the old bytes intact. *)
-Definition before (target:Z) n s := forall k t, (k<n)%nat ->
-  run open k s=Some t -> rip t<>target.
-
-Definition safe_before pol target s := forall n t,
-  before target n s -> run open n s=Some t -> run pol n s=Some t.
-
-Theorem reaches_safe_before pol n s t :
-  run pol n s=Some t -> safe_before pol (rip t) s.
-Proof.
-  intros Run k u Before Open.
-  assert (K:(k<=n)%nat).
-  { destruct (Nat.le_gt_cases k n) as [K|K];[exact K|].
-    exfalso;apply (Before n t K (run_erase _ _ _ _ Run));reflexivity. }
-  replace n with (k+(n-k))%nat in Run by lia.
-  destruct (run_prefix _ _ _ _ _ Run) as [v [Checked _]].
-  pose proof (run_erase _ _ _ _ Checked) as Same.
-  rewrite Open in Same;injection Same as ->;exact Checked.
-Qed.

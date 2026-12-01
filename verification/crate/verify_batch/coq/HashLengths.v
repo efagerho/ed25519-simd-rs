@@ -10,7 +10,7 @@ Import ListNotations. Local Open Scope Z_scope.
 Definition branch:list line:=
  ltac:(InstructionRoute.decoded_lines Image.local_code 385%nat 2%nat).
 Definition mask_ops:=[MaskedResult.WidenBytes 0 4 832;MaskedResult.TestQ 1 0 0;MaskedResult.ZeroRow 0 1 4 704].
-Definition bound text:=linked text branch /\ MaskedResult.assemble 393 mask_ops=Some(firstn 22 (skipn 393 text)) /\ (415<length text)%nat.
+Definition bound text:=linked text branch /\ MaskedResult.assemble mask_ops=Some(firstn 22 (skipn 393 text)) /\ (415<length text)%nat.
 Definition execute o text p ks:=bind (segment o text 2 p) (fun a=>MaskedResult.execute o mask_ops a ks).
 Definition tested p:=Cursor (ip p) (with_zf (machine p) false) (Some false) (log p).
 Definition enabled e s j:=negb(mem s (PrepareOutputs.dest e+64+Z.of_nat j)=?0).
@@ -36,7 +36,7 @@ Proof.
  set (m:=fun j=>mem s (word(regs s 4%nat+832)+Z.of_nat j)).
  set (k:=MaskedResult.set_mask ks 1 8 (fun j=>negb(Z.land (m j) (m j)=?0))).
  set (v:=vector_dest (vector_dest t 0 m) 0 (fun j=>if k 1%nat j then vector_load s j 4 704 else 0)).
- assert (Eval:MaskedResult.evaluate o (machine a) ks mask_ops=Some(v,k)) by reflexivity.
+ assert (Eval:MaskedResult.evaluate o 393 (machine a) ks mask_ops=Some(v,k)) by reflexivity.
  destruct(MaskedResult.mapped_slice o text e (writable e) a ks 393 22 mask_ops v k OL OH Map eq_refl A
      (segment_wf _ _ _ _ _ W First) Bound Enc Eval) as [q [Block [End [CPU U]]]].
  exists q,k;split;[unfold execute;rewrite First;exact Block|split;[exact End|split]].
@@ -48,7 +48,7 @@ Proof.
  - intros j J;rewrite CPU;change ((if k 1%nat j then vector_load s j 4 704 else 0)=length e s j).
    unfold k,MaskedResult.set_mask,put;cbn [Nat.eqb];rewrite (proj2(Nat.ltb_lt j 8) J);cbn [andb];rewrite Z.land_diag.
    destruct(stack_ok _ P) as [[L H] _].
-   unfold length,enabled,m,PrepareOutputs.dest,vector_load;rewrite SP,!word_fits by (unfold word64,Rows.frame,sp in *;lia).
+   unfold length,enabled, Step.selected,m,PrepareOutputs.dest,vector_load;rewrite SP,!word_fits by (unfold word64,Rows.frame,sp in *;lia).
    replace (Rows.frame e+768+64) with (Rows.frame e+832) by ring;destruct(negb (_=?0));[|reflexivity].
    apply (WrapperInputs.message _ _ Layout true j J).
 Qed.

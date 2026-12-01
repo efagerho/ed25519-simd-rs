@@ -37,7 +37,7 @@ Proof.
    - unfold point in High;lia. }
  assert (Apart:Images.readonly 0 code (stores entry)).
  { intros a bs I j J;destruct (image_bounds _ _ I) as [_ High].
-   apply Bool.not_true_is_false;unfold stores,NativeBuilder.store_policy;cbn [State.writable];rewrite !orb_true_iff,!Access.within_spec.
+   apply Bool.not_true_is_false;unfold stores,NativeBuilder.store_policy;cbn [State.writable];rewrite !orb_true_iff,!Permissions.within_spec.
    change (~((stack-2424<=0+a+Z.of_nat j<stack-2424+2424 \/ point<=0+a+Z.of_nat j<point+1280) \/
             tables<=0+a+Z.of_nat j<tables+21760));unfold stack,tables;lia. }
  assert (Place:Frame.placement [] 8 stack point tables).

@@ -10,23 +10,31 @@ Definition b2z (b : bool) : Z := if b then 1 else 0.
 Definition trunc (bits x : Z) : Z := x mod 2^bits.
 Definition w64 (x : Z) : Z := x mod 2^64.
 
-(* The bit-mask form is useful for lane arithmetic. [Basics.low64_w64]
-   identifies it with the modular view used for register reads. *)
-Definition low64 (x : Z) := Z.land x (Z.ones 64).
-
 (* VPMADD52LUQ and VPMADD52HUQ add the selected 52-bit half of an
    unsigned product to a wrapping 64-bit accumulator. *)
 Definition madd52 (high : bool) (acc a b : Z) :=
   let mask := Z.ones 52 in
   let product := Z.land a mask * Z.land b mask in
-  low64 (acc + if high then Z.shiftr product 52 else Z.land product mask).
+  w64 (acc + if high then Z.shiftr product 52 else Z.land product mask).
 
-(* Qword operations for a single symbolic or concrete lane. *)
-Definition vpaddq a b := low64 (a+b).
-Definition vpsubq a b := low64 (a-b).
-Definition vpmullq a b := low64 (a*b).
-Definition vpsllq a n := low64 (Z.shiftl a (Z.of_nat n)).
+(* Qword operations for a single symbolic or concrete lane. The step
+   function computes VPADDQ, VPSUBQ and VPMULLQ with these definitions, so
+   an evaluator that uses them agrees with the machine by construction. *)
+Definition vpaddq a b := w64 (a+b).
+Definition vpsubq a b := w64 (a-b).
+Definition vpmullq a b := w64 (a*b).
+Definition vpsllq a n := w64 (Z.shiftl a (Z.of_nat n)).
 Definition vpsrlq a n := Z.shiftr a (Z.of_nat n).
+
+(* The operand and the lane that lane [j] of a qword unpack reads, and that
+   lane [j] of a shuffle of 128-bit blocks reads. The operand type is
+   generic: the step function selects a lane function, an evaluator a
+   register number or a symbolic vector. *)
+Definition unpack_source {A} (high : bool) (a b : A) (j : nat) : A * nat :=
+  (if Nat.even j then a else b, (2 * (j / 2) + (if high then 1 else 0))%nat).
+Definition shuffle_source {A} (a b : A) (imm j : nat) : A * nat :=
+  let block := (j / 2)%nat in
+  (if (block <? 2)%nat then a else b, (2 * (imm / 4 ^ block mod 4) + j mod 2)%nat).
 
 (* Two's-complement value of the low [bits] bits of [x]. *)
 Definition sext (bits x : Z) : Z :=

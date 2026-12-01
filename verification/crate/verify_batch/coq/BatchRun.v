@@ -40,15 +40,13 @@ Local Notation run:=(GuardedRun.execution (BatchAccess.requests pol bias pc text
 
 Lemma advance first n p q:(first+n=Scatter.count e)%nat ->
  @RejectExecution.post_with (BatchWindow.at_memory first (mem(machine p))) (@ScoredChunk.outputs (BatchWindow.at_memory first (mem(machine p))) pol e) (bias+pc) e (RejectExecution.NextChunk q) ->
- (8<n)%nat /\ exists next,ChunkStaging.guarded (bias+pc) text e (first+8)%nat (n-8)%nat q next /\
-      ChunkStaging.entry (bias+pc) (destination pol Image.Prepare-pc) e (first+8) (n-8) next /\
-      preserved (BatchWindow.output_byte e) (mem(machine q)) (mem(machine next)).
+ (8<n)%nat /\ ChunkStaging.guarded (bias+pc) text (destination pol Image.Prepare-pc) e (first+8)%nat (n-8)%nat q.
 Proof.
  intros Total Post;set(w:=BatchWindow.at_memory first (mem(machine p))).
  assert (N:@BatchWindow.remaining w e=n) by (rewrite BatchWindow.rest;change (Scatter.count e-first=n)%nat;lia).
  pose proof Post as [_ [_ [_ [Long _]]]];change (8<@BatchWindow.remaining w e)%nat in Long;rewrite N in Long;split;[exact Long|].
  destruct(batch_inputs _ _ _ _ _ adm ltac:(lia)) as [P [[Read _] [[Fit Sep] _]]].
- rewrite <-N;destruct(@ChunkRestart.checked_frame w pc (destination pol) (bias+pc) text _ e q _ shape Fit restart P Read (entry_text _ _ _ _ _ adm) Sep Post) as [v [Run [Entry Frame]]];exists v;auto.
+ rewrite <-N;exact (@ChunkRestart.checked_frame w pc (destination pol) (bias+pc) text _ e q _ shape Fit restart P Read (entry_text _ _ _ _ _ adm) Sep Post).
 Qed.
 
 Lemma one {w:BatchWindow.t} p ks s : (0<BatchWindow.remaining e)%nat ->
@@ -78,7 +76,7 @@ Proof.
    destruct (DecoderCore.window_done _ _ _ _ _ adm Full (ChunkScreen.decoder_aligned _ _ _ _ _ adm Full)
      scalar bank t d trace shape bound scorer N Digits Handoff Frame Cur Valid Enter Entry Seen Check RejectGroup)
      as (m & u & Tail & Guard & End).
-   exists (k+m)%nat,u;split;[|exact End];eapply GuardedRun.append;[exact Before|split;[exact (Access.run_erases _ _ _ _ _ Tail)|]].
+   exists (k+m)%nat,u;split;[|exact End];eapply GuardedRun.append;[exact Before|split;[exact (Permissions.run_erases _ _ _ _ _ Tail)|]].
    intros perm [[Bad|Bad]| ->].
    + exfalso;apply Valid;exact (ScalarInputs.mask_zero e _ N Digits Bad).
    + assert (Zero:regs(machine(EligibleLanes.stopped trace)) 14%nat=0).
@@ -86,7 +84,7 @@ Proof.
        destruct (proj1(EligibleLanes.live_branch _ _ _ _ _ (proj2 Check)) Active) as (j & J & On).
        apply HashLayout.candidate in On;exfalso;exact (Bad _ (BatchWindow.live_row e j N) On). }
      destruct (ScreenCoverage.screening pol bias pc text e N) as [Fetch Read].
-     exact (Access.run_weaken_permissions _ _ _ _ Fetch Read _ _ (Guard Zero)).
+     exact (Permissions.run_weaken_permissions _ _ _ _ Fetch Read _ _ (Guard Zero)).
    + exact (BatchAccess.window _ _ _ _ _ _ _ _ N Tail).
 Qed.
 
@@ -110,16 +108,16 @@ Proof.
      apply (append_window pol e first n p q Total Live Prior);[|exact Values].
      destruct first as [|i];[intros;lia|].
      destruct Frame as [_ Saved];exact (@BatchWindow.previous w e _ P Idx ltac:(change (S i<=Scatter.count e)%nat;lia) Saved).
- - destruct (advance first n p back Total Post) as (Long & next & Go & Entry & Frame).
+ - destruct (advance first n p back Total Post) as (Long & Go).
    cbn [RejectExecution.at_end] in End.
-   destruct (Go _ _ End) as (v & Stage & Next).
+   destruct (Go _ _ End) as (v & next & staged & Stage & Next & Entry & Frame).
    destruct Post as [_ [[_ Values] [_ [_ [_ [_ [_ [_ [[Saved _] _]]]]]]]]].
    pose proof (append_window pol e first n p back Total Live Prior
      (@BatchWindow.previous w e _ P Idx ltac:(change (first<=Scatter.count e)%nat;lia) Saved) Values) as Out.
    assert (Prefix:prefix_at pol e (first+8) (mem(machine next))).
    { intros i I;rewrite Frame;[apply Out;lia|].
      specialize (proj1 Idx i ltac:(lia)) as Range;unfold BatchWindow.output_byte,Return.span;lia. }
-   destruct (H (n-8)%nat ltac:(lia) (first+8)%nat next bank v ltac:(lia) ltac:(lia) Entry Prefix Next)
+   destruct (H (n-8)%nat ltac:(lia) (first+8)%nat next staged v ltac:(lia) ltac:(lia) Entry Prefix Next)
      as (z & u & last & msk & Tail & Q).
    exists (k+(ChunkRows.length (n-8)+42+z))%nat,u,last,msk;split;[|exact Q].
    eapply GuardedRun.append;[exact Steps|eapply GuardedRun.append;[|exact Tail]].
@@ -134,8 +132,8 @@ Theorem live s : (0<Scatter.count e)%nat ->
 Proof.
  intros N Prologue Rel IP;destruct (batch_inputs _ _ _ _ _ adm N) as [P [[Read _] [[Fit Sep] _]]].
  destruct (ChunkBegin.checked _ _ _ _ _ _ _ shape Prologue restart P Read N Fit
-   (conj (entry_text _ _ _ _ _ adm) Sep) Rel IP) as (header & t & p & Intro & At & Staging & Entry).
- destruct (Staging _ _ At) as (v & Staged & Cur).
+   (conj (entry_text _ _ _ _ _ adm) Sep) Rel IP) as (header & t & Intro & At & Staging).
+ destruct (Staging _ _ At) as (v & p & staged & Staged & Cur & Entry & _).
  destruct (loop (Scatter.count e) 0%nat p _ v N eq_refl Entry ltac:(intros i I;lia) Cur)
    as (m & u & q & ks & Run & End).
  exists (15+(ChunkRows.length (Scatter.count e)+42+m))%nat,u,q,ks;split;[|exact End].

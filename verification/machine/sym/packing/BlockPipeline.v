@@ -8,14 +8,15 @@ From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Program Policy BlockWalk.
 From Machine Require Import sym.cursors.Related sym.cursors.Correspond.
 From Machine Require sym.packing.IndexedSim sym.packing.IndexedAccess sym.packing.PackedSim sym.regions.RegionABI.
-From Machine.core.theory Require Access.
+From Machine Require sym.cursors.StateView.
+From Machine.core.theory Require Permissions.
 Module Guard := Machine.core.Access.
 Import ListNotations. Local Open Scope Z_scope.
 Module C := Machine.core.theory.Program.
 Module X := IndexedLoads.
 Module P := Packed.
 
-Inductive block := Index (ops:list IndexedLoad.instruction) | Pack (ops:list P.op).
+Inductive block := Index (ops:list instr) | Pack (ops:list instr).
 Definition block_bytes b := match b with
  | Index ops=>flat_map IndexedLoad.encode ops | Pack ops=>flat_map P.encode ops end.
 Definition apply_block rows b := match b with Index ops=>X.execute ops | Pack ops=>P.execute rows ops end.
@@ -47,7 +48,7 @@ Proof.
  intros [At Map [Lo Hi] Apart] Run End;rewrite length_app,Nat2Z.inj_add in Hi.
  assert (Rest:forall i,(i<length ys)%nat -> ~destination rows e (a+Z.of_nat(length xs)+Z.of_nat i)).
  { intros i I;rewrite <-Z.add_assoc,<-Nat2Z.inj_add;apply Apart;rewrite length_app;lia. }
- constructor;[exact End| |split;lia|exact Rest]. intros i I;unfold State.byte.
+ constructor;[exact End| |split;lia|exact Rest]. intros i I.
  rewrite (run_confined _ _ _ _ Run _)
    by (apply not_true_is_false;rewrite allowed;apply Rest,I).
  apply (C.loaded_suffix _ _ _ _ Map i I).
@@ -83,9 +84,9 @@ Proof.
     ltac:(intros i I;unfold PackedSim.outside;rewrite Base;apply Apart,I)
     ltac:(rewrite Base;exact Aligned) ltac:(now rewrite Base)
     ltac:(intros x;rewrite Base,allowed;trivial) W R) as (t & Run & _ & End & Rel).
-   exists (length ops),t;split;[eapply Access.run_erases;exact Run|split;[|split;[exact End|split;[apply (PackedSim.execute_words aligned);assumption|exact Rel]]]].
+   exists (length ops),t;split;[eapply Permissions.run_erases;exact Run|split;[|split;[exact End|split;[apply (PackedSim.execute_words aligned);assumption|exact Rel]]]].
    intros perm Text [Safe _];cbn [flat_map] in Text;rewrite app_nil_r in Text.
-   eapply (Access.run_weaken_permissions (PackedSim.permissions st ops a) perm);[|exact Safe|exact Run].
+   eapply (Permissions.run_weaken_permissions (PackedSim.permissions st ops a) perm);[|exact Safe|exact Run].
    intros x Inside;apply andb_true_iff in Inside as [L H];apply Z.leb_le in L;apply Z.ltb_lt in H.
    replace x with (a+Z.of_nat (Z.to_nat(x-a))) by (rewrite Z2Nat.id;lia).
    apply Text;cbn [block_bytes];apply Nat2Z.inj_lt;rewrite Z2Nat.id;lia.
@@ -105,10 +106,23 @@ Proof.
    destruct (execute_block b st c ks a Good (front _ _ _ _ Win) D W R) as (n & mid & Run & Guarded & At & Words & Rel).
    destruct (IH _ rest _ _ _ (after _ _ _ _ _ _ Win Run At) (eq_trans (Keep _) D) Words Rel)
      as (k & t & End & GuardedTail & Next & Final & T).
-   exists (n+k)%nat,t;split;[eapply BlockWalk.run_app;eassumption|].
+   exists (n+k)%nat,t;split;[eapply Policy.run_append;eassumption|].
    split;[|rewrite length_app,Nat2Z.inj_add,Z.add_assoc;auto].
-   intros perm Text [Head Rest];eapply Access.run_append.
+   intros perm Text [Head Rest];eapply Permissions.run_append.
    + apply Guarded;[|exact (conj Head I)]. intros i J;apply Text;cbn [flat_map] in *;rewrite app_nil_r in J;rewrite length_app;lia.
    + apply GuardedTail;[|exact Rest]. intros i J;rewrite <-Z.add_assoc,<-Nat2Z.inj_add;apply Text;cbn [flat_map];rewrite length_app;lia.
 Qed.
 End Code.
+
+(* A block run from a core state whose own view is the evaluator's input:
+   the record's range and representation facts hold by construction. *)
+Corollary execute_view rows aligned b c a : let st:=StateView.cpu c in
+ (aligned=true -> regs st 7%nat mod 64=0) -> fits64 (regs st 7%nat) (64*Z.of_nat rows) ->
+ checked aligned rows b=true -> window rows st a (block_bytes b) c ->
+ exists n t,Step.run (policy rows st) n c=Some t /\ accesses rows st a st [b] n c t /\
+   rip t=w64(a+Z.of_nat(length(block_bytes b))) /\
+   well_formed (apply_block rows b st) /\ related (apply_block rows b st) None (State.kmasks c) t.
+Proof.
+ intros st Al Room Good Win.
+ exact (execute_block rows st aligned Al Room b st c _ a Good Win eq_refl (StateView.words c) (StateView.unknown_carry c)).
+Qed.

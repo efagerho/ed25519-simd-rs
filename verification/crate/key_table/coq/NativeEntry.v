@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.assembly.Instructions sym.assembly.QwordRegister sym.cursors.WordSemantics sym.regions.WordBounds
  sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.cursors.StoreInstructions
- sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.CursorSegment core.theory.RegisterSpill core.theory.Alignment sym.regions.ByteMemory core.theory.WriteTrace.
+ sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.CursorSegment sym.cursors.RegisterSpill core.theory.Alignment sym.regions.ByteMemory core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require Frame.
 From Ed25519Simd.routes Require FramePointer.
 From Ed25519Simd.KeyTable Require ObjectBytes.
@@ -61,7 +61,7 @@ Proof.
  - reflexivity.
  - reflexivity.
  - reflexivity.
- - intro j;unfold bits;rewrite Z.lxor_nilpotent;reflexivity.
+ - intro j;cbn [bits operand_bits Step.vbin_lane];rewrite Z.lxor_nilpotent;reflexivity.
 Qed.
 
 Definition execute base text:=segment base text 16.

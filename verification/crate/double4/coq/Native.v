@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
 Lemma rows loc size gap : point_placement loc size gap -> addresses loc abi_layout.
 Proof.
   intro Place. intros [r d] w W. pose proof (FrameProof.mapped_vector gap _ (vector_readable _ _ _ W)) as V.
-    destruct Place as [Pad [P [_ [St _]]]]. pose proof (padding_range _ Pad).
+    destruct Place as [Pad [P [St _]]]. pose proof (padding_range _ Pad).
     apply w64_small. unfold vector_in in V;cbn [fst snd] in V. unfold address_of,fits64 in *;cbn [fst snd].
     destruct V as [[-> [Lo [Hi _]]]|[-> [Lo [Hi _]]]];lia.
 Qed.
@@ -24,9 +24,10 @@ Proof.
  intros Place a A;apply (row_span loc gap _ nil a Place),(FrameProof.mapped_vector gap),A.
 Qed.
 
-Theorem certified p raw : certificate p raw -> concrete_double4_contract p (Z.of_nat (length raw)) -> call raw.
+Theorem certified p raw : certificate p raw -> forallb keeps_stack (sites p)=true ->
+  concrete_double4_contract p (Z.of_nat (length raw)) -> call raw.
 Proof.
-  intros Cert Old s Load Place. set (loc := location s 0) in *. set (gap := pad s) in *.
+  intros Cert Stack Old s Load Place. set (loc := location s 0) in *. set (gap := pad s) in *.
   set (initial := entry_from_bytes loc gap (regs s) (vectors s) (zf s) (byte s)).
   assert (Entry : concrete_entry loc (Z.of_nat (length raw)) gap (regs s) (vectors s) (byte s)).
   { constructor; try apply Place; try apply bytes_valid; try (intros;apply w64_range); try reflexivity.
@@ -38,8 +39,8 @@ Proof.
   destruct (RegionABI.call p abi_layout loc (policy loc gap) (mapped gap) raw (writable_byte loc gap)
     initial final after s _ _ Cert (readonly_point _ _ _ Place) Rows (fun a H=>H)
     (point_slots (fun _ _=>Unmapped) loc _ gap (fun _ _=>I) Place)
-    (fun off c op _=>alignment_point _ _ _ Place eq_refl c op) (buffers_allow _ _ _ _)
-    (one_image _ _ Load ltac:(exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Place))))))))
+    (aligned_point p _ loc _ gap (fst initial) Place Stack eq_refl) (buffers_allow _ _ _ _)
+    (one_image _ _ Load ltac:(exact (proj1 (proj2 (proj2 (proj2 (proj2 Place)))))))
     ltac:(change (rip s = w64 (rip s+0));rewrite Z.add_0_r;symmetry;apply w64_idem)
     eq_refl ltac:(intros g; apply (known_value loc _ _ (Reg (gn g))))
     ltac:(split; [intro g;apply entry_register,Reg|]; split; [intros b H;exact H|];split;[intros j z J|intro x];reflexivity) Call)

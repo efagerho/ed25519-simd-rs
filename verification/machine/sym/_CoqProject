@@ -14,7 +14,7 @@ assembly/VectorMoves.v
 assembly/Kernel.v
 Trace.v
 masks/MaskTrace.v
-masks/CircuitFacts.v
+masks/LowerVector.v
 regions/MachineState.v
 regions/Blocks.v
 regions/Dependencies.v
@@ -51,6 +51,7 @@ cursors/InstructionRoute.v
 cursors/LinkedRun.v
 cursors/Composition.v
 cursors/StoreHistory.v
+cursors/RegisterSpill.v
 regions/RegionCursor.v
 masks/MaskTransfer.v
 masks/PredicateFlags.v

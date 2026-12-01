@@ -29,7 +29,7 @@ Definition scalar_call bias ks p :=
    decoder takes the architectural opmask register first. Its initial bank
    is the one produced by the scalar compare and recoding instructions. *)
 Definition outgoing_masks bias s incoming k j :=
- MaskedWords.mask (SignatureScalar.Program.lanes OrderBytes.address bias s incoming j) k.
+ MaskedWords.mask (SignatureScalar.Program.lanes scalar OrderBytes.address bias s incoming j) k.
 Definition common_top pol e := Rows.frame e-8-(match pol with Zip215=>0 end).
 
 Lemma in_common pol : In (common,CommonBytes.symbol_bytes) (children pol).
@@ -58,7 +58,7 @@ Lemma scalar_returns bias s ks ret top :
  ip=ret /\ regs out 4%nat=word(top+8).
 Proof.
  intros Top SP Return Ret Sep.
- set (last:=SignatureScalar.Program.body OrderBytes.address bias s ks).
+ set (last:=SignatureScalar.Program.body scalar OrderBytes.address bias s ks).
  assert (Stack:regs last 4%nat=top).
  { unfold last,SignatureScalar.Program.body;rewrite upper_registers;exact SP. }
  change (word (read_word (mem last) (word(regs last 4%nat)))=ret /\ word(regs last 4%nat+8)=word(top+8)).

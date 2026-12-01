@@ -3,7 +3,7 @@ From Coq Require Import List Bool ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarWords sym.regions.WordBounds
  sym.cursors.WordSemantics sym.regions.MemoryGeometry core.theory.WriteTrace.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access BlockAccess Policy BlockWalk.
+From Machine.core.theory Require Permissions BlockAccess Policy BlockWalk.
 From Machine Require Import sym.cursors.Related sym.cursors.FetchSim.
 From Ed25519Simd.SignatureScalar Require CoreReturn.
 From Ed25519Simd.VerifyBatch Require Import Audit Return BatchScalar.
@@ -69,9 +69,9 @@ Proof.
    apply Z.leb_le in L;apply Z.ltb_lt in H;rewrite Dst in L,H;unfold span;lia. }
 
  eexists;exists (17+n)%nat,t,bank;split;[exact Observed|split;[exact Post|split;[exact WF|split]]].
- - apply Access.run_join with (t:=v).
+ - apply Permissions.run_join with (t:=v).
    + exact Second.
-   + eapply (Access.run_weaken (SignatureScalar.Audit.access (machine child) (bias+PrepareNative.scalar)
+   + eapply (Permissions.run_weaken (SignatureScalar.Audit.access (machine child) (bias+PrepareNative.scalar)
        scalar_code (bias+SignatureScalar.OrderBytes.address)));[exact Allows|intros x X;exact X| |exact Body].
      intros x;rewrite (ScalarAccess.callee_reads _ _ _ _ ChildSite Borrow Live);auto.
  - split;[exact End|split;[rewrite Back,Return;apply eq_sym,Basics.w64_small,ByteRanges.read_word_bound,ChildWords|]].

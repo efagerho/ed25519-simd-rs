@@ -2,7 +2,7 @@
    current stack and the eight output registers pass through the return. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Octets Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Octets Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import MixedRows.
 From Ed25519Simd.Sha512Challenge Require RowDispatch RowFrame CoreTail Image.
 Import ListNotations. Local Open Scope Z_scope.
@@ -42,7 +42,7 @@ Lemma finish code origin site s :
  rip s=w64(origin+Z.of_nat(RowDispatch.pos site)) -> reg s RSP+8<=2^64 ->
  exists t,Guard.run (RowDispatch.permissions code origin (within (reg s RSP) 8)) CoreTail.no_stores 2 s=Some t /\
  rip t=load 8 s (reg s RSP) /\ reg t RSP=w64(reg s RSP+8) /\ reg t R8=w64(reg s R8+64) /\
- mem t=mem s /\ (forall g,g<>R8 -> g<>RSP -> reg t g=reg s g) /\ vecs t=vecs s.
+ (forall a,byte t a=byte s a) /\ (forall g,g<>R8 -> g<>RSP -> reg t g=reg s g) /\ forall z j,lane t z j=lane s z j.
 Proof.
  intros [Room [Bytes Valid]] Map Lo Hi PC Fit.
  set (a:=origin+Z.of_nat(RowDispatch.pos site)) in *.
@@ -57,7 +57,7 @@ Proof.
  unfold t,u. split;[apply w64_small,load8_range|].
  split;[rewrite reg_with_pc,reg_set_reg_same;apply w64_idem|].
  split.
- - autorewrite with reads;rewrite reg_set_reg_other by discriminate;autorewrite with reads;rewrite reg_set_reg_same.
+ - autorewrite with reads.
    change (trunc 64 (reg s R8)) with (w64 (reg s R8));rewrite (w64_small _ (reg_range _ _));apply w64_idem.
  - split;[reflexivity|]. split;[|reflexivity]. intros g A B.
    repeat first [progress autorewrite with reads|rewrite reg_set_reg_other by congruence];reflexivity.
@@ -66,7 +66,7 @@ Qed.
 Definition read_set s x := permitted_data s x || within (reg s RSP) 8 x.
 Definition returned s t :=
  rip t=load 8 s (reg s RSP) /\ reg t RSP=w64(reg s RSP+8) /\ reg t R8=w64(reg s R8+64) /\
- mem t=mem s /\ (forall g,RowFrame.saved g -> g<>R8 -> g<>RSP -> reg t g=reg s g) /\
+ (forall a,byte t a=byte s a) /\ (forall g,RowFrame.saved g -> g<>R8 -> g<>RSP -> reg t g=reg s g) /\
  (forall z k,((z<8)%nat \/ (16<=z)%nat) -> z<>24%nat -> lane t z k=lane s z k) /\
  forall j i,(j<8)%nat -> (i<64)%nat -> vbyte (lane t (8+j)%nat) i=RowDispatch.row s j i.
 
@@ -80,11 +80,11 @@ Proof.
  assert (SP:reg u RSP=reg s RSP) by (apply G;repeat split;discriminate).
  assert (Off:reg u R8=reg s R8) by (apply G;repeat split;discriminate).
  destruct (finish _ _ _ _ Link Map Lo Hi PC ltac:(now rewrite SP)) as [t [Ret [Back [Top [Next [Mem [Regs V]]]]]]].
- exists t;split;[now rewrite <-SP|]. unfold returned;rewrite Back,Top,Next,SP,Off,(load_mem_eq 8 u s _ M).
- repeat split;try congruence.
+ exists t;split;[now rewrite <-SP|]. unfold returned;rewrite Back,Top,Next,SP,Off,(load_ext 8 u s _ (fun _ _=>M _)).
+ do 3 (split;[reflexivity|]). split;[intro;now rewrite Mem,M|repeat split].
  - intros g Saved A B;now rewrite Regs,G.
- - intros z k Outside _;unfold lane;rewrite V;apply Other,Outside.
- - intros j i J I;unfold vbyte,lane;rewrite V;apply Bytes;assumption.
+ - intros z k Outside _;rewrite V;apply Other,Outside.
+ - intros j i J I;unfold vbyte;rewrite V;apply Bytes;assumption.
 Qed.
 
 Lemma initial_frame s u t : RowFrame.frame 24 s u -> returned u t -> returned s t.
@@ -93,8 +93,8 @@ Proof.
  assert (Args:inputs s u) by (constructor;assumption).
  assert (SP:reg u RSP=reg s RSP) by (apply G;repeat split;discriminate).
  assert (Off:reg u R8=reg s R8) by (apply G;repeat split;discriminate).
- unfold returned;rewrite Back,Top,Next,SP,Off,(load_mem_eq 8 u s _ M).
- repeat split;try congruence.
+ unfold returned;rewrite Back,Top,Next,SP,Off,(load_ext 8 u s _ (fun _ _=>M _)).
+ do 3 (split;[reflexivity|]). split;[intro;now rewrite Mem,M|repeat split].
  - intros;now rewrite Regs,G.
  - intros;now rewrite Other,V.
  - intros j i J I;rewrite Bytes by assumption;apply (proj2(proj2(data_at _ _ Args j))).

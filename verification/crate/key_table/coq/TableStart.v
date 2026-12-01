@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import core.theory.RegisterSpill sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarWords.
+From Machine Require Import sym.cursors.RegisterSpill sym.cursors.WordSemantics sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarWords.
 From Ed25519Simd.routes Require Import VectorProcedure.
 From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Ed25519Simd.KeyTable Require Image.

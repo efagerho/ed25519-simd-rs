@@ -2,7 +2,7 @@
    to the caller. The only data inputs are the offsets and the saved frame. *)
 From Coq Require Import List ZArith Lia.
 From Machine.core Require Import Bits State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Policy Images Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess Policy Images Reads.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.VerifyBatch Require UnwindAccess.
@@ -11,7 +11,7 @@ Module G:=Machine.core.Access.
 Local Notation code:=CommonBytes.symbol_bytes.
 Local Notation origin:=CommonBytes.address.
 
-Definition permissions bias top:=G.Permissions (Access.within (bias+origin) (Z.of_nat(length code)))
+Definition permissions bias top:=G.Permissions (Permissions.within (bias+origin) (Z.of_nat(length code)))
  (RegionAccess.in_regions [(bias+origin+274,16);(top-40,48)]).
 
 Section Publication.
@@ -22,14 +22,14 @@ Local Notation imgs:=[(origin,code)].
 Hypothesis immutable:Images.readonly bias imgs writes.
 Hypotheses (fit:0<=o /\ o+Z.of_nat(length code)<=2^64) (stack:112<=top /\ top+8<2^64).
 Local Lemma executable : BlockAccess.executable (G.executable p) bias imgs.
-Proof. intros a bs [E|[]] j J;injection E as <- <-;apply Access.within_spec;lia. Qed.
+Proof. intros a bs [E|[]] j J;injection E as <- <-;apply Permissions.within_spec;lia. Qed.
 
 Local Definition frame s:=reg s RSP=top-104.
 Local Lemma pointers : BlockAccess.block_contract p writes o code 185 13 frame (fun s=>rip s=w64(o+260) /\ frame s).
 Proof.
  destruct fit as [Lo Hi];change (o+290<=2^64) in Hi;BlockAccess.decode_operands.
  Local Ltac data := intros s _;first [solve [intros ? ? []]|
-   unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+   unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
    rewrite Basics.w64_small by lia;eapply RegionAccess.span_region with (base:=o+274) (size:=16);
    [now left|lia|lia|cbn [Z.of_nat];lia|cbn [Z.of_nat];lia]].
  Local Ltac keep := intros s t P E;BlockAccess.successful E;exact P.

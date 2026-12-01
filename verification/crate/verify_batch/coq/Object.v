@@ -3,7 +3,7 @@ From Machine Require Import sym.cursors.LinkedCalls sym.regions.FlatMemory sym.r
 From Ed25519Simd.VerifyBatch Require Import Policy Image Scatter Return Audit.
 From Ed25519Simd.VerifyBatch Require BatchRun ChunkRestart ChunkStaging Prologue TableCertificate ZipBytes.
 From Machine.core Require State Step.
-From Machine.core.theory Require Policy Access Basics Memory.
+From Machine.core.theory Require Policy Permissions Basics Memory.
 From Machine Require Import sym.cursors.Correspond sym.cursors.Related.
 From Machine Require sym.cursors.StateView sym.regions.RegionABI.
 Local Open Scope Z_scope.
@@ -79,10 +79,10 @@ Proof.
  destruct (Nat.eqb_spec (count e) 0) as [Empty|More].
  - destruct (empty_execution_checked _ _ _ _ _ (empty_code _ _ _ Code) Adm Empty IP) as (t & Steps & Back & SP & AX & Saved & Mem).
    exists 4%nat,t;split.
-   + eapply Policy.run_weaken;[|eapply Access.run_erases;exact Steps];intros x X;discriminate.
+   + eapply Policy.run_weaken;[|eapply Permissions.run_erases;exact Steps];intros x X;discriminate.
    + split;[intros _;exact (conj eq_refl Steps)|split].
      { intros perm Req;destruct (BatchAccess.scalar Zip215 bias pc text e _ (ScalarRejectAccess.empty Zip215 bias pc text e) perm Req) as [Fetch Read].
-       eapply Access.run_weaken;[|exact Fetch|exact Read|exact Steps];intros x X;discriminate. }
+       eapply Permissions.run_weaken;[|exact Fetch|exact Read|exact Steps];intros x X;discriminate. }
      unfold batch_return;fold e;split;[exact Back|split;[exact SP|split;[exact AX|split;[exact Saved|]]]].
      split;[intros x _;apply Mem|split;[intros _;exact Mem|intros i I;lia]].
  - assert (Live:(0<count e)%nat) by lia.
@@ -99,7 +99,7 @@ Proof.
      split;[exact Stack|split;[exact OK|split]].
      * intros g G;rewrite (rd_reg _ _ _ _ W R),Saved by exact G;unfold e,StateView.cpu;cbn [regs];apply RegionABI.reg_at.
      * split.
-       -- intros x X;change (State.mem t x mod 256=State.mem entry x mod 256);f_equal.
+       -- intros x X.
           apply (Policy.run_confined _ _ _ _ Run);apply Bool.not_true_is_false;intros B;apply X,Return.store_policy_spec,B.
        -- split;[lia|intros i I;rewrite (rd_mem _ _ _ _ W R);exact (Prefix i I)].
 Qed.

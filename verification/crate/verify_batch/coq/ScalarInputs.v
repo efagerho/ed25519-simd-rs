@@ -5,7 +5,7 @@ From Ed25519Simd.SignatureScalar Require Object ObjectBytes OrderBytes Audit Pro
 From Curve25519 Require Import Scalar.
 From ProofArithmetic Require Import Radix.
 From Ed25519Simd.VerifyBatch Require Import Policy ScalarReject Digest Rows Return LoadedImage PrepareNative.
-From Ed25519Simd.VerifyBatch Require TailCopy PrepareCopies WrapperInputs.
+From Ed25519Simd.VerifyBatch Require PrepareCopies WrapperInputs.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 From Ed25519Simd.PrepareChunk Require Dispatch.
 Local Open Scope Z_scope.

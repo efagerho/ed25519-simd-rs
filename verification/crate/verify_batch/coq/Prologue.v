@@ -6,9 +6,9 @@ From Ed25519Simd.VerifyBatch Require Import Image Rows Scatter Return.
 From Machine Require sym.cursors.InstructionRoute.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition saves_and_setup : list (Z*nat*ScalarBytes.instruction) :=
+Definition saves_and_setup : list (Z*nat*Instr.instr) :=
  ltac:(InstructionRoute.decoded_lines Image.local_code 0%nat 13%nat).
-Definition pointer_spills : list (Z*nat*ScalarBytes.instruction) :=
+Definition pointer_spills : list (Z*nat*Instr.instr) :=
  ltac:(InstructionRoute.decoded_lines Image.local_code 40%nat 2%nat).
 Definition listing := saves_and_setup ++ pointer_spills.
 Definition bound text := Forall (fun '(a,n,i)=>decode (skipn (Z.to_nat a) text)=Some(n,i)) listing.
@@ -49,35 +49,35 @@ Definition registers s (expected:nat->Z) := forall r,r<>4%nat -> regs s r=expect
 Definition continuation ip text e n b d expected post := forall t c, regs t 4%nat=sp e+d -> registers t expected ->
  segment ip text e n b t c post.
 Lemma push_next ip text e n a len r s c d expected post : 0<=a ->
- at_offset text a len (SaveG r) -> placement e -> regs s 4%nat=sp e+d ->
+ at_offset text a len (Instr.PUSH r) -> placement e -> regs s 4%nat=sp e+d ->
  frame_word e (sp e+d-8) ->
  registers s expected -> continuation ip text e n (a+Z.of_nat len) (d-8) expected post ->
  segment ip text e (S n) a s c post.
 Proof.
  intros A D P R Slot Regs K. eapply more.
  - rewrite (fetch_at _ _ _ _ _ _ _ A D);reflexivity.
- - cbn [caller_stores];rewrite R,(slot_word _ _ P Slot);apply slot_allowed,Slot.
+ - rewrite R,(slot_word _ _ P Slot);apply slot_allowed,Slot.
  - apply K.
    + change (word (regs s 4%nat-8)=sp e+(d-8)). rewrite R,(slot_word _ _ P Slot);ring.
    + intros r' Live;change (put (regs s) 4 (word(regs s 4%nat-8)) r'=expected r').
      unfold put;rewrite (proj2 (Nat.eqb_neq 4 r') ltac:(congruence));apply Regs,Live.
 Qed.
 Lemma move_next ip text e n a len dst src s c d expected post : 0<=a ->
- at_offset text a len (CopyG dst src) -> dst<>4%nat -> regs s 4%nat=sp e+d ->
- src<>4%nat -> registers s expected ->
- continuation ip text e n (a+Z.of_nat len) d (put expected dst (expected src)) post ->
+ at_offset text a len (Instr.MOVrr Instr.W64 dst src) -> gn dst<>4%nat -> regs s 4%nat=sp e+d ->
+ gn src<>4%nat -> registers s expected ->
+ continuation ip text e n (a+Z.of_nat len) d (put expected (gn dst) (expected (gn src))) post ->
  segment ip text e (S n) a s c post.
 Proof.
  intros A D Other R Src Regs K;eapply more.
- - rewrite (fetch_at _ _ _ _ _ _ _ A D);reflexivity.
+ - rewrite (fetch_at _ _ _ _ _ _ _ A D),step_interpret;reflexivity.
  - constructor.
  - apply K.
-   + change ((if Nat.eqb dst 4 then regs s src else regs s 4%nat)=sp e+d);rewrite (proj2 (Nat.eqb_neq _ _) Other);exact R.
-   + intros r Live;change (put (regs s) dst (regs s src) r=put expected dst (expected src) r).
-     unfold put;destruct (Nat.eqb dst r);apply Regs;assumption.
+   + change ((if Nat.eqb (gn dst) 4 then regs s (gn src) else regs s 4%nat)=sp e+d);rewrite (proj2 (Nat.eqb_neq _ _) Other);exact R.
+   + intros r Live;change (put (regs s) (gn dst) (regs s (gn src)) r=put expected (gn dst) (expected (gn src)) r).
+     unfold put;destruct (Nat.eqb (gn dst) r);apply Regs;assumption.
 Qed.
-Lemma allocate_next ip text e n a len amount s c d expected post : 0<=a ->
- at_offset text a len (Sub64 4 amount) -> regs s 4%nat=sp e+d ->
+Lemma allocate_next ip text e n a len amount enc s c d expected post : 0<=a ->
+ at_offset text a len (Instr.ALUri Instr.Sub Instr.W64 State.RSP amount enc) -> regs s 4%nat=sp e+d ->
  word64 (sp e+d) -> word64 amount -> word64 (sp e+d-amount) ->
  registers s expected -> continuation ip text e n (a+Z.of_nat len) (d-amount) expected post ->
  segment ip text e (S n) a s c post.
@@ -92,14 +92,15 @@ Proof.
      unfold put;rewrite (proj2 (Nat.eqb_neq 4 r) ltac:(congruence));apply Regs,Live.
 Qed.
 Lemma spill_next ip text e n a len r off s c d expected post : 0<=a ->
- at_offset text a len (Store64 r (Address 4 None off)) -> placement e ->
- regs s 4%nat=sp e+d -> frame_word e (sp e+d+off) ->
+ at_offset text a len (Instr.MOVmr Instr.W64 (Instr.Mem State.RSP None off) r) -> placement e ->
+ regs s 4%nat=sp e+d -> frame_word e (sp e+d+disp_x1 off) ->
  registers s expected -> continuation ip text e n (a+Z.of_nat len) d expected post ->
  segment ip text e (S n) a s c post.
 Proof.
  intros A D P R Slot Regs K;eapply more.
- - rewrite (fetch_at _ _ _ _ _ _ _ A D);reflexivity.
- - cbn [effective];rewrite R,Z.add_0_r,(slot_word _ _ P Slot);apply slot_allowed,Slot.
+ - rewrite (fetch_at _ _ _ _ _ _ _ A D),step_interpret;reflexivity.
+ - cbn [effective scaled_index];change (gn State.RSP) with 4%nat;
+   rewrite R,Z.add_0_r,(slot_word _ _ P Slot);apply slot_allowed,Slot.
  - apply K;[exact R|exact Regs].
 Qed.
 
@@ -150,7 +151,7 @@ Proof.
  assert (End:segment ip text e 2 40 s c (prepared e)).
  { change (regs s 4%nat=sp e+(-1000)) in R.
    assert (G:registers s (regs s)) by (intros r _;reflexivity).
-   do 2 (eapply spill_next;[lia|eassumption|exact P|eassumption|unfold frame_word;lia|eassumption|intros ? ? ? ?]).
+   do 2 (eapply spill_next;[lia|eassumption|exact P|eassumption|unfold frame_word;cbn [disp_x1];lia|eassumption|intros ? ? ? ?]).
    apply finish;split;[reflexivity|];split;[cbn [cpu_state];unfold Rows.frame;fold (sp e);lia|].
    unfold bindings,context_registers,output_registers in *;destruct B as [BX [N [Scratch [Count Out]]]];cbn [cpu_state];repeat split;
    match goal with G:registers ?u (regs s) |-regs ?u ?r=_ => rewrite (G r ltac:(discriminate));assumption end. }

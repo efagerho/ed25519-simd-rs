@@ -20,7 +20,7 @@ Definition stage:list line:=
  ltac:(InstructionRoute.decoded_lines Image.local_code 490%nat 6%nat).
 Definition call pol pc:list line:=
  (ltac:(InstructionRoute.decoded_lines Image.local_code 520%nat 3%nat) : list line) ++
- [(534,5%nat,CallRelative (callee pol-(pc+539)))].
+ [(534,5%nat,Instr.CALL (callee pol-(pc+539)))].
 Definition path pol pc:=capture++stage++call pol pc.
 (* Relocation changes only the target of the terminating CALL. *)
 Definition argument_ops := Eval vm_compute in

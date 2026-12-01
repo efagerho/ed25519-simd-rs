@@ -4,7 +4,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics RoundTrip Program.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 Module Guard := Machine.core.Access.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -22,7 +22,7 @@ Hypothesis frame_refl : forall c, frame c c.
 Hypothesis frame_trans : forall c u t, frame c u -> frame u t -> frame c t.
 Hypothesis encodable : forall x, accept x=true -> valid (ins x)=true.
 Hypothesis local_step : forall x m c next, accept x=true -> tracks m c ->
-  exists u, exec pol (ins x) next c=Some u /\ pc u=next /\
+  exists u, exec pol (ins x) next c=Some u /\ rip u=w64 next /\
     (forall a, protected a -> byte u a=byte c a) /\ frame c u /\ tracks (update m x) u.
 
 Definition bytes ops := flat_map (fun x=>encode (ins x)) ops.
@@ -57,7 +57,7 @@ Proof.
       rewrite <-Z.add_assoc,<-Nat2Z.inj_add;apply Safe.
       change (length head+i<length (head ++ bytes xs))%nat;rewrite length_app;lia. }
     destruct (IH (fun z Z=>Included z (or_intror Z)) (update m x) u _ Xs U Tail ltac:(lia) ltac:(lia)
-      ltac:(unfold rip;now rewrite Next) ltac:(intros i I;rewrite <-Z.add_assoc,<-Nat2Z.inj_add;
+      ltac:(exact Next) ltac:(intros i I;rewrite <-Z.add_assoc,<-Nat2Z.inj_add;
         apply Safe;change (length head+i<length (head++bytes xs))%nat;rewrite length_app;lia)) as [t [Run [F' [End T]]]].
     exists t;split.
     + eapply (advance x m c u t a (bytes xs));try eassumption.
@@ -87,7 +87,7 @@ Qed.
 
 Theorem execute_checked permissions ops
  (Read:forall x m c next,In x ops -> accept x=true -> tracks m c ->
-   Access.data_allowed (Guard.readable permissions) c next (ins x)) : forall m c a,
+   Permissions.data_allowed (Guard.readable permissions) c next (ins x)) : forall m c a,
   forallb accept ops=true -> tracks m c -> loaded c a (bytes ops) ->
   0<=a -> a+Z.of_nat(length (bytes ops))<=2^64 -> rip c=w64 a ->
   (forall i,(i<length (bytes ops))%nat -> protected (a+Z.of_nat i) /\ Guard.executable permissions (a+Z.of_nat i)=true) ->
@@ -101,9 +101,9 @@ Proof.
  - intros x z s u t ip rest n Member X T At Map Low High Text One Tail.
    assert (Permit:Guard.permitted permissions s (length(encode(ins x))) (ins x)=true).
    { unfold Guard.permitted;apply andb_true_iff;split.
-     - rewrite At;apply Access.span_checked;auto.
+     - rewrite At;apply Permissions.span_checked;auto.
      - apply forallb_forall;intros [addr width] I;apply (Read _ _ _ _ Member X T addr width I). }
-   cbn [Guard.run];rewrite (Access.checked_encoded _ _ _ _ _ _ (encodable _ X) Map At Permit),One;exact Tail.
+   cbn [Guard.run];rewrite (Permissions.checked_encoded _ _ _ _ _ _ (encodable _ X) Map At Permit),One;exact Tail.
  - apply incl_refl.
 Qed.
 End Block.
@@ -117,15 +117,15 @@ Hypotheses
   (Trans:forall c u t, frame c u -> frame u t -> frame c t)
   (Valid:forall x, accept x=true -> valid (ins x)=true)
   (Op:forall (x:op) (m:model) c next, accept x=true -> tracks m c ->
-   exists u, exec pol (ins x) next c=Some u /\ pc u=next /\
-      mem u=mem c /\ frame c u /\ tracks (update m x) u).
+   exists u, exec pol (ins x) next c=Some u /\ rip u=w64 next /\
+      (forall a, byte u a=byte c a) /\ frame c u /\ tracks (update m x) u).
 
 Local Lemma read_step x m c next : accept x=true -> tracks m c ->
- exists u,exec pol (ins x) next c=Some u /\ pc u=next /\
+ exists u,exec pol (ins x) next c=Some u /\ rip u=w64 next /\
    (forall a,True -> byte u a=byte c a) /\ frame c u /\ tracks (update m x) u.
 Proof.
  intros Good Tr;destruct (Op x m c next Good Tr) as (u & One & PC & Mem & F & End).
- exists u;split;[exact One|split;[exact PC|split;[intros;unfold byte;now rewrite Mem|auto]]].
+ exists u;split;[exact One|split;[exact PC|split;[intros;apply Mem|auto]]].
 Qed.
 
 Corollary read_only ops m c a :
@@ -139,7 +139,7 @@ Qed.
 
 Corollary read_only_checked permissions ops
  (Read:forall x m c next,In x ops -> accept x=true -> tracks m c ->
-   Access.data_allowed (Guard.readable permissions) c next (ins x)) m c a :
+   Permissions.data_allowed (Guard.readable permissions) c next (ins x)) m c a :
  forallb accept ops=true -> tracks m c -> loaded c a (bytes ins ops) ->
  0<=a -> a+Z.of_nat(length(bytes ins ops))<=2^64 -> rip c=w64 a ->
  (forall i,(i<length(bytes ins ops))%nat -> Guard.executable permissions (a+Z.of_nat i)=true) ->

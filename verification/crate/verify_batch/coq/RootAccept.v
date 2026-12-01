@@ -3,6 +3,7 @@ From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds sym
 From Ed25519Simd.routes Require Import AlignedRows.
 From Machine Require Import sym.regions.ByteMemory core.theory.WriteTrace sym.regions.MemoryGeometry.
 From Machine Require sym.masks.MaskTransfer.
+From Machine.core Require Encode.
 From Curve25519 Require Import Radix51 Radix51Digits.
 From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar BatchDecode KeySquare NativeScale.
 From Ed25519Simd.Decode Require DecoderKernel.
@@ -34,7 +35,7 @@ Proof.
  assert (Paid:accounted e (writable e) s) by (unfold accounted;rewrite Log,M;exact Acc).
  assert (Bound:linked text (AlignedRows.route false 996 0 7 0 5)) by (repeat constructor;vm_compute;discriminate || reflexivity).
  destruct(scratch_ok _ P) as [[L H] Al].
- destruct(AlignedRows.loads o _ 5 996 0 7 0 a (machine s) (LinkedRun.carry s) Bound
+ destruct(AlignedRows.loads o _ 5 996 0 7 0 a (machine s) (LinkedRun.carry s) Bound ltac:(lia)
    ltac:(rewrite G,DI;ring) ltac:(apply point_aligned,Al) ltac:(unfold fits64,a,point,point_offset;destruct sig;change (Z.of_nat 5) with 5;lia))
    as [v [R [GV [MV [_ [Rows Other]]]]]].
  destruct (CursorSegment.advance o text 5 (LoadedImage.symbol_available Image (decode_in pol)) Paid At R (Forall_nil _)) as [U More].
@@ -49,7 +50,7 @@ Proof.
  { rewrite LastLog;change (log s++[]=log p);now rewrite app_nil_r,Log. }
  assert (Account:accounted e (writable e) t) by (unfold accounted;rewrite Flat,Logs;exact Acc).
  destruct(mapped_now _ _ _ Image _ _ _ Account (decode_in pol)) as [MapT _].
- assert (Fetched:mapped (mem(machine t)) (ip t) (MaskTransfer.encoding move)).
+ assert (Fetched:mapped (mem(machine t)) (ip t) (Encode.encode move)).
  { rewrite End;apply MaskTransfer.subimage with (text:=text) (off:=1072%nat);[exact MapT|change (1076<=2984)%nat;lia|vm_compute;reflexivity]. }
  pose proof(MaskTransfer.fetched move t ms eq_refl Fetched
    ltac:(rewrite End;eapply MemoryGeometry.fits64_slice;[exact (proj1(symbols _ _ _ _ Image _ _ (decode_in pol)))|

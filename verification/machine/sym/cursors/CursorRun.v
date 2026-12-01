@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.StoreHistory core.theory.WriteTrace sym.regions.MemoryGeometry.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require BlockWalk Policy Access.
+From Machine.core.theory Require BlockWalk Policy Permissions.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.cursors.FetchSim.
 Local Open Scope Z_scope.
@@ -16,22 +16,16 @@ Definition checked perm pol p q := forall bank c,State.rip c=Bits.w64(ip p) ->
  related (machine p) (carry p) bank c -> exists n t,Machine.core.Access.run perm pol n c=Some t /\
  State.rip t=Bits.w64(ip q) /\ related (machine q) (carry q) bank t.
 
-Lemma erase perm pol p q : checked perm pol p q -> reaches pol p q.
-Proof.
- intros Body bank c IP R;destruct (Body _ _ IP R) as (n & t & Run & End).
- exists n,t;split;[eapply Access.run_erases;exact Run|exact End].
-Qed.
-
 Lemma then_checked perm pol p q r : checked perm pol p q -> checked perm pol q r -> checked perm pol p r.
 Proof.
  intros First Next bank c PC R;destruct (First _ _ PC R) as (n & u & A & IP & Mid).
- destruct (Next _ _ IP Mid) as (k & t & B & End);exists (n+k)%nat,t;split;[eapply Access.run_append;eassumption|exact End].
+ destruct (Next _ _ IP Mid) as (k & t & B & End);exists (n+k)%nat,t;split;[eapply Permissions.run_append;eassumption|exact End].
 Qed.
 
 Lemma then_run pol p q r : reaches pol p q -> reaches pol q r -> reaches pol p r.
 Proof.
  intros First Next bank c PC R;destruct (First _ _ PC R) as (n & u & A & IP & Mid).
- destruct (Next _ _ IP Mid) as (k & t & B & End);exists (n+k)%nat,t;split;[eapply BlockWalk.run_app;eassumption|exact End].
+ destruct (Next _ _ IP Mid) as (k & t & B & End);exists (n+k)%nat,t;split;[eapply Policy.run_append;eassumption|exact End].
 Qed.
 
 Lemma weaken inner outer p q : Policy.includes outer inner -> reaches inner p q -> reaches outer p q.

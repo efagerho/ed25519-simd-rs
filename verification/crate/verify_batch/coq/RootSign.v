@@ -15,7 +15,7 @@ Definition prep : list line := ltac:(InstructionRoute.decoded_lines text 1253%na
 Definition subs:=map (fun i=>MR.Subtract i 3 (if (i=?0)%nat then 20 else 21) i) (seq 0 5).
 Definition execute bias p bank:=bind (RootParity.execute bias p bank) (fun '(r,k)=>
  bind (segment (base bias) text 2 r) (fun t=>MR.execute (base bias) subs t k)).
-Lemma images:linked text prep /\ MR.assemble 1269 subs=Some(MaskSegment.bytes 1269 30) /\ length(MaskSegment.bytes 1269 30)=30%nat.
+Lemma images:linked text prep /\ MR.assemble subs=Some(MaskSegment.bytes 1269 30) /\ length(MaskSegment.bytes 1269 30)=30%nat.
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition bias_low:=2*(radix-19).
 Definition bias_high:=Bits.vpaddq (radix-1) (radix-1).
@@ -23,17 +23,17 @@ Definition biases s:=vector_dest (vector_dest s 20 (fun _=>bias_low)) 21 (fun j=
 Definition adjusted s j i:=if RootParity.need_sign s j then Bits.vpsubq
  (if (i=?0)%nat then bias_low else bias_high) (vectors s j i) else vectors s j i.
 
-Lemma apply_sign s bank o : (forall j,vectors s j 29%nat=radix-1) ->
- exists v,MR.evaluate o (biases s) bank subs=Some(v,bank) /\
+Lemma apply_sign s bank o pc : (forall j,vectors s j 29%nat=radix-1) ->
+ exists v,MR.evaluate o pc (biases s) bank subs=Some(v,bank) /\
  (forall j i,(i<5)%nat -> vectors v j i=if bank 3%nat j then Bits.vpsubq
   (if (i=?0)%nat then bias_low else bias_high) (vectors s j i) else vectors s j i) /\
  forall j r,(28<=r)%nat -> vectors v j r=vectors s j r.
 Proof.
  intros C;eexists;split;[reflexivity|split].
  - intros j [|[|[|[|[|i]]]]] N;try lia;
-   cbn [subs seq map MR.evaluate bind MR.step MR.merge biases vector_dest vectors put Nat.eqb orb];
+   cbn [subs seq map MR.evaluate bind MR.step MR.Subtract MR.merge biases vector_dest vectors put Nat.eqb orb];
    rewrite ?(C j);destruct(bank 3%nat j);reflexivity.
- - intros j r H;cbn [subs seq map MR.evaluate bind MR.step MR.merge biases vector_dest vectors put Nat.eqb orb];unfold put.
+ - intros j r H;cbn [subs seq map MR.evaluate bind MR.step MR.Subtract MR.merge biases vector_dest vectors put Nat.eqb orb];unfold put.
    do 22 (destruct r as [|r];[lia|]);reflexivity.
 Qed.
 
@@ -61,7 +61,7 @@ Proof.
  destruct(CursorSegment.advance o text 2 (LoadedImage.symbol_available I (decode_in pol)) Paid At Run (Forall_nil _)) as [Start More].
  set (mid:=LinkedRun.finish o r (State (Running 1269) (biases vr) (LinkedRun.carry r),[])) in *.
  pose proof(segment_wf _ _ _ _ _ WR Start) as WM.
- destruct(apply_sign vr k o Mask) as [v [Eval [Digits High]]].
+ destruct(apply_sign vr k o 1269 Mask) as [v [Eval [Digits High]]].
  destruct(MaskSegment.checked pol bias e 1269 30 subs mid k v k I ltac:(lia) ltac:(change (1299<2984);lia)
    (proj2(proj2 images)) (proj1(proj2 images)) eq_refl More WM Eval) as [q [Sub [V [End [Done [WF [G [M Log]]]]]]]].
  exists q,k;split;[unfold execute;fold o;rewrite Parity;cbn [bind];rewrite Start;exact Sub|split;[exact End|split;[exact Done|split;[exact WF|]]]].

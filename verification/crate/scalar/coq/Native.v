@@ -69,7 +69,8 @@ Proof.
   { intros [r d] w W. destruct (mapped_row _ _ W) as [V|V];unfold vector_in in V;cbn [fst snd] in V;
     destruct Place as [O [I _]];destruct V as [-> [Lo [Hi _]]]; apply w64_small;unfold address_of,fits64 in *;cbn [fst snd];lia. }
   destruct (byte_run_with_access scalar_program abi_layout loc (policy loc) mapped raw Cert Out Rows (fun a=>mapped_row a false)
-    (slot _ _ Place) (align_free _ Al loc) initial final (byte s) after s _ (did_return Call) (byte_guarantee Call)
+    (slot _ _ Place) initial final (byte s) after s _ (did_return Call) (byte_guarantee Call)
+    (fun fuel=>align_free _ Al loc _ fuel _)
     (fun x H=>proj2 (between_spec _ _ _) H)
     (one_image _ _ Load ltac:(exact (proj1 (proj2 (proj2 (proj2 (proj2 Place)))))))
     ltac:(change (rip s = w64 (rip s+0));rewrite Z.add_0_r;symmetry;apply w64_idem) M) as [k [t [Run [Back [_ Final]]]]].

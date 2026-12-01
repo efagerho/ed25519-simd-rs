@@ -15,21 +15,35 @@ Definition data_words d :=
  (forall a j, (j < 8)%nat -> word64 (memory d a j)).
 Definition state_words (s : state) := gpr_words (gpr (fst s)) /\ data_words (snd s).
 
-Lemma bits_words load regs dst op :
- (forall b d, word64 (load b d)) -> (forall r, word64 (regs r)) ->
- word64 (bits load regs dst op).
+Lemma or_word a b : word64 a -> word64 b -> word64 (Z.lor a b).
 Proof.
- intros L R. destruct op; cbn [bits];
- try apply low64_word; try apply R; try apply L;
- try (apply xor_word; apply R); try (apply and_word; apply R);
- try (apply shr_word; apply R).
+ intros A B.
+ assert (E : Z.land (Z.lor a b) (Z.ones 64) = Z.lor (Z.land a (Z.ones 64)) (Z.land b (Z.ones 64))).
+ { apply Z.bits_inj; intro k. rewrite !Z.land_spec,!Z.lor_spec,!Z.land_spec.
+   destruct (Z.testbit a k), (Z.testbit b k), (Z.testbit (Z.ones 64) k); reflexivity. }
+ rewrite !Z.land_ones in E by lia. rewrite (Z.mod_small a), (Z.mod_small b) in E by assumption.
+ rewrite <-E; apply mod64_word.
+Qed.
+Lemma bits_words load regs i :
+ (forall b d, word64 (load b d)) -> (forall r, word64 (regs r)) ->
+ word64 (bits load regs i).
+Proof.
+ intros L R.
+ assert (S : forall b, word64 (operand_bits load regs b)).
+ { intros [a|[g [ix|] d|rel]|a]; cbn [operand_bits]; auto; unfold word64; lia. }
+ destruct i; cbn [bits]; auto.
+ - destruct op; cbn [Step.vbin_lane Bits.unpack_source Nat.even];
+   try apply w64_word; auto using xor_word, or_word, and_word.
+   + apply Z.min_case; auto.
+   + destruct (_ <? _); auto.
+ - destruct to_left; [apply w64_word|apply shr_word, R].
 Qed.
 Lemma run_words load code regs :
  (forall b d, word64 (load b d)) -> (forall r, word64 (regs r)) ->
  forall r, word64 (run load code regs r).
 Proof.
- intros L. revert regs. induction code as [|[dst op] rest IH]; intros regs R; [exact R|].
- cbn [run]. apply IH. intro r; unfold put. destruct (Nat.eqb dst r); auto using bits_words.
+ intros L. revert regs. induction code as [|i rest IH]; intros regs R; [exact R|].
+ cbn [run]. apply IH. intro r; unfold put. destruct (Nat.eqb _ r); auto using bits_words.
 Qed.
 
 Definition effect_words e := match e with Broadcast _ n => word64 n | _ => True end.
@@ -58,7 +72,7 @@ Lemma op_preserves_words p l c op mid es :
  gpr_words (gpr c) -> exec_op p l c op = Some (mid,es) ->
  gpr_words (gpr mid) /\ Forall effect_words es.
 Proof.
- intro R. destruct op; cbn [exec_op];
+ intro R. destruct op; cbn [exec_op]; [intro E; scalar_forms E|];
  repeat match goal with |- context [match ?v with _ => _ end] => destruct v eqn:? end;
  intro H; try discriminate; inversion H; subst; cbn [gpr set_gpr]; split;
  try exact R; try (constructor; [|constructor]); try constructor;
@@ -81,7 +95,8 @@ Qed.
 Lemma transfer_preserves_words l c next e last :
  gpr_words (gpr c) -> transfer l c next e = Some last -> gpr_words (gpr last).
 Proof.
- intro R. destruct e; unfold transfer, transfer_recorded; cbn beta iota zeta;
+ intros R T. pose proof (transfer_exit _ _ _ _ _ T) as S. revert T.
+ destruct S; unfold transfer, transfer_recorded; cbn beta iota zeta;
  repeat match goal with |- context [match ?v with _ => _ end] => destruct v eqn:? end;
  intro H; try discriminate; inversion H; subst; cbn [gpr];
  auto.

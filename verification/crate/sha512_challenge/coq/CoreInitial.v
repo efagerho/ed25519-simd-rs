@@ -2,9 +2,9 @@
    uses the same checked instruction proof with its own register and offset. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access BlockWalk.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
 From Machine.core.theory Require Policy.
-From Machine.core.theory Require VectorRows.
+From Ed25519Simd.Sha512Challenge Require VectorRows.
 From Ed25519Simd.Sha512Challenge Require Image Block CoreSetup Frame.
 From Machine.sym.assembly Require VectorMoves.
 From SHA512 Require Spec.
@@ -35,7 +35,7 @@ Proof.
      (ro+128+8*Z.of_nat i-(pc+Z.of_nat(iv_site(S i))))) with (slide+ro+128+8*Z.of_nat i) by ring;
    apply w64_small;unfold table in *;lia. }
  assert (Word:load 8 u addr=iv_word i).
- { rewrite (load_mem_eq _ _ _ _ M);replace addr with (table+Z.of_nat(128+8*i)) by (unfold addr;lia).
+ { rewrite (load_ext _ _ _ _ (fun _ _=>M _));replace addr with (table+Z.of_nat(128+8*i)) by (unfold addr;lia).
    exact (eq_trans (load_loaded 8 s table (128+8*i) rom ROM ltac:(lia)) Value). }
  set (v:=with_pc (set_vec u (16+i)%nat (fun _=>iv_word i)) next).
  assert (Path:checked_path (within (table+128) 64) readonly (a+Z.of_nat(iv_site i)) [iv pc ro i] u v).
@@ -46,7 +46,7 @@ Proof.
    - unfold iv;cbn [exec ea];fold next;rewrite Addr,Word;reflexivity. }
  exists v;split.
  - eapply (path_in_image _ _ a code (iv_site i) _ _ _ Path Valid Room Bytes);[|exact Lo|exact Hi|intros;reflexivity].
-   intros j J;unfold byte;rewrite M;apply Map,J.
+   intros j J;rewrite M;apply Map,J.
  - split;[reflexivity|split;[repeat split;reflexivity|split]].
    + intros;unfold v;rewrite lane_with_pc,lane_set_vec_same;rewrite <-Word;apply w64_small,load8_range.
    + intros z j Diff;unfold v;rewrite lane_with_pc,lane_set_vec_other by congruence;reflexivity.
@@ -72,10 +72,10 @@ Proof.
  set (off:=Z.of_nat(prefix_site i)). set (mid:=off+Z.of_nat(length(encode(prefix_low i)))).
  set (last:=Z.of_nat(prefix_site(S i))).
  assert (Widths:mid+Z.of_nat(length(encode(prefix_high i)))=last) by (unfold mid,off,last;rewrite <-!Nat2Z.inj_add,Width;reflexivity).
- assert (EA:forall st g n next, gprs st=gprs s -> (g=RSI \/ g=RDX) -> 0<n ->
+ assert (EA:forall st g n next, (forall r,reg st r=reg s r) -> (g=RSI \/ g=RDX) -> 0<n ->
    ea st n next (Mem g None (disp_for n g (pdisp i)))=reg s g+pdisp i).
  { intros st g n next Reg Base N;cbn [ea];rewrite disp_value_for by exact N.
-   rewrite Z.add_0_r;unfold reg at 1;rewrite Reg;fold (reg s g);apply w64_small.
+   rewrite Z.add_0_r,Reg;apply w64_small.
    pose proof (reg_range s g);unfold pdisp;destruct Base as [->| ->];lia. }
  assert (Read:forall g,g=RSI \/ g=RDX -> Guard.span_ok (prefix_read s) (reg s g+pdisp i) 32=true).
  { intros g Base;apply span_checked;pose proof (reg_range s g);unfold pdisp.
@@ -97,15 +97,15 @@ Proof.
      + unfold prefix_high;cbn [exec tuple];rewrite K;reflexivity. }
  exists t;split.
  - eapply (path_in_image _ _ a code (prefix_site i) _ _ _ Path Valid Room Bytes);[|exact Lo|exact Hi|intros;reflexivity].
-   intros j J;unfold byte;rewrite M;apply Map,J.
+   intros j J;rewrite M;apply Map,J.
  - split;[reflexivity|split;[repeat split;reflexivity|split]].
    + intros j J;fold z;unfold t;rewrite lane_with_pc,lane_set_vec_same.
      unfold prefix_word;fold r k;destruct (j<?4)%nat eqn:Side.
      * apply Nat.ltb_lt in Side;rewrite (proj2 (Nat.leb_gt 4 j) Side);cbn [Bool.eqb].
        unfold v;rewrite lane_with_pc,lane_set_vec_same,(proj2 (Nat.ltb_lt j 4) Side),w64_idem.
-       unfold vload;rewrite (load_mem_eq _ _ _ _ M);apply w64_small,load8_range.
+       unfold vload;rewrite (load_ext _ _ _ _ (fun _ _=>M _));apply w64_small,load8_range.
      * apply Nat.ltb_ge in Side;rewrite (proj2 (Nat.leb_le 4 j) Side);cbn [Bool.eqb].
-       unfold vload;rewrite (load_mem_eq _ v s _ M);apply w64_small,load8_range.
+       unfold vload;rewrite (load_ext _ v s _ (fun _ _=>M _));apply w64_small,load8_range.
    + intros b j Diff;unfold t,v;repeat first [rewrite lane_with_pc|rewrite lane_set_vec_other by exact Diff];reflexivity.
 Qed.
 
@@ -135,7 +135,7 @@ Record initialized (s t:state):Prop:=Initial {
  length_pointer : reg t R11=reg s R8;
  other_registers : forall g,g<>RBP -> g<>RSP -> g<>R9 -> g<>R11 -> g<>RSI -> g<>R8 -> reg t g=reg s g;
  counters_zero : reg t RSI=0 /\ reg t R8=0;
- masks : kmasks t=kmasks s;
+ masks : forall k j,kbit t k j=kbit s k j;
  iv_lanes : forall i j,(i<8)%nat -> (j<8)%nat -> lane t (16+i)%nat j=iv_word i;
  prefix_lanes : forall i j,(i<8)%nat -> (j<8)%nat -> lane t (8+i)%nat j=prefix_word s i j;
  length_words : forall i j,(i<3)%nat -> (j<8)%nat -> CoreSetup.saved_word s t i j=Frame.length_word (vload s (reg s R8) j) i;
@@ -159,19 +159,19 @@ Proof.
  destruct (Setup slide pol s C Lo Hi R TL TH Protect Stack Allow LE Apart IP) as (m & Pro & At & Ready).
  destruct Ready as [BP [SP [Msgs [Lengths [Other [Masks [Vectors [Lens [Saved Outside]]]]]]]]].
  pose proof (run_erases _ _ _ _ _ Pro) as SetupRun.
- assert (Code:loaded m a code) by (intros i I;unfold byte;rewrite (Policy.run_confined _ _ _ _ SetupRun _
+ assert (Code:loaded m a code) by (intros i I;rewrite (Policy.run_confined _ _ _ _ SetupRun _
    (Protect (a+Z.of_nat i) ltac:(left;lia)));apply C,I).
- assert (Data:loaded m table rom) by (intros i I;unfold byte;rewrite (Policy.run_confined _ _ _ _ SetupRun _
+ assert (Data:loaded m table rom) by (intros i I;rewrite (Policy.run_confined _ _ _ _ SetupRun _
    (Protect (table+Z.of_nat i) ltac:(right;lia)));apply R,I).
  destruct (iv_rows pc code ro rom slide m IV Code Lo Hi Data TL TH At) as (u & IVRun & IVEnd & F & Words & Kept).
  destruct F as [G [M [K _]]].
- assert (CodeU:loaded u a code) by (intros i I;unfold byte;rewrite M;apply Code,I).
+ assert (CodeU:loaded u a code) by (intros i I;rewrite M;apply Code,I).
  assert (Ptrs:forall g,g=RSI \/ g=RDX -> reg u g=reg s g).
- { intros g B;unfold reg at 1;rewrite G;apply Other;destruct B as [->| ->];discriminate. }
+ { intros g B;rewrite G;apply Other;destruct B as [->| ->];discriminate. }
  destruct (prefix_rows a code u Prefix CodeU Lo Hi ltac:(rewrite Ptrs by auto;apply Buffers;auto)
    ltac:(rewrite Ptrs by auto;apply Buffers;auto) IVEnd) as (v & PrefixRun & End & F & Rows & Keep).
  destruct F as [Gv [Mv [Kv _]]].
- assert (CodeV:loaded v a code) by (intros i I;unfold byte;rewrite Mv;apply CodeU,I).
+ assert (CodeV:loaded v a code) by (intros i I;rewrite Mv;apply CodeU,I).
  pose proof (counters_run a code v Zeros CodeV Lo Hi End) as Zero.
  set(exec_ok:=within a (Z.of_nat(length code))).
  assert (Weaken:forall small n x y,(forall b,small b=true -> reads s table b=true) ->
@@ -190,11 +190,11 @@ Proof.
  - split;[reflexivity|].
    assert (Regs:forall g,g<>R8 -> g<>RSI -> reg (counters a v) g=reg m g).
    { intros g A B;unfold counters,clear;repeat first [rewrite reg_with_pc|rewrite reg_set_flags|
-       rewrite reg_set_reg_other by congruence];unfold reg;now rewrite Gv,G. }
-   assert (Frame:mem (counters a v)=mem m) by (change (mem v=mem m);now rewrite Mv,M).
+       rewrite reg_set_reg_other by congruence];now rewrite Gv,G. }
+   assert (Frame:forall x,byte (counters a v) x=byte m x) by (intro x;change (byte v x=byte m x);now rewrite Mv,M).
    assert (Original:forall g i j,(g=RSI \/ g=RDX) -> (i<8)%nat -> (j<4)%nat ->
      vload u (reg u g+pdisp i) j=vload s (reg s g+pdisp i) j).
-   { intros g i j B I J;rewrite Ptrs by exact B;unfold vload;rewrite (load_mem_eq _ _ _ _ M);apply load_ext.
+   { intros g i j B I J;rewrite Ptrs by exact B;unfold vload;rewrite (load_ext _ _ _ _ (fun _ _=>M _));apply load_ext.
      intros b Bound;apply Outside;destruct (Buffers g B) as [_ Disj];
        unfold CoreSetup.stack,CoreSetup.bp,pdisp in *;
        pose proof(Z.mod_pos_bound (reg s RSP-8) 64 ltac:(lia));destruct Disj;lia. }
@@ -205,13 +205,13 @@ Proof.
    + rewrite Regs by discriminate;exact Lengths.
    + intros g B P N L SI E;rewrite Regs by assumption;apply Other;assumption.
    + unfold counters,clear;autorewrite with reads;split;reflexivity.
-   + change (kmasks v=kmasks s);now rewrite Kv,K.
+   + intros k j;change (kbit v k j=kbit s k j);rewrite Kv,K;apply Masks.
    + intros i j I J;change (lane v (16+i)%nat j=iv_word i);rewrite Keep by lia;apply Words;assumption.
    + intros i j I J;change (lane v (8+i)%nat j=prefix_word s i j);rewrite Rows by assumption.
      unfold prefix_word;destruct (j<?4)%nat eqn:B.
      * apply Original;auto;now apply Nat.ltb_lt.
      * apply Original;auto;apply Nat.mod_upper_bound;lia.
-   + intros;unfold CoreSetup.saved_word;rewrite (load_mem_eq _ _ _ _ Frame);apply Lens;assumption.
-   + rewrite (load_mem_eq _ _ _ _ Frame);exact Saved.
-   + intros x X Y;unfold byte;rewrite Frame;apply Outside;assumption.
+   + intros;unfold CoreSetup.saved_word;rewrite (load_ext _ _ _ _ (fun _ _=>Frame _));apply Lens;assumption.
+   + rewrite (load_ext _ _ _ _ (fun _ _=>Frame _));exact Saved.
+   + intros x X Y;rewrite Frame;apply Outside;assumption.
 Qed.

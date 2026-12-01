@@ -13,12 +13,7 @@ Module I := IndexedLoad.
 Module X := IndexedLoads.
 Local Notation g := ProgramLayout.gpr_nat.
 
-Definition instruction op := hd RET (I.core_of op).
-Lemma singleton op : I.core_of op=[instruction op].
-Proof. destruct op;reflexivity. Qed.
-Lemma encoding op : I.encode op=encode (instruction op).
-Proof. unfold I.encode;rewrite singleton;cbn [flat_map];apply app_nil_r. Qed.
-Definition checked op := I.valid op && valid (instruction op).
+Definition checked op := I.valid op && valid op.
 
 Definition flag_value e st := match X.zf st with
  | X.Incoming => LinkedCalls.flag e | X.Undefined => None
@@ -69,7 +64,7 @@ Proof.
  destruct (r=?d)%nat;[apply New|apply V];exact J.
 Qed.
 
-Definition unchanged c t := State.mem t=State.mem c /\ kmasks t=kmasks c.
+Definition unchanged c t := (forall a,byte t a=byte c a) /\ forall k j,kbit t k j=kbit c k j.
 
 Ltac begin_op :=
   eexists;split;[reflexivity|split;[reflexivity|split;[split;reflexivity|]]];
@@ -85,77 +80,81 @@ Proof.
 Qed.
 
 Lemma operation e st c next op pol : agrees e st c -> I.valid op=true ->
- exists t,exec pol (instruction op) next c=Some t /\ State.pc t=next /\
+ exists t,exec pol op next c=Some t /\ rip t=w64 next /\
    unchanged c t /\ agrees e (X.step st op) t.
 Proof.
  intros A Good. pose proof (gprs_match _ _ _ A) as G. pose proof (lanes_match _ _ _ A) as V.
- destruct op as [d i|d addr|hi d a b|d a b imm|two addr| |n|d imm|imm| |imm|addr|d addr|d addr|d r addr hi].
- - cbn [I.valid] in Good. repeat rewrite andb_true_iff in Good. destruct Good as [[[D I'] _] _].
-   apply Nat.ltb_lt in D,I'. begin_op. apply (gpr_plain e st c); [exact A|now apply gn_gpr_nat|].
+ apply I.valid_shape in Good.
+ destruct Good as [d i Good|d addr Good|hi d a b Good|d a b imm Good|two addr Good| |n Good|d imm Good|imm Good|
+   |imm Good|addr Good|d addr Good|d addr Good|d r addr hi Good].
+ - repeat rewrite andb_true_iff in Good. destruct Good as [[[D I'] _] _].
+   apply Nat.ltb_lt in D,I'. begin_op. rewrite X.step_LeaTwice by assumption.
+   apply (gpr_plain e st c); [exact A|now apply gn_gpr_nat|].
    unfold ea;cbn [scale_factor disp_value X.eval]. rewrite w64_idem,!G,!gn_gpr_nat by assumption.
    rewrite Z.add_0_r. f_equal. ring.
  - apply andb_true_iff in Good as [D Addr]. apply Nat.ltb_lt in D. begin_op.
-   eapply (gpr_plain e st c);[exact A|now apply gn_gpr_nat|]. cbn [X.eval instruction I.core_of hd tuple].
+   rewrite X.step_LoadG by auto using I.addr_base.
+   eapply (gpr_plain e st c);[exact A|now apply gn_gpr_nat|]. cbn [X.eval I.LoadG tuple].
    rewrite (address_value _ _ _ 1 next addr A Addr ltac:(lia)),w64_small by apply load8_range.
    apply (load_value _ _ _ _ _ A).
- - destruct hi;begin_op;apply (vector_update e st c);[exact A| |exact A|];
+ - rewrite X.step_UnpackWords. destruct hi;begin_op;apply (vector_update e st c);[exact A| |exact A|];
      intros j J;rewrite VectorSim.masked0;cbn [vbin_lane vsrc_value Packed.unpack_source];
      destruct (Nat.even j);rewrite w64_small by apply w64_range;rewrite ?Nat.add_0_r;apply V;
      pose proof (IndexedRegisterWords.unpack_range true j J) as Bound;change (2*(j/2)+1<8)%nat in Bound;lia.
- - begin_op. apply (vector_update e st c);[exact A|]. intros j J.
+ - begin_op. rewrite X.step_ShuffleWords. apply (vector_update e st c);[exact A|]. intros j J.
    rewrite w64_small by apply w64_range. cbn [Packed.shuffle_source].
    rewrite Nat2Z.id. destruct (j/2<?2)%nat; apply V,IndexedRegisterWords.shuffle_range.
- - begin_op. apply (gpr_plain e st c);[exact A|reflexivity|]. cbn [X.eval instruction I.core_of hd tuple].
+ - begin_op. rewrite X.step_MovZX by now apply I.addr_base.
+   apply (gpr_plain e st c);[exact A|reflexivity|]. cbn [X.eval I.MovZX tuple].
    rewrite (address_value _ _ _ 1 next addr A Good ltac:(lia)).
    destruct two;rewrite w64_small by (pose proof (load_range 2 c (X.eval e (X.effective (X.gp st) addr)));
      pose proof (load_range 1 c (X.eval e (X.effective (X.gp st) addr)));lia);apply (load_value _ _ _ _ _ A).
  - begin_op. apply (gpr_plain e st c);[exact A|reflexivity|]. cbn [X.eval width_bits]. unfold trunc.
    rewrite w64_small by apply mod32_word. rewrite G. reflexivity.
- - cbn [I.valid] in Good. apply andb_true_iff in Good as [Pos Small]. apply Nat.ltb_lt in Pos,Small.
-   unfold instruction; cbn [I.core_of hd exec width_bits].
+ - apply andb_true_iff in Good as [Pos Small]. apply Nat.ltb_lt in Pos,Small.
+   rewrite X.step_ShrR11d. unfold I.ShrR11d; cbn [exec width_bits].
    rewrite (Z.mod_small (Z.of_nat n) 32) by lia. rewrite (proj2 (Z.eqb_neq (Z.of_nat n) 0) ltac:(lia)).
    begin_op. apply (gpr_update e st c);[exact A|reflexivity| |];cbn [flag_value X.zf X.eval flag_le];
      unfold trunc;rewrite ?w64_small by apply mod32_word;rewrite G;reflexivity.
  - apply andb_true_iff in Good as [Good _]. apply andb_true_iff in Good as [D _]. apply Nat.ltb_lt in D.
-   begin_op. apply (gpr_update e st c);[exact A|now apply gn_gpr_nat| |];cbn [width_bits X.eval flag_value X.zf flag_le instruction I.core_of hd tuple];
+   begin_op. rewrite X.step_And32 by exact D.
+   apply (gpr_update e st c);[exact A|now apply gn_gpr_nat| |];cbn [width_bits X.eval flag_value X.zf flag_le];
      rewrite ?w64_small by apply mod32_word;rewrite G,gn_gpr_nat by exact D;reflexivity.
- - begin_op. apply (gpr_update e st c);[exact A|reflexivity| |];cbn [width_bits X.eval flag_value X.zf flag_le instruction I.core_of hd tuple];
+ - begin_op. apply (gpr_update e st c);[exact A|reflexivity| |];cbn [width_bits X.eval flag_value X.zf flag_le];
      rewrite ?w64_small by apply mod32_word;rewrite G;reflexivity.
- - begin_op. apply (gpr_update e st c);[exact A|reflexivity| |];cbn [width_bits X.eval flag_value X.zf flag_le instruction I.core_of hd tuple];
+ - begin_op. apply (gpr_update e st c);[exact A|reflexivity| |];cbn [width_bits X.eval flag_value X.zf flag_le];
      rewrite ?w64_small by apply mod32_word;rewrite !G;reflexivity.
  - begin_op. apply (gpr_update e st c);[exact A|reflexivity| |exact Logic.I].
    cbn [X.eval width_bits]. unfold trunc. rewrite w64_small by apply mod32_word. now rewrite G.
- - begin_op. apply (gpr_update e st c);[exact A|reflexivity| |];cbn [width_bits X.eval flag_value X.zf flag_le instruction I.core_of hd tuple];
+ - begin_op. rewrite X.step_AddRax by now apply I.addr_base.
+   apply (gpr_update e st c);[exact A|reflexivity| |];cbn [width_bits X.eval flag_value X.zf flag_le I.AddRax tuple];
      rewrite (address_value _ _ _ 1 next addr A Good ltac:(lia));
      rewrite ?w64_idem,(Z.mod_small (reg c RAX)) by apply reg_range;
      rewrite (Z.mod_small (load 8 c _)) by apply load8_range;rewrite G,(load_value _ _ _ _ _ A);unfold w64;rewrite ?Z.mod_mod by lia;reflexivity.
- - apply andb_true_iff in Good as [_ Addr]. begin_op. apply (vector_update e st c);[exact A|].
-   intros j J. cbn [X.eval instruction I.core_of hd tuple]. destruct (j<?4)%nat;[|reflexivity].
-   unfold vload. cbn [instruction I.core_of hd tuple]. rewrite (address_value _ _ _ 1 next addr A Addr ltac:(lia)),w64_small by apply load8_range.
+ - apply andb_true_iff in Good as [_ Addr]. begin_op. rewrite X.step_LoadY by now apply I.addr_base.
+   apply (vector_update e st c);[exact A|].
+   intros j J. cbn [X.eval I.LoadY tuple]. destruct (j<?4)%nat;[|reflexivity].
+   unfold vload. rewrite (address_value _ _ _ 1 next addr A Addr ltac:(lia)),w64_small by apply load8_range.
    apply (load_value _ _ _ _ _ A).
- - apply andb_true_iff in Good as [_ Addr]. begin_op. apply (vector_update e st c);[exact A|].
-   intros j J. rewrite VectorSim.masked0. cbn [vsrc_value X.eval instruction I.core_of hd tuple]. unfold vload.
+ - apply andb_true_iff in Good as [_ Addr]. begin_op. rewrite X.step_LoadZ by now apply I.addr_base.
+   apply (vector_update e st c);[exact A|].
+   intros j J. rewrite VectorSim.masked0. cbn [vsrc_value X.eval I.LoadZ tuple]. unfold vload.
    rewrite (address_value _ _ _ 64 next addr A Addr ltac:(lia)),w64_small by apply load8_range.
    apply (load_value _ _ _ _ _ A).
- - apply andb_true_iff in Good as [_ Addr]. begin_op. apply (vector_update e st c);[exact A|].
+ - apply andb_true_iff in Good as [_ Addr]. begin_op. rewrite X.step_InsertY by now apply I.addr_base.
+   apply (vector_update e st c);[exact A|].
    intros j J. destruct hi;cbn [Z.eqb];destruct (4<=?j)%nat;cbn [Bool.eqb X.eval];
      try (rewrite w64_small by apply w64_range;apply V,J);
-     unfold vload;cbn [instruction I.core_of hd tuple];rewrite (address_value _ _ _ 32 next addr A Addr ltac:(lia)),w64_small by apply load8_range;
+     unfold vload;cbn [I.InsertY tuple];rewrite (address_value _ _ _ 32 next addr A Addr ltac:(lia)),w64_small by apply load8_range;
      apply (load_value _ _ _ _ _ A).
 Qed.
 
 From Machine.core.theory Require StraightLine.
 
-Lemma bytes_encode ops : StraightLine.bytes instruction ops=flat_map I.encode ops.
-Proof.
-  induction ops as [|x xs IH];cbn [StraightLine.bytes flat_map];[reflexivity|].
-  rewrite encoding;f_equal;exact IH.
-Qed.
-
 (* Track an incoming carry flag through an indexed load or transpose. An
    integer ALU operation can replace CF before the caller resumes. *)
 Definition keeps_carry op := match op with
- | I.ShrR11d _ | I.And32 _ _ | I.XorEax _ | I.OrEaxR11d | I.ImulEax _ | I.AddRax _ => false
+ | SHIFT _ _ _ _ | ALUri _ _ _ _ _ | ALUrr _ _ _ _ | IMUL3 _ _ _ _ _ | ALUrm _ _ _ _ => false
  | _ => true end.
 Definition carry_after ops (carry:option bool) := match carry with
  | None=>None | Some b=>if forallb keeps_carry ops then Some b else None end.
@@ -163,11 +162,11 @@ Definition carry_after ops (carry:option bool) := match carry with
 Lemma carry_kept ops carry : forallb keeps_carry ops=true -> carry_after ops carry=carry.
 Proof. intro H;destruct carry;unfold carry_after;now rewrite ?H. Qed.
 
-Lemma carry_step op pol next s u : keeps_carry op=true ->
-  exec pol (instruction op) next s=Some u -> cf u=cf s.
+Lemma carry_step op pol next s u : I.valid op=true -> keeps_carry op=true ->
+  exec pol op next s=Some u -> cf u=cf s.
 Proof.
-  destruct op;cbn [keeps_carry];intros Keep H;try discriminate Keep.
-  all: try (destruct high);cbn [instruction I.core_of hd exec] in H;injection H as <-;reflexivity.
+  intro Good;apply I.valid_shape in Good;destruct Good;intros Keep Run;try discriminate Keep.
+  all: injection Run as <-;reflexivity.
 Qed.
 
 (* The symbolic register file and its incoming-memory expressions describe
@@ -187,7 +186,6 @@ Proof.
     - apply (rd_vec _ _ _ _ W R).
     - exact (rel_zf _ _ _ _ R).
     - apply (rd_mem _ _ _ _ W R). }
-  rewrite <-bytes_encode in Map,Hi |- *.
   set (keep:=forallb keeps_carry ops).
   set (accept:=fun op=>checked op && (negb keep || keeps_carry op)).
   assert (Selected:forallb accept ops=true).
@@ -195,14 +193,14 @@ Proof.
     rewrite (proj1 (forallb_forall _ _) Check op InOp);cbn.
     destruct keep eqn:All;[|reflexivity];exact (proj1 (forallb_forall _ _) All op InOp). }
   set (frame:=fun first last=>unchanged first last /\ (keep=true -> cf last=cf first)).
-  destruct (StraightLine.read_only instruction X.step (agrees e) frame accept pol
+  destruct (StraightLine.read_only (fun i=>i) X.step (agrees e) frame accept pol
     ltac:(intro;repeat split;reflexivity)
     ltac:(intros ? ? ? [[M K] F] [[N L] H];split;[split;congruence|intro B;now rewrite (H B),(F B)])
     ltac:(intros x H;apply andb_true_iff in H as [Good _];apply andb_true_iff in Good;exact (proj2 Good))
     ltac:(intros x st u next H A;apply andb_true_iff in H as [Good Flag];apply andb_true_iff in Good as [V _];
       destruct (operation e st u next x pol A V) as [t [Exec [PC [F T]]]];
       exists t;split;[exact Exec|split;[exact PC|split;[exact (proj1 F)|split;[|exact T]]]];
-      split;[exact F|intro E;rewrite E in Flag;exact (carry_step _ _ _ _ _ Flag Exec)])
+      split;[exact F|intro E;rewrite E in Flag;exact (carry_step _ _ _ _ _ V Flag Exec)])
     ops X.initial c a Selected Start Map Lo Hi At) as [t [Run [[F CF] [PC End]]]].
   exists t;split;[exact Run|split;[exact F|split;[exact PC|]]].
   destruct End as [G V Z M]. constructor.
@@ -214,5 +212,5 @@ Proof.
   - unfold carry_after;fold keep. destruct carry as [b|];[destruct keep eqn:K|];try exact Logic.I.
     rewrite (CF eq_refl);exact (rel_cf _ _ _ _ R).
   - intro h;rewrite M;apply eq_sym,Z.mod_small,(proj2 (proj2 W)).
-  - destruct F as [_ K]. intro k;intro j;unfold kbit;rewrite K;exact (rel_k _ _ _ _ R k j).
+  - destruct F as [_ K]. intro k;intro j;rewrite K;exact (rel_k _ _ _ _ R k j).
 Qed.

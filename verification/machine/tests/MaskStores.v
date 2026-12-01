@@ -5,7 +5,7 @@ Import ListNotations. Local Open Scope Z_scope.
 
 (* A call after a vector spill must push its own relocated continuation.
    The helper clears EAX and returns. The outer frame then restores RBP. *)
-Local Definition code:=map Op [PushBP;SetBP;SubSP 64;Vector (2%nat,Add 0 1);
+Local Definition code:=map Op [PushBP;SetBP;SubSP 64;Vector (Add 2 0 1);
  MaskTrace.Store 2 4 0;Call 5;RestoreSP;PopBP;Return;ZeroEax;Return].
 Local Definition t:=program_writes 11 80 0 code 3.
 Local Definition input (_ _:nat) (_:nat):=0.

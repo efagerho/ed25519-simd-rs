@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Decode Step Access.
-From Machine.core.theory Require Import Basics Program RoundTrip.
+From Machine.core.theory Require Import Basics Program RoundTrip Runs.
 From Machine.core.theory Require Policy.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -50,17 +50,6 @@ Proof.
    - apply decode_encode,V.
    - apply (proj2 (encode_length _ V)). }
  rewrite D,Perm,PC;reflexivity.
-Qed.
-
-
-Theorem run_prefix p writes n : forall m s t, Access.run p writes (n+S m) s=Some t ->
- exists u v,Access.run p writes n s=Some u /\ Access.step p writes u=Some v /\ Access.run p writes m v=Some t.
-Proof.
- induction n;intros m s t Run.
- - cbn [Nat.add Access.run] in Run;destruct (Access.step p writes s) as [u|] eqn:One;[|discriminate].
-   exists s,u;auto.
- - cbn [Nat.add Access.run] in Run;destruct (Access.step p writes s) as [u|] eqn:One;[|discriminate].
-   destruct (IHn m u t Run) as [v [w [Prefix Tail]]];exists v,w;split;[cbn [Access.run];now rewrite One|exact Tail].
 Qed.
 
 Definition within base size x := (base <=? x) && (x <? base+size).
@@ -153,7 +142,7 @@ Proof.
      - apply forallb_forall. intros [base width] I;exact (Data _ _ I). }
    cbn [length Access.run]. rewrite (checked_encoded _ _ _ _ _ _ V Map PC OK);fold next;rewrite One.
    apply IH;[exact Tail| |unfold next;lia|unfold next;lia|].
-   + pose proof (loaded_suffix _ _ _ _ Map) as Suf. intros j J;unfold next,byte.
+   + pose proof (loaded_suffix _ _ _ _ Map) as Suf. intros j J;unfold next.
      rewrite (Policy.exec_confined _ _ _ _ _ One).
      * exact (Suf j J).
      * rewrite <-Z.add_assoc,<-Nat2Z.inj_add. apply Perm. rewrite length_app;lia.
@@ -241,16 +230,15 @@ Corollary run_weaken_reads exec_ok small large writes n :
  Access.run (Permissions exec_ok large) writes n s=Some t.
 Proof. intros Sub;apply run_weaken_permissions;auto. Qed.
 
-Lemma run_add p writes n : forall m s,Access.run p writes (n+m) s=
+Lemma run_add p writes n m s : Access.run p writes (n+m) s=
  match Access.run p writes n s with Some u=>Access.run p writes m u | None=>None end.
-Proof.
- induction n;intros m s;[reflexivity|]. cbn [Nat.add Access.run].
- destruct (Access.step p writes s);[apply IHn|reflexivity].
-Qed.
-
+Proof. exact (iterate_add (Access.step p writes) n m s). Qed.
 Lemma run_append p writes n m s u t : Access.run p writes n s=Some u ->
  Access.run p writes m u=Some t -> Access.run p writes (n+m) s=Some t.
-Proof. intros Prefix Tail;now rewrite run_add,Prefix. Qed.
+Proof. exact (iterate_append (Access.step p writes) n m s u t). Qed.
+Lemma run_prefix p writes k n s t : Access.run p writes (k+n) s=Some t ->
+ exists u,Access.run p writes k s=Some u /\ Access.run p writes n u=Some t.
+Proof. exact (iterate_prefix (Access.step p writes) k n s t). Qed.
 
 (* Compose procedures that were checked against different code and data
    regions. Both runs keep their original instruction counts and shared CPU. *)

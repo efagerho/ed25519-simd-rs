@@ -1,12 +1,14 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.WordSemantics sym.regions.WordBounds
  sym.cursors.ScalarBytes sym.cursors.StoreInstructions sym.cursors.MappedFetch sym.cursors.InstructionRoute core.theory.Alignment sym.regions.ByteMemory core.theory.WriteTrace.
+From Machine.core Require State Instr.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* PUSH RBP; MOV RBP,RSP; PUSH RBX,R12,R13,R14,R15. Offsets are relative
    to the address where the caller found this sequence in the linked text. *)
-Definition pushes:list line:=[(0,1%nat,SaveG 5);(1,3%nat,CopyG 5 4);
- (4,1%nat,SaveG 3);(5,2%nat,SaveG 12);(7,2%nat,SaveG 13);(9,2%nat,SaveG 14);(11,2%nat,SaveG 15)].
+Definition pushes:list line:=[(0,1%nat,Instr.PUSH State.RBP);(1,3%nat,Instr.MOVrr Instr.W64 State.RBP State.RSP);
+ (4,1%nat,Instr.PUSH State.RBX);(5,2%nat,Instr.PUSH State.R12);(7,2%nat,Instr.PUSH State.R13);
+ (9,2%nat,Instr.PUSH State.R14);(11,2%nat,Instr.PUSH State.R15)].
 Definition stores origin top (rs:nat->Z):=[
  qword (word(origin+0)) (top-8) (rs 5%nat);qword (word(origin+4)) (top-16) (rs 3%nat);
  qword (word(origin+5)) (top-24) (rs 12%nat);qword (word(origin+7)) (top-32) (rs 13%nat);
@@ -23,7 +25,7 @@ Lemma save text origin s c top : linked text pushes -> regs s 4%nat=top -> 48<=t
  (forall r,r<>4%nat -> r<>5%nat -> regs u r=regs s r).
 Proof.
  intros Code SP Fit;eexists;split.
- - apply (InstructionRoute.checked _ _ _ Code);cbn [pushes follow loc cf cpu_state step option_map app snd caller_stores caller_step apply_stack stack_step result_regs result_mem target_ip with_words
+ - apply (InstructionRoute.checked _ _ _ Code);cbn [pushes follow loc cf cpu_state step option_map app with_words
     push push_words set set_regs regs mem put Nat.eqb];rewrite SP.
    repeat match goal with |-context[word ?x]=>rewrite (word_fits x ltac:(unfold word64 in *;lia)) end.
    replace (top-8-8) with (top-16) by ring;replace (top-16-8) with (top-24) by ring;
@@ -33,7 +35,8 @@ Proof.
    intros r S B;destruct r as [|[|[|[|[|[|r]]]]]];congruence || reflexivity.
 Qed.
 
-Definition allocation bytes:list line:=[(13,4%nat,AndImmediate 4 (-64));(17,7%nat,Sub64 4 bytes)].
+Definition allocation bytes:list line:=[(13,4%nat,Instr.ALUri Instr.And Instr.W64 State.RSP (-64) Instr.Imm8);
+ (17,7%nat,Instr.ALUri Instr.Sub Instr.W64 State.RSP bytes Instr.Imm32)].
 Definition bottom top bytes:=top-48-(top-48) mod 64-bytes.
 Lemma allocate text origin s c top bytes : linked text (allocation bytes) -> regs s 4%nat=top-48 ->
  0<=bytes -> bytes+112<=top<2^64 -> exists u flags,

@@ -85,7 +85,7 @@ Proof.
   { apply one_image; [exact Load|exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Place))))))]. }
   destruct (RegionABI.call p abi_layout loc (policy loc) mapped raw (writable_byte loc)
     initial final after s _ _ Cert Out (rows _ _ Place) (fun a H=>H) (slots _ _ Place)
-    (align_free _ No loc) (buffers_allow _ _ _ _) Im
+    (fun fuel=>align_free _ No loc _ fuel _) (buffers_allow _ _ _ _) Im
     ltac:(change (rip s = w64 (rip s+0));rewrite Z.add_0_r;symmetry;apply w64_idem)
     eq_refl (fun g=>known_value loc _ _ (Reg (gn g))) M Call) as [k [t [Run [Back Bytes]]]].
   exists k,t. split.

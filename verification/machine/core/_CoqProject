@@ -8,6 +8,7 @@ Step.v
 Access.v
 theory/Alignment.v
 theory/Basics.v
+theory/Runs.v
 theory/RoundTrip.v
 theory/Policy.v
 theory/Program.v
@@ -20,7 +21,7 @@ theory/Calls.v
 theory/StraightLine.v
 theory/LocatedBlock.v
 theory/Octets.v
-theory/Access.v
+theory/Permissions.v
 theory/Search.v
 theory/BlockAccess.v
 theory/BranchTree.v
@@ -28,17 +29,12 @@ theory/RegisterCalls.v
 theory/GuardedRun.v
 theory/BitWords.v
 theory/ReadDependence.v
-theory/VectorRows.v
-theory/VectorSpill.v
-theory/FrameEnter.v
-theory/FrameReturn.v
-theory/MaskBranch.v
 theory/MaskedStore.v
 
 theory/ByteRanges.v
-theory/RegisterSpill.v
 theory/StackFrame.v
 theory/SysV.v
 theory/WriteTrace.v
 theory/RowWrites.v
 theory/StoreEvents.v
+theory/Symbolic.v

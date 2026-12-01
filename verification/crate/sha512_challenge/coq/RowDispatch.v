@@ -3,7 +3,7 @@
    byte-masked row from the actual remaining length. *)
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions.
 Module Guard:=Machine.core.Access.
 From Ed25519Simd.Sha512Challenge Require Image CoreTail CoreRows RowFrame.
 Import ListNotations. Local Open Scope Z_scope.
@@ -32,7 +32,7 @@ Definition after_test stage j s length offset :=
  | Pointer=>if reg s RCX <? 64 then fall Pointer j else target Pointer j
  end.
 Definition read_base stage s j := address s (match stage with Length=>R11|Pointer=>R9 end) j.
-Definition same_inputs s t := mem t=mem s /\ vecs t=vecs s /\
+Definition same_inputs s t := (forall a,byte t a=byte s a) /\ (forall z j,lane t z j=lane s z j) /\
  reg t R8=reg s R8 /\ reg t R9=reg s R9 /\ reg t R11=reg s R11.
 Definition stored_count stage s j :=
  match stage with Length=>w64(row_length s j-reg s R8) | Pointer=>reg s RCX end.
@@ -240,8 +240,8 @@ Proof.
      by (eapply run_append;eassumption).
    assert (B:CoreTail.base v=msg s j).
    { unfold CoreTail.base,msg. rewrite Source,Offset,Off. unfold stored_pointer,row_pointer.
-     rewrite Addr,(load_mem_eq 8 u s _ M);reflexivity. }
-   assert (Memory:mem v=mem s) by congruence.
+     rewrite Addr,(load_ext 8 u s _ (fun _ _=>M _));reflexivity. }
+   assert (Memory:forall a,byte v a=byte s a) by (intro;now rewrite Mv,M).
    assert (Zr:0<=r<2^64) by (pose proof (load8_range s (address s R11 j));pose proof (reg_range s R8);
      unfold r;unfold row_length in Live |- *;lia).
    change (reg u RCX=w64 r) in Count. rewrite w64_small in Count by exact Zr.
@@ -252,7 +252,7 @@ Proof.
    destruct (Z.ltb_spec r 64) as [Short|Long].
    + assert (Used:used s j=r) by (unfold used;fold r;lia).
      destruct (Tail origin j v r J MapV Lo Hi There CountV ltac:(lia) ltac:(rewrite B,<-Used;exact MessageFit)
-       ltac:(intros i I;unfold vbyte,lane;rewrite Vv,V;apply Marker,I)) as [out [Body [ExitPC [Fbody Bytes]]]].
+       ltac:(intros i I;unfold vbyte;rewrite Vv,V;apply Marker,I)) as [out [Body [ExitPC [Fbody Bytes]]]].
      assert (Finish:Guard.run (permissions code origin (reads s j)) CoreTail.no_stores 7 v=Some out).
      { eapply run_weaken_reads;[|exact Body]. intros x H;apply Reader;now rewrite Used,<-B. }
      destruct (jump code origin (reads s j) true j out Exit J (loaded_after _ _ _ _ _ _ Finish MapV) Lo Hi
@@ -260,7 +260,7 @@ Proof.
      exists ((3+3)+(7+1))%nat,t;split;[eapply run_append;[exact Start|eapply run_append;eassumption]|].
      split;[exact Stop|]. split;[eauto 5 using RowFrame.compose|]. intros i I;rewrite Copy,Bytes by exact I.
      unfold CoreTail.row_byte,row;fold r;rewrite (proj2 (Z.ltb_ge r 0) ltac:(lia)),(proj2 (Z.ltb_lt r 64) Short),B.
-     unfold byte;now rewrite Memory.
+     now rewrite Memory.
    + assert (Used:used s j=64) by (unfold used;fold r;lia).
      assert (Fit:CoreTail.base v+64<=2^64) by (rewrite B;now rewrite Used in MessageFit).
      destruct (Bodies CoreRows.Full origin j v J MapV Lo Hi There Fit) as [out [Body [ExitPC [Fbody Bytes]]]].
@@ -271,7 +271,7 @@ Proof.
      exists ((3+3)+(1+1))%nat,t;split;[eapply run_append;[exact Start|eapply run_append;eassumption]|].
      split;[exact Stop|]. split;[eauto 5 using RowFrame.compose|]. intros i I;rewrite Copy,Bytes by exact I.
      unfold CoreRows.output,row;fold r;rewrite (proj2 (Z.ltb_ge r 0) ltac:(lia)),(proj2 (Z.ltb_ge r 64) Long),B.
-     unfold byte;now rewrite Memory.
+     now rewrite Memory.
 Qed.
 
 From Coq Require Import Strings.Byte.

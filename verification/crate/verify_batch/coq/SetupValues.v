@@ -13,8 +13,8 @@ From Ed25519Simd.VerifyBatch Require DecoderProduct DecoderFrame NativeWords Fie
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition carry_code:list Instructions.instruction:=
- flat_map (fun i=>[((10+i)%nat,Shr i 51);(i,And i 29)]) (seq 0 5)++
- [(0%nat,Madd false 14 28)]++map (fun i=>(i,Add i (9+i))) (seq 1 4).
+ flat_map (fun i=>[Shr (10+i) i 51;And i i 29]) (seq 0 5)++
+ [Madd 0 false 14 28]++map (fun i=>Add i i (9+i)) (seq 1 4).
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
@@ -25,7 +25,7 @@ Proof.
  assert (Code:DecoderKernel.body DecoderKernel.Carry=carry_code) by (vm_compute;reflexivity).
  intros R K M i I;rewrite Code;destruct i as [|[|[|[|[|i]]]]];try lia;
  cbv beta iota zeta delta [carry_code seq flat_map map app Instructions.run fold_left
-   put Nat.eqb bits reduced Nat.add];rewrite ?K,?M,!R by lia;reflexivity.
+   put Nat.eqb bits operand_bits Instructions.destination Step.vbin_lane Instructions.Shr Instructions.And Instructions.Madd Instructions.madd Instructions.Add reduced Nat.add];rewrite ?K,?M,!R by lia;reflexivity.
 Qed.
 
 Section Setup.

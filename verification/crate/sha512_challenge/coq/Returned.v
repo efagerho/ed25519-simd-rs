@@ -2,8 +2,9 @@
    actually present at RET, including digests published on earlier blocks. *)
 From Coq Require Import List ZArith NArith Bool Strings.Byte Lia.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access BlockWalk.
-From Machine.core.theory Require Policy BitWords FrameReturn.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
+From Machine.core.theory Require Policy BitWords.
+From Ed25519Simd.Sha512Challenge Require FrameReturn.
 From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec Facts.
 From Ed25519Simd.Sha512Challenge Require Frame CoreSetup CoreTail Output Lanes Loader CallFrame Stream Published LoopControl CompressBlock.
@@ -64,5 +65,5 @@ Proof.
  - eapply (all_written entry (S b) t).
    + intros j J;specialize (Bits j ltac:(lia));rewrite (proj2(Mask j)),(proj2(Nat.ltb_lt j 8) J) in Bits.
      cbn [andb] in Bits;apply Nat.ltb_ge in Bits;lia.
-   + apply (Published.preserved _ _ _ _ Done);intros;unfold byte;now rewrite Mem.
+   + apply (Published.preserved _ _ _ _ Done);intros;apply Mem.
 Qed.

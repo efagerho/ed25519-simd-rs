@@ -34,8 +34,8 @@ Definition live_read (sq:bool) base d :=
  negb sq && Nat.eqb base 8 && (0 <=? d) && (d <? 640) && (d mod 64 =? 0).
 Definition check_dependencies sq code :=
  forallb (agreement (live_read sq) code live_input) (seq 0 10) &&
- forallb (fun ins => negb (Nat.eqb (fst ins) 28)) code &&
- forallb (fun ins => negb (Nat.eqb (fst ins) 29)) code.
+ forallb (fun ins => negb (Nat.eqb (destination ins) 28)) code &&
+ forallb (fun ins => negb (Nat.eqb (destination ins) 29)) code.
 Theorem kernel_dependencies :
  check_dependencies true square_code = true /\ check_dependencies false multiply_code = true.
 Proof. split; vm_compute; reflexivity. Qed.

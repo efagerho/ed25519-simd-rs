@@ -2,7 +2,7 @@
    word to a final lane. Check the public byte equation on the core. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Program Access.
+From Machine.core.theory Require Import Basics Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import Audit.
 From Ed25519Simd.Sha512Challenge Require CoreTranspose CoreTail Transpose.
 From Mutations Require Import ShaImage.
@@ -40,7 +40,7 @@ Qed.
 
 Theorem rejected_by_transposed_bytes : ~component_facts pc code ro literal.
 Proof.
- destruct (mapped initial eq_refl) as [M L]. apply (byte_verdict _ _ _ _ initial);try assumption.
+ destruct (mapped initial octet) as [M L]. apply (byte_verdict _ _ _ _ initial);try assumption.
  - vm_compute;discriminate.
  - vm_compute;discriminate.
  - vm_compute;discriminate.

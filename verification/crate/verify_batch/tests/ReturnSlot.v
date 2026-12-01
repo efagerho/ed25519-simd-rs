@@ -75,7 +75,7 @@ Proof.
  clear Route Part L;do 14 (destruct n as [|n];[shelve|]);[lia|..]. Unshelve.
  all: cbn [Prologue.saves_and_setup firstn follow step loc cpu_state ScalarBytes.cf option_map];rewrite ?NZ;
    cbn [with_zf flag];rewrite ?NZ;cbn [follow loc cpu_state ScalarBytes.cf option_map];do 2 eexists;split;[reflexivity|].
- all: cbn [cpu_state with_zf set set_regs regs Instructions.put push push_words with_words caller_step apply_stack stack_step result_regs snd Nat.eqb];
+ all: cbn [cpu_state with_zf set set_regs regs Instructions.put push push_words with_words snd Nat.eqb];
    unfold sp,word64,MemoryGeometry.fits64 in *;change (sp e) with (regs e 4%nat) in *;repeat match goal with |- context[Bits.w64 ?x] => rewrite (Basics.w64_small x) by lia end;lia.
 Qed.
 
@@ -102,7 +102,7 @@ Proof.
    assert (40<Z.of_nat(length symbol_bytes)) by (vm_compute;reflexivity).
    unfold MemoryGeometry.fits64 in Fit;lia. }
  assert (Mapped:Machine.core.theory.Program.loaded mid o symbol_bytes).
- { intros i I;unfold State.byte. rewrite (Policy.run_confined _ _ _ _ Head).
+ { intros i I;rewrite (Policy.run_confined _ _ _ _ Head).
    - exact (Map _ I).
    - destruct (State.writable p _) eqn:V;[|reflexivity]. exfalso;apply (Apart (o+Z.of_nat i));[lia|].
      apply store_policy_spec,V. }

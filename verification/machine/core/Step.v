@@ -63,7 +63,9 @@ Definition vsrc_value (s : state) (n next : Z) (b : vsrc) : nat -> Z :=
   | VMem a => vload s (ea s n next a)
   | VBcst a => fun _ => load 8 s (ea s n next a)
   end.
-Definition enabled (s : state) (k j : nat) : bool := (k =? 0)%nat || kbit s k j.
+(* Opmask register zero selects every element. *)
+Definition selected (k : nat) (bit : bool) : bool := (k =? 0)%nat || bit.
+Definition enabled (s : state) (k j : nat) : bool := selected k (kbit s k j).
 (* Aligned EVEX moves suppress alignment faults when all eight qword lanes
    are disabled. Bits above the vector length do not enable memory access. *)
 Definition any_qword s k := (k =? 0)%nat || existsb (kbit s k) (seq 0 8).
@@ -73,17 +75,17 @@ Definition masked (s : state) (k : nat) (zero : bool) (dst : nat) (f : nat -> Z)
 
 Definition vbin_lane (op : vbin) (old a b : nat -> Z) (j : nat) : Z :=
   match op with
-  | VPADDQ => w64 (a j + b j)
-  | VPSUBQ => w64 (a j - b j)
-  | VPMULLQ => w64 (a j * b j)
+  | VPADDQ => vpaddq (a j) (b j)
+  | VPSUBQ => vpsubq (a j) (b j)
+  | VPMULLQ => vpmullq (a j) (b j)
   | VPXORQ => Z.lxor (a j) (b j)
   | VPANDQ => Z.land (a j) (b j)
   | VPORQ => Z.lor (a j) (b j)
   | VPMINUQ => Z.min (a j) (b j)
   | VPMADD52LUQ => madd52 false (old j) (a j) (b j)
   | VPMADD52HUQ => madd52 true (old j) (a j) (b j)
-  | VPUNPCKLQDQ => (if Nat.even j then a else b) (2 * (j / 2))%nat
-  | VPUNPCKHQDQ => (if Nat.even j then a else b) (2 * (j / 2) + 1)%nat
+  | VPUNPCKLQDQ => let '(source, i) := unpack_source false a b j in source i
+  | VPUNPCKHQDQ => let '(source, i) := unpack_source true a b j in source i
   | VPERMT2Q => let i := a j mod 16 in (if i <? 8 then old else b) (Z.to_nat (i mod 8))
   end.
 
@@ -245,9 +247,7 @@ Definition exec (i : instr) (next : Z) (s : state) : option state :=
             if lft then w64 (Z.shiftl (lane s src j) count) else Z.shiftr (lane s src j) count))
   | VSHUFI64X2 dst a b imm =>
       go (set_vec s dst (fun j =>
-            let block := (j / 2)%nat in
-            lane s (if (block <? 2)%nat then a else b)
-                 (2 * (Z.to_nat imm / 4 ^ block mod 4) + j mod 2)%nat))
+            let '(source, i) := shuffle_source a b (Z.to_nat imm) j in lane s source i))
   | VINSERTI64X4 dst src a imm =>
       let base := at_ a in
       go (set_vec s dst (fun j =>

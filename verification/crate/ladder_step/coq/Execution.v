@@ -37,8 +37,7 @@ Record invariant s : Prop := {
  inv_frame : preserved outside (mem initial)(mem s)
 }.
 
-Local Ltac reg_simpl := cbn [copies set set_regs push pop returning push_words apply_stack stack_step target_ip result_regs result_mem
- with_words advance_rsp stack_top regs mem put Nat.eqb].
+Local Ltac reg_simpl := cbn [copies set set_regs push pop returning push_words with_words advance_rsp stack_top regs mem put Nat.eqb].
 Local Ltac addresses :=
  pose proof(stack_fits _ _ _ _ _ place);pose proof(padding_bounds _ _ _ _ _ place);
  unfold fits64,word64,sp,top in *;lia.
@@ -156,8 +155,10 @@ Proof.
  assert (ReturnWord : word caller = caller) by
    (apply word_fits, read_word_bound; exact (proj2 (proj2 initial_wf))).
  split.
- - unfold epilogue; cbn [runs]; split; [|reflexivity].
-   reg_simpl; unfold stack_top, advance_rsp; reg_simpl.
+ - unfold epilogue.
+   change (caller=word (stack_top (regs (restored s)) (mem (restored s))) /\
+           returning (restored s)=returning (restored s)).
+   split; [|reflexivity]. unfold restored; reg_simpl; unfold stack_top, advance_rsp; reg_simpl.
    rewrite (inv_sp _ I),E1,E2,E3,(word_fits top),Ret,ReturnWord by addresses. reflexivity.
  - split.
    + unfold restored; reg_simpl. rewrite (inv_sp _ I),E1,E2,E3. apply word_fits; addresses.

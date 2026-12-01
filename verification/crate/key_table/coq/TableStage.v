@@ -24,9 +24,9 @@ Lemma store_rows o a s c : regs s 4%nat=a -> a mod 64=0 -> fits64 a 960 -> well_
  regs t=regs s /\ vectors t=vectors s /\ confined (buffer a) ws /\ initialized a s t.
 Proof.
  intros SP Al Fit [_ [W _]].
- destruct(AlignedRows.stores o _ 10 628 16 4 0 a s c (proj1(proj2 image)) ltac:(lia) Al
+ destruct(AlignedRows.stores o _ 10 628 16 4 0 a s c (proj1(proj2 image)) ltac:(lia) ltac:(lia) Al
    ltac:(unfold fits64 in *;change (Z.of_nat 10) with 10;lia) ltac:(intros;apply W;assumption)) as [b [ws [A [G [V [F [Head Rows]]]]]]].
- destruct(AlignedRows.stores o _ 5 707 5 4 640 (a+640) b c (proj1(proj2(proj2 image))) ltac:(now rewrite G,SP)
+ destruct(AlignedRows.stores o _ 5 707 5 4 640 (a+640) b c (proj1(proj2(proj2 image))) ltac:(lia) ltac:(now rewrite G,SP)
    ltac:(replace (a+640) with (a+10*64) by ring;now rewrite Z.mod_add by lia)
    ltac:(unfold fits64 in *;change (Z.of_nat 5) with 5;lia) ltac:(intros;rewrite V;apply W;assumption)) as [t [tail [B [GB [VB [_ [Tail Last]]]]]]].
  change (AlignedRows.after true 628 16 4 0 10) with 707 in A;change (AlignedRows.after true 707 5 4 640 5) with 747 in B.

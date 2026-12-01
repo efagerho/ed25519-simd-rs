@@ -75,7 +75,7 @@ Proof.
  { unfold a,link_slot,DecoderFrame.top;set (x:=common_top pol e-112-40);
    pose proof(Z.div_mod x 64 ltac:(lia)) as E;apply Z.mod_divide;[lia|].
    destruct sig;cbn [DecoderFinish.power_offset];[exists(x/64-5)|exists(x/64-10)];lia. }
- destruct(AlignedRows.loads o _ 5 901 0 6 0 a s (LinkedRun.carry p) loads_bound ltac:(lia) Al Fit)
+ destruct(AlignedRows.loads o _ 5 901 0 6 0 a s (LinkedRun.carry p) loads_bound ltac:(lia) ltac:(lia) Al Fit)
    as [v [R [G [M [_ [Rows Other]]]]]].
  destruct (CursorSegment.advance o text 5 (LoadedImage.symbol_available I (decode_in pol)) Acc PC R (Forall_nil _)) as [Load Paid].
  set (mid:=LinkedRun.finish o p (ScalarBytes.State (ScalarBytes.Running 935) v (LinkedRun.carry p),[])) in *.

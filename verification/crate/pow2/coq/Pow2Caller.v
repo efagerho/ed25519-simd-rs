@@ -1,5 +1,6 @@
 From Coq Require Import List ZArith Bool.
 From Machine Require Import sym.assembly.Instructions.
+From Machine.core Require State Instr.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -36,11 +37,11 @@ Definition execute8 sq mul c a b (scratch : nat -> nat -> field) offset :=
   execute sq mul c (input_lane a b lane) (scratch lane) (offset / 8)%nat.
 
 (* Operand forms used by the field refinement. *)
-Definition kernel_form (op : opcode) :=
-  match op with
-  | MaddMem _ _ _ _ => false
-  | Load base _ => Nat.eqb base 8
-  | Xor a b => Nat.eqb a b
-  | And _ b => Nat.eqb b 29
+Definition kernel_form (i : instruction) :=
+  match i with
+  | Instr.VBIN _ _ _ _ _ (Instr.VMem _) => false
+  | Instr.VMOV _ _ _ _ (Instr.VMem (Instr.Mem base _ _)) => Nat.eqb (Z.to_nat (State.gpr_num base)) 8
+  | Instr.VBIN Instr.VPXORQ _ _ _ a (Instr.VReg b) => Nat.eqb a b
+  | Instr.VBIN Instr.VPANDQ _ _ _ _ (Instr.VReg b) => Nat.eqb b 29
   | _ => true
   end.

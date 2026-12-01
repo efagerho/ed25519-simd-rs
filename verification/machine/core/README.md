@@ -7,7 +7,7 @@ library. The [theory directory](theory) contains their proofs.
 
 | File | Contents |
 | --- | --- |
-| [Bits.v](Bits.v) | Truncation, sign extension, little-endian byte lists, register-number bit fields. |
+| [Bits.v](Bits.v) | Truncation, sign extension, little-endian byte lists, register-number bit fields, and the qword lane operations that `Step.exec` and the symbolic evaluators share. |
 | [State.v](State.v) | Named general registers, the state record, canonical reads, updates, and the memory policy. |
 | [Instr.v](Instr.v) | The instruction type with structured operands, and `valid`. |
 | [Encode.v](Encode.v) | `encode`: legacy (REX), VEX and EVEX encodings, ModRM, SIB and displacements. |
@@ -30,7 +30,10 @@ in range whatever was stored, and no well-formedness invariant has to be
 carried alongside a state.
 
 Record fields are functions, so two states are compared with `State.same`
-(every canonical read agrees) and not with `=`.
+(every canonical read agrees) and not with `=`. The machine cannot tell two
+such states apart: `ReadDependence.step_same` and `run_same` prove that they
+take the same steps, fail together and stay observably equal. Theorems in
+[theory](theory) state their results on canonical reads for that reason.
 
 ## Memory permissions
 
@@ -49,7 +52,7 @@ registers, flags and the bytes inside those permissions. The caller can also
 include output addresses among the bytes compared before and after the run.
 An auditor still needs to compare the modeled operands and effects with x86
 and check that the caller supplies accessible memory for the granted spans.
-[Checked execution](Access.v) · [Erasure](theory/Access.v) · [Read dependence](theory/ReadDependence.v)
+[Checked execution](Access.v) · [Erasure](theory/Permissions.v) · [Read dependence](theory/ReadDependence.v)
 
 A decoded block can also establish a postcondition on the state it reaches.
 Callers use it to carry pointers between blocks. For direct calls among
@@ -69,7 +72,7 @@ bytes, or the short accumulator form. The semantics ignore those choices.
 
 `Instr.valid` holds exactly for the values that have an encoding: register
 numbers and immediates in range, and operand combinations the encoder
-supports. The subset has about seventy constructors covering the general
+supports. The subset has 81 constructors covering the general
 register moves and arithmetic, stack and control transfers, EVEX.512 qword
 arithmetic with register, memory and broadcast sources and write masks,
 byte-lane subtraction, unpacks, shuffles and broadcasts, qword rotation and
@@ -115,6 +118,9 @@ their bytes have the required execute or read permission.
 `writable` makes the step fail. [theory/Policy.v](theory/Policy.v) proves that
 a run under any policy is a run of the unchecked machine (`run_erase`), and
 that it leaves every byte outside `writable` unchanged (`run_confined`).
+`Step.run` and `Access.run` are the same iteration of their step functions, so
+[theory/Runs.v](theory/Runs.v) proves composition and splitting once and both
+machines name the instances `run_add`, `run_append` and `run_prefix`.
 Because every prefix of a successful run is a successful run (`run_prefix`),
 exhibiting one run under a policy establishes confinement of every store at
 every intermediate state, including stores of a value already present.
@@ -126,9 +132,10 @@ every intermediate state, including stores of a value already present.
 `loaded s a text` says the bytes of `text` are in memory at `a`.
 `step_loaded` then turns a step at offset `off` into the execution of whatever
 `decode (skipn off text)` returns, and the `stepping` tactic computes that
-instruction and its length with `vm_compute`. A proof never lists offsets,
-lengths or instructions by hand, so it does not go stale when an instruction
-earlier in the routine changes size. `listing` returns the whole disassembly.
+instruction and its length with `vm_compute`, so a proof does not list
+instructions or their lengths. The caller still states the state after each
+step. `listing` returns the whole disassembly. The component proofs in this
+repository use the decoded-block rules below and not this tactic.
 [Worked example](../tests/CoreProgram.v)
 
 For a straight-line fragment, `Access.checked_path` records the data reads
@@ -136,10 +143,13 @@ and the actual `Step.exec` transitions. `Access.path_runs` turns this
 certificate and the loaded instruction bytes into an `Access.run`, checking
 fetch permissions across the fragment. The SHA-512 partial-row proof uses it
 with a readable range of zero to 63 bytes and a policy forbidding every store.
-[Permission theorems](theory/Access.v) · [Straight-line block rule](theory/StraightLine.v) · [SHA-512 partial rows](../../crate/sha512_challenge/coq/CoreTail.v)
+[Permission theorems](theory/Permissions.v) · [Straight-line block rule](theory/StraightLine.v) · [SHA-512 partial rows](../../crate/sha512_challenge/coq/CoreTail.v)
 
 [theory/Reads.v](theory/Reads.v) states what each canonical read returns after
-each state update, as the rewrite database `reads`.
+each state update, as the rewrite database `reads`. It includes the read of
+the register, lane or opmask just written, reads of a different one when the
+inequality is immediate, `set_zf`, `set_low_byte`, and bytes inside and outside
+a `write_mem`.
 [theory/Memory.v](theory/Memory.v) reads memory back: a load of stored bytes
 returns the stored value, a store leaves other bytes alone, and a load from a
 loaded image returns its bytes.
@@ -163,6 +173,16 @@ address bounds and entry offset directly. Its conclusion preserves the
 instruction count and final state of the supplied run.
 [Permission theorem](theory/BlockAccess.v) · [Loop and call example](../tests/BlockWalk.v)
 
+To prove a block from scratch, the tactic `symbolic` in
+[Symbolic.v](theory/Symbolic.v) steps a decoded block on a symbolic state.
+It builds the permission-checked `Access.run`, rewrites each read of the
+final state into reads of the entry state, and discharges read permissions
+and store-policy membership from region facts in the context. `walk_run` is
+the rule it rests on; `run_call` composes a callee's checked run under the
+caller's permissions and store policy, and `run_outside` gives the bytes a
+run leaves unchanged. Values, confinement and reads come from one walk.
+[Tail-copy loop](../../crate/verify_batch/coq/TailCopyNative.v)
+
 ## What is and is not checked
 
 - `decode_encode`, `decode_sound`, `run_erase` and `run_confined` are
@@ -172,6 +192,9 @@ instruction count and final state of the supplied run.
   hardware. [Oracle](../tests/model/Oracle.v) ·
   [How the model is checked](../README.md#how-the-model-is-checked)
 - All eleven native block probes also execute their full instruction streams with this core. [Block observations](../tests/CoreProbes.v)
+- The differential comparison executes single instructions of every constructor
+  except the control transfers on this core and on the CPU from the same whole
+  state, including the carry flag. [Entry state](../tests/Differential.v)
 - The byte-level interpreter the batch proof steps decodes with this
   decoder. Each cursor step preserves its relation to the physical CPU. [Soundness](../sym/cursors/StepSim.v)
 - The semantics are handwritten from the Intel SDM. Agreement with an

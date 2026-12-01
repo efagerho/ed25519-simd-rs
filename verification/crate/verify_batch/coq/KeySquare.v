@@ -14,7 +14,7 @@ Definition link_slot pol e:=DecoderFrame.top (common_top pol e-112)-8.
 Definition set_rhs bias:=segment (base bias) text 1.
 Definition square bias:=then_run (set_rhs bias) (DecoderProduct.multiply_call bias).
 Definition lea_line : list line := ltac:(InstructionRoute.decoded_lines text 497%nat 1%nat).
-Lemma image : linked text lea_line /\ ScalarBytes.decode (skipn 504 text)=Some(5%nat,CallRelative(0xa57-509)).
+Lemma image : linked text lea_line /\ ScalarBytes.decode (skipn 504 text)=Some(5%nat,Instr.CALL(0xa57-509)).
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Section Iteration.

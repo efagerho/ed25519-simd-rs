@@ -31,11 +31,11 @@ Proof.
 Qed.
 Definition push_len (r:nat) := if (r<?8)%nat then 1%nat else 2%nat.
 Fixpoint push_list off rs : list line := match rs with []=>[] | r::tail=>
- (off,push_len r,SaveG r)::push_list (off+Z.of_nat(push_len r)) tail end.
+ (off,push_len r,Instr.PUSH (gpr_nat r))::push_list (off+Z.of_nat(push_len r)) tail end.
 Fixpoint after_pushes off rs := match rs with []=>off | r::tail=>
  after_pushes (off+Z.of_nat(push_len r)) tail end.
 Lemma pushes_spill ip text g rs : forall off top s c,
- linked text (push_list off rs) -> Forall (fun r=>r<>4%nat) rs ->
+ linked text (push_list off rs) -> Forall (fun r=>r<>4%nat /\ (r<16)%nat) rs ->
  8*Z.of_nat(length rs)<=top<2^64 -> regs s 4%nat=top -> (forall r,r<>4%nat -> regs s r=g r) ->
  exists t ws,run (length rs) (ScalarBytes.fetch ip text) (State (Running off) s c)=
  Some(State (Running (after_pushes off rs)) t c,ws) /\ mem t=spill g (mem s) top rs /\ regs t 4%nat=top-8*Z.of_nat(length rs) /\
@@ -43,7 +43,7 @@ Lemma pushes_spill ip text g rs : forall off top s c,
 Proof.
  induction rs as [|r rs IH];intros off top s c Code NotSP Space SP G.
  - do 2 eexists;split;[reflexivity|split;[reflexivity|split;[cbn;lia|exact G]]].
- - apply Forall_cons_iff in Code as [[Pos Bytes] Code];apply Forall_cons_iff in NotSP as [Other Tail].
+ - apply Forall_cons_iff in Code as [[Pos Bytes] Code];apply Forall_cons_iff in NotSP as [[Other Reg] Tail].
    cbn [length] in Space;rewrite Nat2Z.inj_succ in Space.
    assert (Slot:word(top-8)=top-8) by (apply word_fits;unfold word64;lia).
    set (mid:=push s (regs s r)).
@@ -53,9 +53,10 @@ Proof.
      unfold put;rewrite (proj2(Nat.eqb_neq 4 i) ltac:(congruence));apply G,I. }
    destruct (IH (off+Z.of_nat(push_len r)) (top-8) mid c Code Tail ltac:(lia) Stack Regs)
       as [t [w [Run [M [End OtherRegs]]]]].
-   exists t,(caller_stores ip off (Save r) s++w);split.
-   + cbn [length run];rewrite (ScalarBytes.fetch_at ip text off s c (push_len r) _ Pos Bytes);cbn [step].
-     change (snd (caller_step ip off (Save r) s)) with mid;rewrite Run;reflexivity.
+   exists t,([qword (word(ip+off)) (word(regs s 4%nat-8)) (regs s r)]++w);split.
+   + cbn [length run];rewrite (ScalarBytes.fetch_at ip text off s c (push_len r) _ Pos Bytes),step_interpret.
+     unfold interpret;cbn [interpret_at];unfold gn;rewrite (num_gpr_nat _ Reg).
+     change (push s (regs s r)) with mid;rewrite Run;reflexivity.
    + split.
      * rewrite M;cbn [spill];change (spill g (store_word (mem s) (word(regs s 4%nat-8)) (regs s r)) (top-8) rs=
          spill g (store_word (mem s) (top-8) (g r)) (top-8) rs);now rewrite SP,Slot,G by exact Other.

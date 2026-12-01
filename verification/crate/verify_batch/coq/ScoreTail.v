@@ -8,7 +8,7 @@ From Ed25519Simd.VerifyBatch Require ScoreSaved.
 Import ListNotations. Local Open Scope Z_scope.
 Definition start pol:=match pol with Zip215=>74 end.
 Local Notation scatter:=Zip215.ScatterBytes.address.
-Definition jump pol:list line:=[(start pol+14,5%nat,Jump(scatter-(ScoreSetup.callee pol+(start pol+19))))].
+Definition jump pol:list line:=[(start pol+14,5%nat,Instr.JMP false (scatter-(ScoreSetup.callee pol+(start pol+19))))].
 Lemma image pol : linked (ScoreSetup.code pol) (FrameRestore.path (start pol)) /\ linked (ScoreSetup.code pol) (jump pol).
 Proof. destruct pol;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition execute pol bias:=segment (bias+ScoreSetup.callee pol) (ScoreSetup.code pol) 8.

@@ -4,7 +4,8 @@ From Coq Require Import List ZArith Lia.
 From Ed25519 Require Import Signature.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
 From Machine.core Require State Bits Step.
-From Machine.core.theory Require Basics FrameEnter Program Access Images.
+From Machine.core.theory Require Basics Program Permissions Images.
+From Ed25519Simd.Sha512Challenge Require FrameEnter.
 From Machine Require Import sym.cursors.Correspond sym.cursors.Related.
 From Machine Require sym.cursors.CursorProgram sym.cursors.CursorPath sym.cursors.StateView sym.cursors.CoreWrites.
 From Ed25519Simd.Sha512Challenge Require Output Audit Object.
@@ -100,7 +101,7 @@ Proof.
  rewrite (HashEntry.target _ _ _ _ _ E) in IP.
  destruct (Sha512Challenge.Audit.core_return _ _ _ _ Sha512Challenge.Object.assembled_sha512_challenge_correct
    bias s Frame Text ROM IP) as (n & t & Checked & Digest).
- pose proof (Access.run_erases _ _ _ _ _ Checked) as Run.
+ pose proof (Permissions.run_erases _ _ _ _ _ Checked) as Run.
  destruct (HashEntry.args _ _ _ _ _ E) as [SP [DI _]].
  assert (Top:State.reg s State.RSP=Rows.frame e-8) by (rewrite (rd_reg _ _ _ _ WF R);exact SP).
  assert (Dst:State.reg s State.RDI=Rows.frame e) by (rewrite (rd_reg _ _ _ _ WF R);exact DI).
@@ -111,7 +112,7 @@ Proof.
    rewrite Top in Mod;rewrite Top,Dst in X;unfold Return.span,Return.sp,Rows.frame in *;lia. }
  assert (Steps:forall on,HashLayout.selection pol e on ->
    Machine.core.Access.run (HashAccess.permissions bias e on) (Return.store_policy e) n s=Some t).
- { intros on Select. eapply Access.run_weaken;[| | |exact Checked].
+ { intros on Select. eapply Permissions.run_weaken;[| | |exact Checked].
    - intros x X;apply Return.store_policy_spec,Sub,X.
    - intros x X;exact X.
    - intros x;rewrite <-(HashAccess.reads _ _ _ _ _ _ _ _ E Cur);[auto|].
@@ -120,7 +121,7 @@ Proof.
    exact (HashEntry.back _ _ _ _ _ E)).
  pose proof (ScoreInputs.at_hash _ _ _ _ _ _ P Inputs E) as Prepared.
  assert (Outside:forall x,x<Return.sp e-16384 \/ Rows.frame e+512<=x -> State.byte t x=mem(machine q) x).
- { intros x X;rewrite <-(rd_mem _ _ _ _ WF R);unfold State.byte.
+ { intros x X;rewrite <-(rd_mem _ _ _ _ WF R).
    rewrite (Machine.core.theory.Policy.run_confined _ _ _ _ Run);[reflexivity|].
    apply Bool.not_true_is_false;intro Bad;apply Sha512Challenge.CallFrame.writable_at in Bad.
    change (Sha512Challenge.CoreSetup.stack s-8<=x<State.reg s State.RSP \/ State.reg s State.RDI<=x<State.reg s State.RDI+512) in Bad.
@@ -177,8 +178,8 @@ Qed.
 
 (* The ZIP-215 entry follows one checked run from SHA through scatter and the
    window decision. Only the scorer's code and operand regions differ. *)
-Definition publication_permissions on:=Access.join (HashAccess.permissions bias e on)
- (Access.join (ScoreArgumentAccess.permissions (bias+pc) text (Rows.frame e))
+Definition publication_permissions on:=Permissions.join (HashAccess.permissions bias e on)
+ (Permissions.join (ScoreArgumentAccess.permissions (bias+pc) text (Rows.frame e))
     (ScorePublishCore.permissions (ScoreBodyCore.permissions pol bias e) bias pc text e)).
 
 Theorem published p q bank s : Image.matches pc (destination pol) text -> DispatchBounds.bound pc text ->
@@ -194,7 +195,7 @@ Proof.
    as [_ (a & t & SHA & _ & _ & child & Args & Scored)].
  destruct (ScorePublishCore.guarded_window _ _ _ _ _ _ _ adm Shape Bound remaining Scored) as (b & final & Tail & End).
  exists (a+(15+b))%nat,final;split;[|exact End].
- intros on Mask;eapply Access.run_join;[exact (SHA on Mask)|eapply Access.run_join;eassumption].
+ intros on Mask;eapply Permissions.run_join;[exact (SHA on Mask)|eapply Permissions.run_join;eassumption].
 Qed.
 
 (* Hash and publish the window on the state returned by preparation. *)
@@ -205,11 +206,11 @@ Theorem after_prefix perm n start p q bank s :
  PreparedInputs.encodings e (machine p) -> HashLayout.flags pol e (machine p) ->
  HashEntry.entry bias pc e p q -> cursor_at e q bank s ->
  exists m t,(forall on,HashLayout.selection pol e on ->
- Machine.core.Access.run (Access.join perm (publication_permissions on)) (Return.store_policy e) (n+m) start=Some t) /\
+ Machine.core.Access.run (Permissions.join perm (publication_permissions on)) (Return.store_policy e) (n+m) start=Some t) /\
  WindowRun.finished pol bias pc e t.
 Proof.
  intros Prefix Shape Bound Scorer Input Active Enc Flags Entry Cur.
  destruct (published _ _ _ _ Shape Bound Scorer Input Active Enc Flags Entry Cur) as (m & t & Run & End).
- exists m,t;split;[intros on Mask;eapply Access.run_join;[exact Prefix|exact (Run on Mask)]|exact End].
+ exists m,t;split;[intros on Mask;eapply Permissions.run_join;[exact Prefix|exact (Run on Mask)]|exact End].
 Qed.
 End Call.

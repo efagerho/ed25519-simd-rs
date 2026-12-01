@@ -10,7 +10,7 @@ Definition mask_probe := [
   Op (RipBroadcast 30 61);
   Op (MemALU false 18 30 7 0); Op (MemALU true 19 30 6 0);
   Op (CompareQ 5 18 19); Op (KmovEax 5); Op (CmpEax 255); Op (Je 27);
-  Op (Vector (29%nat,Load 6 64));
+  Op (Vector (Load 29 6 64));
   Op (CompareQ 3 18 29); Op (CompareQ 4 19 29); Op (OrMask 3 4 3);
   Op (KmovEax 3); Op Return;
   Literal [0xef;0xcd;0xab;0x89;0x67;0x45;0x23;0x01]].

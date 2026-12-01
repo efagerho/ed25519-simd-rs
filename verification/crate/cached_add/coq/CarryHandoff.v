@@ -117,8 +117,8 @@ Qed.
    second half of the independent-products kernel. The return then enters
    the ordinary F/G block with D and the folded C in registers. *)
 Definition twice_z :=
-  map (fun i => ((22+i)%nat,Load 7 (640+64*Z.of_nat i))) (seq 0 5) ++
-  map (fun i => ((22+i)%nat,Add (22+i) (22+i))) (seq 0 5).
+  map (fun i => Load (22+i) 7 (640+64*Z.of_nat i)) (seq 0 5) ++
+  map (fun i => Add (22+i) (22+i) (22+i)) (seq 0 5).
 Definition affine_tail := skipn (length folded_product) (code Independent).
 Definition affine_fg := twice_z ++ affine_tail ++ code PrepareFG.
 Definition affine_initial i :=

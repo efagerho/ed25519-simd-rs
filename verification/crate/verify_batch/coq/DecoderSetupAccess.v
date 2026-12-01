@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.regions.MemoryGeometry.
 From Machine.core Require Import State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Policy Reads RegisterCalls.
+From Machine.core.theory Require Permissions Basics BlockAccess Policy Reads RegisterCalls.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Decode Require ProductAccess DecoderKernel DecoderBytes HelperBytes.
 From Ed25519Simd.VerifyBatch Require DecoderInputAccess DecoderSquareAccess.
@@ -23,7 +23,7 @@ Proof. vm_compute;reflexivity. Qed.
 Lemma multiply_call : Images.fetch ProductAccess.images (DecoderBytes.address+860)=Some(5%nat,CALL(0xa57-865)).
 Proof. vm_compute;reflexivity. Qed.
 
-Definition glue bias:=G.Permissions (Access.within (bias+DecoderBytes.address) (Z.of_nat(length code))) (fun _=>false).
+Definition glue bias:=G.Permissions (Permissions.within (bias+DecoderBytes.address) (Z.of_nat(length code))) (fun _=>false).
 Definition pair_phases bias key_source r_source key_point r_point sp:=[
  DecoderInputAccess.entry bias;
  DecoderInputAccess.encoding bias key_source;DecoderSquareAccess.permissions bias key_point sp;permissions bias key_point sp;
@@ -66,7 +66,7 @@ Proof.
  Local Ltac address := unfold HelperBytes.address,DecoderBytes.address in *;cbn [Z.of_nat] in *;lia.
  Local Ltac literal a := eapply RegionAccess.span_region with (base:=a) (size:=8);[member|address|address|address|address].
  BlockAccess.invariant_operands ltac:(intros s _;first [solve [intros ? ? []]|
-   unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+   unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
    rewrite Basics.w64_small by address;first [solve [literal (bias+HelperBytes.address+0xe18)]|literal (o+0xb80)]])
    ltac:(intros;exact I).
 Qed.
@@ -75,7 +75,7 @@ Lemma factors : BlockAccess.operands p writes o code 784 11 (fun s=>reg s RDI=po
 Proof.
  clear stack helper_fit decoder_fit;destruct data as [Lo Hi];BlockAccess.decode_operands.
  BlockAccess.invariant_operands ltac:(intros s Ptr;first [solve [intros ? ? []]|
-   unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+   unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
    rewrite Ptr,Basics.w64_small by lia;eapply RegionAccess.span_region with (base:=point) (size:=320);
    [member|lia|lia|lia|lia]])
    ltac:(intros s t Ptr E;BlockAccess.successful E;exact Ptr).
@@ -86,6 +86,6 @@ Proof.
  BlockAccess.decode_operands.
  do 5 (apply BlockAccess.invariant_cons;[intros ? _ ? ? []|
    intros s t SP E;BlockAccess.successful E;exact SP|]).
- intros s SP;split;[unfold Access.data_allowed;apply Access.single_span;rewrite SP;apply return_slot;lia|intros;exact I].
+ intros s SP;split;[unfold Permissions.data_allowed;apply Permissions.single_span;rewrite SP;apply return_slot;lia|intros;exact I].
 Qed.
 End Setup.

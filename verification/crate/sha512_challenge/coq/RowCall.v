@@ -3,7 +3,7 @@
    actual memory seen by the callee after the return address is pushed. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Decode Step.
-From Machine.core.theory Require Import Basics Reads Program Access BlockWalk.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
 From Machine.core.theory Require Calls Policy Images.
 From Ed25519Simd.Sha512Challenge Require Image RowFrame RowDispatch MixedRows RowReturn RowLoader CoreTail.
 Local Open Scope Z_scope.
@@ -15,18 +15,25 @@ Definition pushed s next:=with_mem s (write_mem (mem s) (Calls.slot s) 8 (byte_o
 Definition stack_policy s:=Policy (within (Calls.slot s) 8).
 Definition returned origin back s t:=
  rip t=origin+Z.of_nat back /\ reg t RSP=reg s RSP /\ reg t R8=w64(reg s R8+64) /\
- mem t=mem (pushed s (origin+Z.of_nat back)) /\
+ (forall a,byte t a=byte (pushed s (origin+Z.of_nat back)) a) /\
  (forall g,RowFrame.saved g -> g<>R8 -> g<>RSP -> reg t g=reg s g) /\
  (forall z k,((z<8)%nat \/ (16<=z)%nat) -> z<>24%nat -> lane t z k=lane s z k) /\
  forall j i,(j<8)%nat -> (i<64)%nat -> vbyte (lane t (8+j)%nat) i=RowDispatch.row (pushed s (origin+Z.of_nat back)) j i.
 
-Lemma inputs s u : mem u=mem s -> reg u R11=reg s R11 ->
+Lemma inputs s u : (forall a,byte u a=byte s a) -> reg u R11=reg s R11 ->
  reg u R9=reg s R9 -> reg u R8=reg s R8 -> forall j,
  (MixedRows.fits u j <-> MixedRows.fits s j) /\ forall i,RowDispatch.row u j i=RowDispatch.row s j i.
 Proof.
  intros M L P O j;unfold MixedRows.fits,RowDispatch.row,RowDispatch.msg,RowDispatch.used,
-   RowDispatch.row_pointer,RowDispatch.row_length,RowDispatch.address,byte;
- rewrite L,P,O,M;repeat rewrite (load_mem_eq _ u s _ M);split;reflexivity.
+   RowDispatch.row_pointer,RowDispatch.row_length,RowDispatch.address;
+ rewrite L,P,O;repeat rewrite (load_ext _ u s _ (fun _ _=>M _));split;[reflexivity|intro;now rewrite M].
+Qed.
+
+Lemma pushed_same s u next : Calls.slot u=Calls.slot s -> (forall a,byte u a=byte s a) ->
+ forall a,byte (pushed u next) a=byte (pushed s next) a.
+Proof.
+ intros Slot M a;unfold pushed,byte;cbn [mem with_mem];rewrite Slot;unfold write_mem.
+ destruct (_ && _)%bool;[reflexivity|apply M].
 Qed.
 
 (* The CALL stores its return address before the loader dereferences the
@@ -34,16 +41,16 @@ Qed.
 Definition reads s next x :=
  within (reg s R11) 64 x || MixedRows.permitted_data (pushed s next) x || within (Calls.slot s) 8 x.
 
-Lemma same_data s u : mem u=mem s -> reg u R11=reg s R11 -> reg u R9=reg s R9 -> reg u R8=reg s R8 ->
+Lemma same_data s u : (forall a,byte u a=byte s a) -> reg u R11=reg s R11 -> reg u R9=reg s R9 -> reg u R8=reg s R8 ->
  forall x,MixedRows.permitted_data u x=MixedRows.permitted_data s x.
 Proof.
  intros M L P O x;unfold MixedRows.permitted_data;induction (seq 0 8) as [|j js IH];[reflexivity|].
  cbn [existsb];rewrite IH;unfold RowDispatch.reads,RowDispatch.msg,RowDispatch.used,
     RowDispatch.row_pointer,RowDispatch.row_length,RowDispatch.address.
- now rewrite L,P,O,!(load_mem_eq _ u s _ M).
+ now rewrite L,P,O,!(load_ext _ u s _ (fun _ _=>M _)).
 Qed.
 
-Lemma same_reads s u next : Calls.slot u=Calls.slot s -> mem (pushed u next)=mem (pushed s next) ->
+Lemma same_reads s u next : Calls.slot u=Calls.slot s -> (forall a,byte (pushed u next) a=byte (pushed s next) a) ->
  reg u R11=reg s R11 -> reg u R9=reg s R9 -> reg u R8=reg s R8 ->
  forall x,reads u next x=reads s next x.
 Proof.

@@ -31,8 +31,7 @@ Lemma pushed o s c sp : regs s 4%nat=sp -> 800<=sp<2^64 ->
  mem t=spill (regs s) (mem s) sp registers.
 Proof.
  intros SP Range;eexists;eexists;split;[apply (InstructionRoute.checked _ _ _ (proj1 DecoderFrame.image));reflexivity|].
- cbn [DecoderFrame.saves follow step option_map loc cf cpu_state app push snd caller_step apply_stack stack_step result_regs result_mem
-   with_words with_zf set set_regs push_words regs mem put Nat.eqb registers spill];rewrite SP.
+ cbn [DecoderFrame.saves follow step option_map loc cf cpu_state app push snd with_words with_zf set set_regs push_words regs mem put Nat.eqb registers spill];rewrite SP.
  repeat match goal with |- context[word ?x]=>rewrite (word_fits x ltac:(unfold word64 in *;lia)) end;reflexivity.
 Qed.
 

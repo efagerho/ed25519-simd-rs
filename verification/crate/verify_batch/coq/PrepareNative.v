@@ -29,9 +29,7 @@ Definition at_pc ip := State (Running ip).
 Definition words_fit top := 128<=top<2^64.
 
 Local Ltac simplify_cpu :=
- cbn [at_pc loc cpu_state cf caller_stores step regs vectors mem with_zf set set_regs with_words Instructions.put
-      push push_words apply_stack caller_step next_pc encoding stack_step result_regs result_mem
-      target_ip store_word fst snd Nat.eqb effective qword_op vector_dest vector_load option_map].
+ cbn [at_pc loc cpu_state cf step regs vectors mem with_zf set set_regs with_words Instructions.put push push_words next_pc encoding store_word fst snd Nat.eqb effective qword_op vector_dest vector_load option_map].
 Local Ltac normalize := repeat match goal with |-context[word ?x]=>rewrite (word_fits x ltac:(unfold word64, words_fit in *;lia)) end.
 
 
@@ -72,7 +70,7 @@ Proof.
  simplify_cpu;rewrite SP;normalize;repeat split;lia.
 Qed.
 
-Definition signed_pointer s j := word (32+read_word (mem s) (effective s (Address 6 None 64)+8*Z.of_nat j)).
+Definition signed_pointer s j := word (32+read_word (mem s) (effective s 6 None 64+8*Z.of_nat j)).
 Lemma stored slide s c top : regs s 4%nat=top-104 -> words_fit top ->
  exists u ws,MappedFetch.run 4 (common_fetch slide) (at_pc 25 s c)=Some(at_pc 50 u c,ws) /\
  regs u 4%nat=top-104 /\ regs u 3%nat=regs s 3%nat /\
@@ -82,9 +80,9 @@ Proof.
  intros SP Fit;do 2 eexists;split;[apply (checked _ _ _ pointers_linked);reflexivity|].
  simplify_cpu;rewrite SP, Z.add_0_r;normalize.
  split;[reflexivity|]. split;[reflexivity|]. split.
- - intros j J. etransitivity;[apply write_read_vector;[exact J|unfold Bits.vpaddq;apply low64_word]|].
-   unfold signed_pointer,effective,vector_load,Bits.vpaddq,Bits.low64,word;cbn [regs Instructions.put Nat.eqb].
-   rewrite Z.land_ones,!Z.add_0_r by lia;reflexivity.
+ - intros j J. etransitivity;[apply write_read_vector;[exact J|unfold Bits.vpaddq;apply w64_word]|].
+   unfold signed_pointer,effective,vector_load,Bits.vpaddq,Bits.w64,word;cbn [regs Instructions.put Nat.eqb].
+   rewrite ?Z.land_ones,!Z.add_0_r by lia;reflexivity.
  - split;[|reflexivity]. constructor;[|constructor]. intros x X;change (top-104<=x<top-104+64) in X;unfold stack_range;lia.
 Qed.
 

@@ -3,13 +3,13 @@
 From Coq Require Import List ZArith Bool.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require State.
-From Machine.core.theory Require Access Images.
+From Machine.core.theory Require Permissions Images.
 From Machine Require sym.cursors.CursorProgram.
 From Ed25519Simd.KeyTable Require Import CallLayout.
 From Ed25519Simd.KeyTable Require BuilderBlocks FieldAccess CoreAdd NativeEntry TableStart.
 Local Open Scope Z_scope.
 Module C:=CursorProgram.
-Definition permissions bias e:=Access.join (BuilderBlocks.field_permissions bias e) (CoreAdd.permissions bias e).
+Definition permissions bias e:=Permissions.join (BuilderBlocks.field_permissions bias e) (CoreAdd.permissions bias e).
 Definition physical root bias e p ks q out:=forall pol,
  (forall x,writable e x -> State.writable pol x=true) -> Images.readonly bias FieldAccess.images pol ->
  C.checked_fragment root (writable e) pol (permissions bias e) p ks q out.

@@ -35,7 +35,7 @@ Fixpoint linked (spans:list (Z*Z)) := match spans with []=>true | (a,b)::tail=>
  (0<=?a)&&(b<?2^64)&&forallb (fun cd=>let '(c,d):=cd in
  ((b<=?c)||(d<=?a)) && (d-a <? 2^31) && (b-c <? 2^31)) tail && linked tail end.
 Definition preserves_kept k := forall ins, In ins (Kernels.carry k) ->
- (fst ins<5 \/ 10<=fst ins<15)%nat.
+ (Instructions.destination ins<5 \/ 10<=Instructions.destination ins<15)%nat.
 
 Record component_facts pc raw decoder ds helper hs cached cs : Prop := {
  entry_image : image raw (decoder-pc) (helper-pc) (cached-pc);
@@ -51,7 +51,7 @@ Record component_facts pc raw decoder ds helper hs cached cs : Prop := {
 }.
 
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access Images.
+From Machine.core.theory Require Permissions Images.
 From Machine Require sym.cursors.Correspond.
 From Machine Require sym.regions.RegionResult.
 

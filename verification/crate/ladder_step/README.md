@@ -28,8 +28,8 @@ formulas and reduced limb bounds. [Checked call and return](../../machine/sym/re
    linked bytes, pushes its continuation and resumes on the CPU from the
    callee’s RET. [Core caller proof](coq/CoreRun.v) · [Callee returns](coq/PointTraceCore.v) · [ELF extraction](audit.py)
 2. **The caller and staging.** Compare `placement_ok` with the call in the outer assembly loop.
-   RDI points to the in-place 1,280-byte point. RSI points to a separate,
-   64-byte-aligned 3,520-byte buffer with projective Odd at offset 0, affine
+   RDI points to the in-place 1,280-byte point. RSI points to a separate
+   3,520-byte buffer with projective Odd at offset 0, affine
    Base at 1,280, and projective Even at 2,240. RDX is the final T flag, zero
    or one. Check the stack allowance of up to 1,384 bytes below entry RSP,
    the loose XYZ bounds, and the 52-bit cache limbs. The assembly staging

@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Images BlockWalk Program.
-From Machine.core.theory Require Access BlockAccess.
+From Machine.core.theory Require Permissions BlockAccess.
 Module G := Machine.core.Access.
 Local Open Scope Z_scope.
 
@@ -35,7 +35,7 @@ Fixpoint pre (read:Z->bool) writes origin path s (post:state->Prop) : Prop :=
  match path with
  | End=>post s
  | Next after op rest=>let pc:=origin+after in
-   Access.data_allowed read s pc op /\
+   Permissions.data_allowed read s pc op /\
    match exec writes op pc s with Some t=>pre read writes origin rest t post | None=>False end
  | Branch after target cc yes no=>
    match holds cc s with
@@ -56,7 +56,7 @@ Proof.
    try (injection B as <-;exists O,s;exact (conj eq_refl P)).
  destruct (fetch images off) as [[n i]|] eqn:F;[|discriminate].
  set (a:=off+Z.of_nat n) in *.
- assert (Fetch:Access.data_allowed (G.readable p) s (origin+a) i ->
+ assert (Fetch:Permissions.data_allowed (G.readable p) s (origin+a) i ->
    G.step p writes s=exec writes i (origin+a) s).
  { intros D;unfold a;rewrite Z.add_assoc;apply BlockAccess.fetched with (images:=images);auto.
    now rewrite <-Z.add_assoc. }
@@ -66,7 +66,7 @@ Proof.
  { intros u One (m & t & Run & Out);exists (S m),t;split;[cbn [G.run];now rewrite One|exact Out]. }
  assert (Map:forall u,G.step p writes s=Some u -> images_ok origin images u).
  { intros u One;eapply (images_after _ _ writes 1 s u RO Im).
-   apply (Access.run_erases p);cbn [G.run];now rewrite One. }
+   apply (Permissions.run_erases p);cbn [G.run];now rewrite One. }
  assert (NextStep:forall target,
    (forall t,exec writes i (origin+a) s=Some t -> rip t=w64(origin+target)) ->
    option_map (Next a i) (build k images cut target)=Some path ->

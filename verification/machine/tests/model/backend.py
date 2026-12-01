@@ -17,10 +17,11 @@ def words(values):
 def expression(case):
     mnemonic, dst, *src = case["instruction"]
     op, kinds = OPS[mnemonic]
-    args = " ".join(f"({n})" if n < 0 else str(n) for n in src)
+    constructor, *fixed = op.split()
+    args = " ".join([*fixed, *(f"({n})" if n < 0 else str(n) for n in src)])
     overrides = ";".join(f"({r}%nat,{words(v)})" for r, v in case.get("registers", {}).items())
     base, disp = src[-2:] if kinds.endswith("bd") else (0, 0)
-    return (f"Eval vm_compute in checked_prediction ({dst}%nat, {op} {args}) [{overrides}] "
+    return (f"Eval vm_compute in checked_prediction ({constructor} {dst} {args}) [{overrides}] "
             f"{base}%nat ({disp}) {words(case.get('memory', []))}.")
 
 

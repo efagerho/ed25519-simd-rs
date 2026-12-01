@@ -24,21 +24,25 @@ Lemma projected op o off s c u ws pt base input l j :
  tracks pt j (Seed.step input l op) u.
 Proof.
  intros V J W Out Stack P B Src [AX View] Run;destruct View as [G Rows];cbn [VectorSpills.registers VectorSpills.rows] in G,Rows.
- destruct op as [wide v|d|[d v]|d b i|d a b i|b i r].
+ destruct op as [wide v|d|v|d b i|d a b i|b i r].
  - destruct wide;cbn [ins step Seed.valid unsigned] in Run,V;apply andb_true_iff in V as [Lo Hi];apply Z.leb_le in Lo;apply Z.ltb_lt in Hi.
    all:injection Run as <- <-;split;[cbn [regs set set_regs put Seed.step Seed.rax Nat.eqb];apply Z.mod_small;lia|split;[exact G|exact Rows]].
  - injection Run as <- <-;split;[exact AX|split;[|exact Rows]];intro r;cbn [Seed.step Seed.reg vectors VectorSpills.registers VectorSpills.rows];unfold put;destruct (d=?r)%nat;[exact AX|apply G].
- - assert (K:VectorSpills.admissible 20 (VectorSpills.Compute(d,v))=true) by (destruct v;try discriminate;reflexivity).
-   destruct(VectorSpills.one o off (width(Seed.Vec(d,v))) (VectorSpills.Compute(d,v)) 3 pt 20 j
-      (VectorSpills.View (Seed.reg l) (Seed.out l)) s c _ _ K J W Out (proj1 P) (proj2 P) (conj G Rows) Run)
+ - assert (K:VectorSpills.admissible 20 (VectorSpills.Compute v)=true)
+     by (unfold VectorSpills.admissible,VectorProcedure.register_only;rewrite (vec_lanewise _ V);
+         cbn [Seed.valid] in V;destruct (reads v);[reflexivity|discriminate]).
+   destruct(VectorSpills.one o off (width(Seed.Vec v)) (VectorSpills.Compute v) 3 pt 20 j
+      (VectorSpills.View (Seed.reg l) (Seed.out l)) s c _ _ ltac:(lia) K J W Out (proj1 P) (proj2 P) (conj G Rows) Run)
        as [_ [Regs New]];split;[change (regs u 0%nat=Seed.rax l);exact (eq_trans (f_equal (fun g=>g 0%nat) Regs) AX)|exact New].
  - cbn [Seed.valid] in V;repeat rewrite andb_true_iff in V;destruct V as [[_ Eq] I];apply Nat.eqb_eq in Eq;subst b;apply Nat.ltb_lt in I.
-   destruct(address _ _ _ _ Stack B I) as [Addr Al];cbn [ins step gpr offset zmm writing] in Run;rewrite Addr,Al in Run;injection Run as <- <-.
+   destruct(address _ _ _ _ Stack B I) as [Addr Al];cbn [ins] in Run;rewrite step_Row in Run by lia;cbv zeta in Run;
+   rewrite Addr,Al in Run;injection Run as <- <-.
    split;[exact AX|split;[|exact Rows]];intro r;cbn [vectors vector_dest Seed.step Seed.reg VectorSpills.registers VectorSpills.rows];unfold put;destruct (d=?r)%nat;[|apply G].
    change (vector_load s j 4 (64*Z.of_nat i)=input i).
    rewrite (load_operand s 4 base i j B Stack I);apply Src,I.
  - cbn [Seed.valid] in V;repeat rewrite andb_true_iff in V;destruct V as [[[_ _] Choice] I];apply Nat.ltb_lt in I.
-   injection Run as <- <-;split;[exact AX|split;[|exact Rows]];intro r;cbn [vectors vector_dest Seed.step Seed.reg VectorSpills.registers VectorSpills.rows];unfold put;destruct (d=?r)%nat;[|apply G].
+   assert (Reg:(b<16)%nat) by (apply orb_true_iff in Choice as [E|E];apply Nat.eqb_eq in E;lia).
+   cbn [ins] in Run;rewrite step_MemoryArithmetic in Run by exact Reg;injection Run as <- <-;split;[exact AX|split;[|exact Rows]];intro r;cbn [vectors vector_dest Seed.step Seed.reg VectorSpills.registers VectorSpills.rows];unfold put;destruct (d=?r)%nat;[|apply G].
    apply orb_true_iff in Choice as [OutR|InR];[apply Nat.eqb_eq in OutR;subst b|apply Nat.eqb_eq in InR;subst b].
    + change (Bits.vpaddq (vectors s j a) (vector_load s j 3 (64*Z.of_nat i))=Bits.vpaddq (Seed.reg l a) (Seed.out l i)).
      rewrite (load_operand s 3 pt i j P Out I),G;f_equal;exact (Rows i I).
@@ -46,7 +50,7 @@ Proof.
      rewrite (load_operand s 4 base i j B Stack I),G,(Src i I);reflexivity.
  - cbn [Seed.valid] in V;repeat rewrite andb_true_iff in V;destruct V as [[Eq I] _];apply Nat.eqb_eq in Eq;subst b.
    destruct(VectorSpills.one o off (width(Seed.StoreRow 3 i r)) (VectorSpills.Spill r i) 3 pt 20 j
-      (VectorSpills.View (Seed.reg l) (Seed.out l)) s c _ _ I J W Out (proj1 P) (proj2 P) (conj G Rows) Run)
+      (VectorSpills.View (Seed.reg l) (Seed.out l)) s c _ _ ltac:(lia) I J W Out (proj1 P) (proj2 P) (conj G Rows) Run)
        as [_ [Regs New]];split;[change (regs u 0%nat=Seed.rax l);exact (eq_trans (f_equal (fun g=>g 0%nat) Regs) AX)|exact New].
 Qed.
 

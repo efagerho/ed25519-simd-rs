@@ -2,7 +2,7 @@
    ECX selects seven taken back edges and one exit to the first field pass. *)
 From Coq Require Import List ZArith Lia.
 From Machine.core Require Import Bits State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Images Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess Images Reads.
 From Ed25519Simd.KeyTable Require ObjectBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.

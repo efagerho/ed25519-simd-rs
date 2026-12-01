@@ -35,7 +35,7 @@ Proof.
  destruct(scratch_ok _ Place) as [[Lo Hi] Al].
  assert (Base:regs(machine p) 7%nat+320=address signature e) by (unfold address;lia).
  assert (Aligned:address signature e mod 64=0) by (unfold address;replace 320 with (5*64) by reflexivity;rewrite Z.mod_add by lia;apply point_aligned,Al).
- destruct (stores o _ 5 462 0 7 320 (address signature e) (machine p) (carry p) bytes Base Aligned
+ destruct (stores o _ 5 462 0 7 320 (address signature e) (machine p) (carry p) bytes ltac:(lia) Base Aligned
     ltac:(unfold fits64,address,point,point_offset;destruct signature;lia)
     ltac:(intros i j I J;pose proof (proj1(Data j J) i I) as B;change (0<=vectors(machine p) j i<=2^51-1) in B;change (0<=vectors(machine p) j i<2^64);lia))
     as [s [ws [Run [Regs [Vec [_ [Safe Rows]]]]]]].

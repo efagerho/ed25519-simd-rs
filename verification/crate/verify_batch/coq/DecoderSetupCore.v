@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require State Step.
-From Machine.core.theory Require Access Basics BlockAccess Images Policy RegisterCalls.
+From Machine.core.theory Require Permissions Basics BlockAccess Images Policy RegisterCalls.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.routes Require VectorProcedure.
 From Ed25519Simd.Decode Require ProductAccess DecoderKernel DecoderBytes HelperBytes.
@@ -108,8 +108,8 @@ Proof.
  assert (Return:fixed 6 g ks q ks) by (change 6%nat with (5+1)%nat;eapply C.fixed_compose;[segment UV|segment Finish]).
  destruct (C.fixed_native _ _ _ _ _ _ _ _ Return s4 At4 (proj1(proj1(proj2 Done)))) as (t & Back & At).
  exists t;split;[|exact At].
- eapply Access.run_append;[exact Scaled|];eapply Access.run_append;[exact Carried|].
- eapply Access.run_append;[exact Args|];eapply Access.run_append;[exact Product|].
+ eapply Permissions.run_append;[exact Scaled|];eapply Permissions.run_append;[exact Carried|].
+ eapply Permissions.run_append;[exact Args|];eapply Permissions.run_append;[exact Product|].
  eapply checked;[apply DecoderSetupAccess.finish,stack_room|exact At4|exact (SetupTail.position _ _ _ _ _ _ M)| |exact Back].
  change (State.reg s4 State.RSP=stack);rewrite (Related.rd_reg _ _ _ _ (proj1(proj2 At4)) (proj2(proj2(proj2 At4))) State.RSP);exact (SetupTail.stack _ _ _ _ _ _ M).
 Qed.
@@ -122,7 +122,7 @@ Proof.
  - exact (proj1(Im _ _ Sym)).
  - exact (proj2(Im _ _ Sym)).
  - exact (readonly _ _ Sym).
- - intros j J;apply Access.within_spec;lia.
+ - intros j J;apply Permissions.within_spec;lia.
 Qed.
 Local Ltac no_reads := BlockAccess.decode_operands;intros;apply BlockAccess.without_reads;repeat constructor.
 
@@ -139,7 +139,7 @@ Proof.
  destruct (glue_block _ _ _ _ _ _ Im (DecoderSetupAccess.select_second _ _) (eq_trans (proj1 At) (f_equal Bits.w64 PC)) Count First)
    as [Check IP].
  pose proof (Images.images_after _ _ _ _ _ _ readonly Im First) as Map.
- eapply (Access.run_append _ _ 3 3);[exact Check|];apply (proj1 (glue_block 82 3 (fun _=>True) (fun _=>True) u t Map ltac:(no_reads) IP Logic.I Last)).
+ eapply (Permissions.run_append _ _ 3 3);[exact Check|];apply (proj1 (glue_block 82 3 (fun _=>True) (fun _=>True) u t Map ltac:(no_reads) IP Logic.I Last)).
 Qed.
 
 Lemma power_call p q ks s : SetupTail.finished true pol bias e p -> DecoderPower.enter bias p=Some q ->

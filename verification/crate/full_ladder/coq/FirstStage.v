@@ -83,7 +83,7 @@ Qed.
 End Transfer.
 
 From Machine.core Require Bits State.
-From Machine.core.theory Require BlockAccess Access Basics.
+From Machine.core.theory Require BlockAccess Permissions Basics.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.packing.BlockPipeline sym.regions.RegionAccess.
 From Ed25519Simd.StageRound Require CoreRun.
@@ -98,7 +98,7 @@ Lemma stage_reads slide s u pair x :
  SA.Guard.readable (permissions slide s) x=true.
 Proof.
  intros G M Pair V Read.
- apply existsb_exists in Read as [[a n] [Member Inside]];apply Access.within_spec in Inside.
+ apply existsb_exists in Read as [[a n] [Member Inside]];apply Permissions.within_spec in Inside.
  assert (Arg:forall r,In r [1;2;4;6;7;8;9]%nat -> regs u r=regs (entry_for (pad_of s) s pair) r) by exact G.
  assert (Outer:forall a n, In (a,n) (external_ranges s) -> a<=x<a+n ->
      SA.Guard.readable (permissions slide s) x=true).
@@ -148,10 +148,10 @@ Proof.
  rewrite <-Raw in Image,Layout.
  pose proof (CoreRun.simulate_checked _ _ _ _ _ WF Rel PC Image Layout) as Run.
  destruct (S.run _ _) as [back v];destruct Run as (n & t & Run & End).
- exists n,t;split;[|exact End]. eapply Access.run_weaken;[| | |exact Run].
+ exists n,t;split;[|exact End]. eapply Permissions.run_weaken;[| | |exact Run].
  - intros x H;apply Loan;apply BlockPipeline.allowed in H.
    change (regs u 7%nat<=x<regs u 7%nat+3520) in H;rewrite G in H by (cbv [In];tauto);exact H.
- - intros x H;apply Access.within_spec in H;eapply BlockAccess.image_member.
+ - intros x H;apply Permissions.within_spec in H;eapply BlockAccess.image_member.
    + right;left;reflexivity.
    + now rewrite <-Raw.
  - intros x;apply (stage_reads slide s u pair x G M Pair V).
@@ -220,7 +220,8 @@ Lemma seed slide s v c : Audit.placement slide s -> well_formed v ->
  exists u ws,NativeSeed.run (slide+entry_pc) v c u ws /\ NativeSeed.result (regs s 7%nat) (base_of s) v u ws.
 Proof.
  intros P W Pt Stack Map.
-   destruct(ladder_placement _ _ _ (child_layout _ _ P)) as [_ SA PA CA SF PF CF PS CS CP Code].
+   pose proof (point_aligned _ _ _ (child_layout _ _ P)) as PA;pose proof (cache_aligned _ _ _ (child_layout _ _ P)) as CA.
+   destruct(ladder_placement _ _ _ (child_layout _ _ P)) as [_ SA SF PF CF PS CS CP Code].
    destruct(loaded_images _ _ P _ _ (or_introl eq_refl)) as [_ [Separate _]].
    eapply NativeSeed.checked;[exact W|exact Pt|exact Stack|exact (conj PA PF)|split;[exact CA|]| |exact Map|].
  - unfold fits64 in *;lia.

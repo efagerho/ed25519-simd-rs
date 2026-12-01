@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
 From Machine.core Require State.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Sha512Challenge Require CallFrame CoreSetup Output.
@@ -20,7 +20,7 @@ Definition ranges bias e (on:nat->bool) :=
   (f+640,64);(f+704,64);(stack-8,f-stack+8)] ++
  map (fun j=>(NativeHash.field e j 16,if on j then NativeHash.field e j 24 else 0)) (seq 0 8).
 Definition permissions bias e on:=Machine.core.Access.Permissions
- (Access.within (bias+HashEntry.callee) (Z.of_nat(length NativeHash.code)))
+ (Permissions.within (bias+HashEntry.callee) (Z.of_nat(length NativeHash.code)))
  (RegionAccess.in_regions (ranges bias e on)).
 
 (* A disabled lane contributes an empty interval. The union of the eight
@@ -32,7 +32,7 @@ Proof.
  unfold permissions,ranges,RegionAccess.in_regions;cbn [Machine.core.Access.readable].
  rewrite !existsb_app;intros H;apply Bool.orb_true_iff in H as [H|H];apply Bool.orb_true_iff;[now left|right].
  apply existsb_exists in H as (r & Member & Inside);apply in_map_iff in Member as (j & <- & J).
- destruct (on j);[|apply Access.within_spec in Inside;lia].
+ destruct (on j);[|apply Permissions.within_spec in Inside;lia].
  apply existsb_exists;exists (NativeHash.field e j 16, NativeHash.field e j 24);split;[|exact Inside].
  apply in_map_iff;exists j;auto.
 Qed.

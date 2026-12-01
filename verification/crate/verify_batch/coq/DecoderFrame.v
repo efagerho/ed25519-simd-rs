@@ -14,7 +14,7 @@ Definition saves : list line := ltac:(InstructionRoute.decoded_lines constr:(cod
 Definition allocate : list line := ltac:(InstructionRoute.decoded_lines constr:(code) 11%nat 4%nat).
 Definition at_literal (i:nat) := helper+0xde0+8*Z.of_nat i.
 Definition literal start (i:nat) := let pc:=start+10*Z.of_nat i in
- (pc,10%nat,BroadcastRip (28+i) (at_literal i-(origin+pc+10))).
+ (pc,10%nat,Instr.VPBROADCASTQm (28+i) (Instr.RipRel (at_literal i-(origin+pc+10)))).
 Definition constants start := map (literal start) (seq 0 4).
 Definition invoke_setup : list line :=
  ltac:(InstructionRoute.decoded_call constr:(code) 68%nat 1%nat constr:(244-73)).
@@ -32,8 +32,7 @@ Lemma save o s c sp : regs s 4%nat=sp -> 800<=sp<2^64 ->
 Proof.
  intros SP Fit;do 2 eexists;split;[apply (checked _ _ _ (proj1 image));reflexivity|].
  cbn [saves follow loc cf cpu_state step option_map app];unfold slot;
- cbn [snd caller_stores caller_step apply_stack stack_step result_regs result_mem target_ip with_words
-   push push_words set set_regs regs mem put Nat.eqb].
+ cbn [snd with_words push push_words set set_regs regs mem put Nat.eqb].
  rewrite SP;repeat match goal with |- context[word ?x] =>
    rewrite (word_fits x ltac:(unfold word64 in *;lia)) end.
  split;[repeat apply Forall_cons;try apply Forall_nil;intros x X;unfold touches in X;cbn [ qword WriteTrace.address WriteTrace.size] in X;lia|].

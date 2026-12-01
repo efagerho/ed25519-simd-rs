@@ -22,8 +22,7 @@ Lemma push_args o top s c : regs s 4%nat=top-48 -> 64<=top<2^64 -> exists v,
  regs v 4%nat=top-64 /\ forall g,g<>4%nat -> regs v g=regs s g.
 Proof.
  intros SP Range;eexists;split.
- - apply (InstructionRoute.checked _ _ _ (proj1(proj2 image)));cbn [own follow loc cpu_state cf step app option_map
-   caller_stores caller_step apply_stack stack_step push_words result_regs result_mem target_ip snd with_words put mem regs Nat.eqb].
+ - apply (InstructionRoute.checked _ _ _ (proj1(proj2 image)));cbn [own follow loc cpu_state cf step app option_map push_words snd with_words put mem regs Nat.eqb push].
    rewrite SP;replace (top-48-8) with (top-56) by ring;replace (top-56-8) with (top-64) by ring.
    repeat match goal with |-context[word ?x]=>rewrite (word_fits x ltac:(unfold word64;lia)) end;
    replace (top-56-8) with (top-64) by ring;reflexivity.

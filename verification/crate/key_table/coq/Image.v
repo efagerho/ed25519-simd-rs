@@ -11,12 +11,14 @@ Import ListNotations. Local Open Scope Z_scope.
 (* Offsets are relative to the ELF entry. Each fragment must stop exactly at
    the start of the next block, including at every branch destination. *)
 Definition near (op:list Z) target : fragment := fun pc=>op++Bits.le_bytes 4(target-pc-Z.of_nat(length op)-4).
-Definition keep start := group (map (fun i=>alu (start+i)%nat (Instructions.Copy i)) (seq 0 5)).
-Definition linear_ins rhs_coord (v:instruction) := let '(i,op):=v in match op with
- | Add a b=>if (5<=?b)%nat && (b<?10)%nat then
-   Encode.encode (Instr.VBIN Instr.VPADDQ i 0 false a (Instr.VMem (VectorMoves.core_mem 64 12 (320*Z.of_nat rhs_coord+64*Z.of_nat (b-5))))) else encode v
- | Sub a b=>Encode.encode (Instr.VBIN Instr.VPSUBQ i 0 false a (Instr.VMem (VectorMoves.core_mem 64 12 (320*Z.of_nat rhs_coord+64*Z.of_nat (b-5)))))
- | _=>encode v end.
+Definition keep start := group (map (fun i=>ins (Instructions.Copy (start+i)%nat i)) (seq 0 5)).
+Definition linear_ins rhs_coord (v:instruction) :=
+ let row b:=Instr.VMem (VectorMoves.core_mem 64 12 (320*Z.of_nat rhs_coord+64*Z.of_nat (b-5))) in
+ match v with
+ | Instr.VBIN Instr.VPADDQ i O false a (Instr.VReg b)=>if (5<=?b)%nat && (b<?10)%nat then
+   Encode.encode (Instr.VBIN Instr.VPADDQ i 0 false a (row b)) else Encode.encode v
+ | Instr.VBIN Instr.VPSUBQ i O false a (Instr.VReg b)=>Encode.encode (Instr.VBIN Instr.VPSUBQ i 0 false a (row b))
+ | _=>Encode.encode v end.
 Definition field_code decoder op := group [
  field_mem false 12 (320*Z.of_nat(source op));
  match linear_op op with
@@ -62,7 +64,7 @@ Definition exit_code e := match e with
    | LastMultiple=>group [fixed[0x41;0x83;0xff;8];short 0x74 (loc dst)] end end.
 Definition operations decoder helper cached l := match l with
  | Frame=>group[fixed(Frame.prologue++[0x49;0x89;0xfc;0x4c;0x8d;0xae]++
-   Bits.le_bytes 4 (8*entry_size)++[0x4d;0x89;0xee;0x89;0xd3;0x4c;0x89;0xe8;0x89;0xd1]);alu 0 (Xor 0 0)]
+   Bits.le_bytes 4 (8*entry_size)++[0x4d;0x89;0xee;0x89;0xd3;0x4c;0x89;0xe8;0x89;0xd1]);ins (Xor 0 0 0)]
  | Identity=>identity_code | Start=>fixed ([0x41;0xbf]++Bits.le_bytes 4 1)
  | Multiple=>group [fixed([0x49;0x81;0xc5]++Bits.le_bytes 4 entry_size++[0x49;0x81;0xee]++Bits.le_bytes 4 entry_size);
    constants helper;group(map (field_code decoder) field_order)]

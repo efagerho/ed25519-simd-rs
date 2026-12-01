@@ -4,170 +4,76 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.StoreInstructions
  sym.cursors.WordSemantics sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Machine Require sym.assembly.QwordRegister sym.assembly.VectorMoves sym.packing.IndexedLoads.
+From Machine.core.theory Require Basics.
 From Machine.core Require State Instr Decode Step.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* Scalar and vector-move forms used by scatter and the batch wrapper.
    The PC is a byte offset in the linked text. RET yields an absolute IP. *)
-Inductive addr := Address (base:nat) (index:option (nat*Z)) (disp:Z).
 Notation condition := Instr.cond (only parsing).
 Notation Equal := Instr.CondE (only parsing).
 Notation Unequal := Instr.CondNE (only parsing).
 Notation Below := Instr.CondB (only parsing).
 Notation AtLeast := Instr.CondAE (only parsing).
 Notation Above := Instr.CondA (only parsing).
-Inductive instruction :=
-| Load64 (r:nat) (a:addr) | Load8 (r:nat) (a:addr) | Store8 (i:indexed_byte)
-| CompareImm (r:nat) (k:Z) | Compare (l r:nat) | Test (r:nat)
-| Zero32 (r:nat) | And8 (d r:nat) | ShrEax | Inc (r:nat)
-| RestoreG (r:nat) | Imm32 (r:nat) (imm:Z) | Test32 (r:nat)
-| BroadcastG (dst src:nat)
-| SaveG (r:nat) | CopyG (dst src:nat) | LeaG (dst:nat) (a:addr)
-| Sub64 (r:nat) (k:Z) | Add32 (r:nat) (k:Z) | Compare32 (r:nat) (k:Z)
-| MoveBelow (dst src:nat) | Store64 (r:nat) (a:addr)
-| Copy32 (dst src:nat) | StoreAlignedY (r:nat) (a:addr)
-| LoadY (r:nat) (a:addr) | StoreY (r:nat) (a:addr)
-| VectorMove (op:VectorMoves.operation) | Add64 (r:nat) (k:Z) | CallRelative (disp:Z)
-| StoreImmediate (a:addr) (k:Z) | Jump (disp:Z)
-| Branch (c:condition) (disp:Z) | Ret
-| QwordOp (i:QwordRegister.op)
-| AndImmediate (r:nat) (mask:Z) | BroadcastRip (r:nat) (disp:Z)
-| AlignedRow (i:VectorMoves.aligned_row)
-| Shl32 (r:nat) (imm:Z) | Or32 (dst src:nat) | ZeroUpper
-| Shr32 (r:nat) (imm:Z) | And32 (dst src:nat) | ExtendByte (dst src:nat) | StoreByte (r:nat) (a:addr) | Dec32 (r:nat) | Inc32 (r:nat)
-| CompareMemImm (a:addr) (imm:Z) | SetNotEqual (d:nat) | LoadZX8 (d:nat) (a:addr) | Not32 (r:nat) | Imm64 (r:nat) (imm:Z) | Load32 (r:nat) (a:addr).
 
-(* Instructions are read by the core decoder. [lower] names the form this
-   interpreter executes for a core instruction, if it has one. *)
-Definition gn (r : State.gpr) : nat := Z.to_nat (State.gpr_num r).
-Definition laddr (n : Z) (a : Instr.addr) : option addr :=
-  match a with
-  | Instr.Mem b index d =>
-      Some (Address (gn b)
-              (match index with Some (i, sc) => Some (gn i, Instr.scale_factor sc) | None => None end)
-              (Step.disp_value n d))
-  | Instr.RipRel _ => None
-  end.
-Definition lower (i : Instr.instr) : option instruction :=
-  let n := Instr.tuple i in
-  let at_ (a : Instr.addr) (f : addr -> instruction) := option_map f (laddr n a) in
-  let alu (d : nat) (op : opcode) := Some (QwordOp (QwordRegister.Alu (d, op))) in
-  match i with
-  | Instr.MOVrr Instr.W64 d s => Some (CopyG (gn d) (gn s))
-  | Instr.MOVrr Instr.W32 d s => Some (Copy32 (gn d) (gn s))
-  | Instr.MOVrm Instr.W64 d a => at_ a (Load64 (gn d))
-  | Instr.MOVrm Instr.W32 d a => at_ a (Load32 (gn d))
-  | Instr.MOVmr Instr.W64 a s => at_ a (Store64 (gn s))
-  | Instr.MOVrm8 d a => at_ a (Load8 (gn d))
-  | Instr.MOVmr8 a s =>
-      match a with
-      | Instr.Mem b (Some (ix, Instr.S1)) Instr.NoDisp => Some (Store8 (IndexedByte (gn s) (gn b) (gn ix)))
-      | _ => at_ a (StoreByte (gn s))
-      end
-  | Instr.MOVri32 d imm => Some (Imm32 (gn d) imm)
-  | Instr.MOVri64 d imm => Some (Imm64 (gn d) imm)
-  | Instr.MOVmsi a imm => at_ a (fun x => StoreImmediate x imm)
-  | Instr.MOVZXrr8 d s => Some (ExtendByte (gn d) (gn s))
-  | Instr.MOVZXrm false d a => at_ a (LoadZX8 (gn d))
-  | Instr.LEA d a => at_ a (LeaG (gn d))
-  | Instr.ALUrr Instr.Cmp Instr.W64 d s => Some (Compare (gn d) (gn s))
-  | Instr.ALUrr Instr.Xor Instr.W32 d s => if State.gpr_eqb d s then Some (Zero32 (gn d)) else None
-  | Instr.ALUrr Instr.And Instr.W32 d s => Some (And32 (gn d) (gn s))
-  | Instr.ALUrr Instr.Or Instr.W32 d s => Some (Or32 (gn d) (gn s))
-  | Instr.ALUrr8 Instr.And d s => Some (And8 (gn d) (gn s))
-  | Instr.ALUri Instr.Cmp Instr.W64 d imm Instr.Imm8 => Some (CompareImm (gn d) (word imm))
-  | Instr.ALUri Instr.Cmp Instr.W32 d imm _ => Some (Compare32 (gn d) imm)
-  | Instr.ALUri Instr.Sub Instr.W64 d imm _ => Some (Sub64 (gn d) imm)
-  | Instr.ALUri Instr.Add Instr.W64 d imm _ => Some (Add64 (gn d) imm)
-  | Instr.ALUri Instr.Add Instr.W32 d imm _ => Some (Add32 (gn d) imm)
-  | Instr.ALUri Instr.And Instr.W64 d imm _ => Some (AndImmediate (gn d) imm)
-  | Instr.ALUmi Instr.Cmp Instr.W64 a imm _ => at_ a (fun x => CompareMemImm x imm)
-  | Instr.TESTrr Instr.W64 a b => if State.gpr_eqb a b then Some (Test (gn a)) else None
-  | Instr.TESTrr Instr.W32 a b => if State.gpr_eqb a b then Some (Test32 (gn a)) else None
-  | Instr.INC Instr.W64 r => Some (Inc (gn r))
-  | Instr.INC Instr.W32 r => Some (Inc32 (gn r))
-  | Instr.DEC Instr.W32 r => Some (Dec32 (gn r))
-  | Instr.NOT Instr.W32 r => Some (Not32 (gn r))
-  | Instr.SHIFT true Instr.W32 r count => Some (Shl32 (gn r) count)
-  | Instr.SHIFT false Instr.W32 r count => Some (Shr32 (gn r) count)
-  | Instr.SHR1 Instr.W32 State.RAX => Some ShrEax
-  | Instr.CMOV Instr.CondB Instr.W64 d s => Some (MoveBelow (gn d) (gn s))
-  | Instr.SETCC Instr.CondNE d => Some (SetNotEqual (gn d))
-  | Instr.PUSH r => Some (SaveG (gn r))
-  | Instr.POP r => Some (RestoreG (gn r))
-  | Instr.CALL rel => Some (CallRelative rel)
-  | Instr.RET => Some Ret
-  | Instr.JMP _ rel => Some (Jump rel)
-  | Instr.JCC c _ rel => Some (Branch c rel)
-  | Instr.VPBROADCASTQr d s => Some (BroadcastG d (gn s))
-  | Instr.VPBROADCASTQm d (Instr.RipRel rel) => Some (BroadcastRip d rel)
-  | Instr.VBIN op d O false a (Instr.VReg r) =>
-      match op with
-      | Instr.VPADDQ => alu d (Instructions.Add a r) | Instr.VPSUBQ => alu d (Instructions.Sub a r)
-      | Instr.VPMULLQ => alu d (Instructions.Mul a r) | Instr.VPXORQ => alu d (Instructions.Xor a r)
-      | Instr.VPANDQ => alu d (Instructions.And a r)
-      | Instr.VPMADD52LUQ => alu d (Instructions.Madd false a r)
-      | Instr.VPMADD52HUQ => alu d (Instructions.Madd true a r)
-      | Instr.VPORQ => Some (QwordOp (QwordRegister.Or d a r))
-      | Instr.VPERMT2Q => Some (QwordOp (QwordRegister.Permute2 d a r))
-      | Instr.VPUNPCKLQDQ => Some (VectorMove (VectorMoves.Input (IndexedLoad.UnpackWords false d a r)))
-      | Instr.VPUNPCKHQDQ => Some (VectorMove (VectorMoves.Input (IndexedLoad.UnpackWords true d a r)))
-      | Instr.VPMINUQ => None
-      end
-  | Instr.VBIN Instr.VPADDQ d O false a (Instr.VMem (Instr.Mem b None dd)) =>
-      Some (QwordOp (QwordRegister.MemoryArithmetic false d a (gn b) (Step.disp_value 64 dd)))
-  | Instr.VBIN Instr.VPSUBQ d O false a (Instr.VMem (Instr.Mem b None dd)) =>
-      Some (QwordOp (QwordRegister.MemoryArithmetic true d a (gn b) (Step.disp_value 64 dd)))
-  | Instr.VBIN Instr.VPSUBQ d O false a (Instr.VBcst (Instr.RipRel rel)) =>
-      Some (QwordOp (QwordRegister.SubRip d a rel))
-  | Instr.VSHIFT lft d s count =>
-      alu d (if lft then Instructions.Shl s (Z.to_nat count) else Instructions.Shr s (Z.to_nat count))
-  | Instr.VSHUFI64X2 d a b imm =>
-      Some (VectorMove (VectorMoves.Input (IndexedLoad.ShuffleWords d a b (Z.to_nat imm))))
-  | Instr.VINSERTI64X4 d r (Instr.Mem b None dd) imm =>
-      Some (VectorMove (VectorMoves.Input
-        (IndexedLoad.InsertY d r (IndexedLoad.Addr (gn b) false (Step.disp_value 32 dd)) (imm =? 1))))
-  | Instr.VEXTRACTI64X4 (Instr.Mem b None dd) s imm =>
-      Some (VectorMove (VectorMoves.Extract s (gn b) (Step.disp_value 32 dd) (imm =? 1)))
-  | Instr.VMOV true d O false (Instr.VReg b) => alu d (Instructions.Copy b)
-  | Instr.VMOV true d O false (Instr.VMem (Instr.RipRel rel)) => Some (QwordOp (QwordRegister.AlignedRip d rel))
-  | Instr.VMOV true d O false (Instr.VMem (Instr.Mem b None dd)) =>
-      Some (AlignedRow (VectorMoves.Row false d (gn b) (Step.disp_value 64 dd)))
-  | Instr.VMOV false d O false (Instr.VMem (Instr.Mem b None dd)) =>
-      Some (VectorMove (VectorMoves.Input
-        (IndexedLoad.LoadZ d (IndexedLoad.Addr (gn b) false (Step.disp_value 64 dd)))))
-  | Instr.VMOVstore true (Instr.Mem b None dd) O s =>
-      Some (AlignedRow (VectorMoves.Row true s (gn b) (Step.disp_value 64 dd)))
-  | Instr.VMOVstore false (Instr.Mem b None dd) O s =>
-      Some (VectorMove (VectorMoves.Output s (gn b) (Step.disp_value 64 dd)))
-  | Instr.VZEROUPPER => Some ZeroUpper
-  (* Two forms execute VMOVDQU ymm. Loads through RSI or RDI without a
-     displacement use the scalar form, the others the vector-move form, as
-     the routes of the component proofs expect. *)
-  | Instr.VMOVDQUy d (Instr.Mem b None Instr.NoDisp) =>
-      match b with
-      | State.RSI | State.RDI => Some (LoadY d (Address (gn b) None 0))
-      | _ => Some (VectorMove (VectorMoves.Input (IndexedLoad.LoadY d (IndexedLoad.Addr (gn b) false 0))))
-      end
-  | Instr.VMOVDQUy d (Instr.Mem b None dd) =>
-      Some (VectorMove (VectorMoves.Input
-        (IndexedLoad.LoadY d (IndexedLoad.Addr (gn b) false (Step.disp_value 1 dd)))))
-  | Instr.VMOVDQy_store true a s => at_ a (StoreAlignedY s)
-  | Instr.VMOVDQy_store false a s => at_ a (StoreY s)
-  | Instr.VMOVQstore (Instr.Mem b None dd) s =>
-      Some (VectorMove (VectorMoves.LowWord s (gn b) (Step.disp_value 1 dd)))
-  | _ => None
-  end.
+Notation gn := WordSemantics.gn (only parsing).
 
 (* The core decoder sees the same fifteen bytes it fetches at run time. *)
-Definition decode (bs : list Z) : option (nat * instruction) :=
-  match Decode.decode (firstn 15 bs) with
-  | Some (n, i) => option_map (fun op => (n, op)) (lower i)
-  | None => None
-  end.
+Definition decode (bs : list Z) : option (nat * Instr.instr) := Decode.decode (firstn 15 bs).
 
-Definition effective s a := match a with Address b ix d=>word (regs s b+
- (match ix with Some (i,k)=>regs s i*k | None=>0 end)+d) end.
+(* Operands as the interpreter reads them: the number of a register, a
+   displacement in bytes at tuple size 1, 32 or 64, an index register with
+   its factor, and tests on a register pair or an immediate. Each is a match
+   on its argument alone, so that it reduces on a closed operand. *)
+Definition reg_number (r : State.gpr) : nat :=
+ match r with
+ | State.RAX => 0 | State.RCX => 1 | State.RDX => 2 | State.RBX => 3
+ | State.RSP => 4 | State.RBP => 5 | State.RSI => 6 | State.RDI => 7
+ | State.R8 => 8 | State.R9 => 9 | State.R10 => 10 | State.R11 => 11
+ | State.R12 => 12 | State.R13 => 13 | State.R14 => 14 | State.R15 => 15
+ end%nat.
+Definition disp_x1 (d : Instr.disp) : Z :=
+ match d with Instr.NoDisp => 0 | Instr.Disp8 x | Instr.Disp32 x => x end.
+Definition disp_x32 := Eval cbv beta iota delta [Z.mul Pos.mul] in
+ fun d : Instr.disp => match d with Instr.NoDisp => 0 | Instr.Disp8 x => 32*x | Instr.Disp32 x => x end.
+Definition disp_x64 := Eval cbv beta iota delta [Z.mul Pos.mul] in
+ fun d : Instr.disp => match d with Instr.NoDisp => 0 | Instr.Disp8 x => 64*x | Instr.Disp32 x => x end.
+Definition scaled_index (g : State.gpr -> nat) (ix : option (State.gpr * Instr.scale)) : option (nat * Z) :=
+ match ix with Some (i, sc) => Some (g i, Instr.scale_factor sc) | None => None end.
+Definition same_reg (a b : State.gpr) : bool :=
+ match a, b with
+ | State.RAX, State.RAX | State.RCX, State.RCX | State.RDX, State.RDX | State.RBX, State.RBX
+ | State.RSP, State.RSP | State.RBP, State.RBP | State.RSI, State.RSI | State.RDI, State.RDI
+ | State.R8, State.R8 | State.R9, State.R9 | State.R10, State.R10 | State.R11, State.R11
+ | State.R12, State.R12 | State.R13, State.R13 | State.R14, State.R14 | State.R15, State.R15 => true
+ | _, _ => false end.
+Definition is_one (imm : Z) : bool := match imm with 1 => true | _ => false end.
+Definition unsigned64 (imm : Z) : Z := match imm with Zneg _ => word imm | _ => imm end.
+Definition source_index (b : State.gpr) : bool := match b with State.RSI | State.RDI => true | _ => false end.
+
+Lemma reg_number_gn r : reg_number r = gn r.
+Proof. now destruct r. Qed.
+Lemma scaled_index_gn ix : scaled_index reg_number ix = scaled_index gn ix.
+Proof. destruct ix as [[]|]; cbn [scaled_index]; now rewrite ?reg_number_gn. Qed.
+Lemma disp_x1_value d : disp_x1 d = Step.disp_value 1 d.
+Proof. destruct d; cbn [disp_x1 Step.disp_value]; lia. Qed.
+Lemma disp_x32_value d : disp_x32 d = Step.disp_value 32 d.
+Proof. destruct d as [|x|x]; [reflexivity|cbn [Step.disp_value]; now rewrite Z.mul_comm|reflexivity]. Qed.
+Lemma disp_x64_value d : disp_x64 d = Step.disp_value 64 d.
+Proof. destruct d as [|x|x]; [reflexivity|cbn [Step.disp_value]; now rewrite Z.mul_comm|reflexivity]. Qed.
+Lemma same_reg_eqb a b : same_reg a b = State.gpr_eqb a b.
+Proof. now destruct a, b. Qed.
+Lemma same_reg_refl r : same_reg r r = true.
+Proof. now destruct r. Qed.
+Lemma is_one_eqb imm : is_one imm = (imm =? 1).
+Proof. now destruct imm as [|[]|]. Qed.
+Lemma unsigned64_word imm : imm < 2^64 -> unsigned64 imm = word imm.
+Proof. intro B. destruct imm; cbn [unsigned64]; try reflexivity. symmetry. apply Z.mod_small. lia. Qed.
+
+Definition effective s (b : nat) (ix : option (nat*Z)) (d : Z) := match ix with
+ | Some (i,k) => word (regs s b+regs s i*k+d)
+ | None => word (regs s b+0+d) end.
 Definition low_byte s d v := set s d (regs s d-regs s d mod 256+v mod 256).
 Definition with_zf s z := CPU (regs s) (vectors s) (Some z) (mem s).
 Inductive location := Running (off:Z) | Returned (ip:Z).
@@ -175,135 +81,321 @@ Record state := State { loc:location; cpu_state:cpu; cf:option bool }.
 Notation eval_condition := Step.condition_flags (only parsing).
 Definition vector_dest s r (v:nat->Z) := CPU (regs s) (fun j=>put (vectors s j) r (v j)) (flag s) (mem s).
 Definition vector_load s j b d := read_word (mem s) (word(regs s b+d)+8*Z.of_nat j).
-Definition qword_op next s i := match i with
- | QwordRegister.Alu (d,op)=>Some(vector_dest s d (fun j=>bits (vector_load s j) (vectors s j) d op))
- | QwordRegister.Or d a b=>Some(vector_dest s d (fun j=>word(Z.lor (vectors s j a) (vectors s j b))))
- | QwordRegister.Permute2 d idx b=>Some(vector_dest s d (fun j=>
-     let k:=vectors s j idx mod 16 in vectors s (Z.to_nat(k mod 8)) (if k<?8 then d else b)))
- | QwordRegister.AlignedRip d disp=>let addr:=word(next+disp) in
-   if addr mod 64=?0 then Some(vector_dest s d (fun j=>read_word (mem s) (addr+8*Z.of_nat j))) else None
- | QwordRegister.SubRip d a disp=>let v:=read_word (mem s) (word(next+disp)) in
-   Some(vector_dest s d (fun j=>Bits.vpsubq (vectors s j a) v))
- | QwordRegister.MemoryArithmetic sub d a b disp=>
-   Some(vector_dest s d (fun j=>(if sub then Bits.vpsubq else Bits.vpaddq)
-       (vectors s j a) (vector_load s j b disp))) end.
 
+(* Register arithmetic on eight qword lanes, with the general registers
+   numbered by [g]. [next] is the address after the instruction. Any other
+   instruction has no result. *)
+Definition qword_at (g : State.gpr -> nat) next s (i : Instr.instr) :=
+ let alu := Some (vector_dest s (Instructions.destination i) (fun j=>bits (vector_load s j) (vectors s j) i)) in
+ match i with
+ | Instr.VBIN op d O false a (Instr.VReg b) =>
+   match op with
+   | Instr.VPADDQ | Instr.VPSUBQ | Instr.VPMULLQ | Instr.VPXORQ | Instr.VPANDQ
+   | Instr.VPMADD52LUQ | Instr.VPMADD52HUQ => alu
+   | Instr.VPORQ => Some (vector_dest s d (fun j=>word (Z.lor (vectors s j a) (vectors s j b))))
+   | Instr.VPERMT2Q => Some (vector_dest s d (fun j=>
+       let k:=vectors s j a mod 16 in vectors s (Z.to_nat (k mod 8)) (if k<?8 then d else b)))
+   | _ => None
+   end
+ | Instr.VBIN Instr.VPADDQ d O false a (Instr.VMem (Instr.Mem b None dd)) =>
+   Some (vector_dest s d (fun j=>Bits.vpaddq (vectors s j a) (vector_load s j (g b) (disp_x64 dd))))
+ | Instr.VBIN Instr.VPSUBQ d O false a (Instr.VMem (Instr.Mem b None dd)) =>
+   Some (vector_dest s d (fun j=>Bits.vpsubq (vectors s j a) (vector_load s j (g b) (disp_x64 dd))))
+ | Instr.VBIN Instr.VPSUBQ d O false a (Instr.VBcst (Instr.RipRel rel)) =>
+   let v:=read_word (mem s) (word (next+rel)) in
+   Some (vector_dest s d (fun j=>Bits.vpsubq (vectors s j a) v))
+ | Instr.VSHIFT _ _ _ _ | Instr.VMOV true _ O false (Instr.VReg _) => alu
+ | Instr.VMOV true d O false (Instr.VMem (Instr.RipRel rel)) => let addr:=word (next+rel) in
+   if addr mod 64=?0 then Some (vector_dest s d (fun j=>read_word (mem s) (addr+8*Z.of_nat j))) else None
+ | _ => None
+ end.
+
+(* [qword_op] is [qword_at] with the operand functions unfolded. *)
+Definition qword_op := Eval cbv beta delta [qword_at reg_number disp_x64] in qword_at reg_number.
+(* Split the instruction of [qword_at] in the goal. *)
+Ltac qword_forms i := destruct i;try discriminate;cbn [qword_at];
+ repeat match goal with |-context[match ?x with _=>_ end]=>is_var x;destruct x end.
+Lemma qword_op_at next s i : qword_op next s i=qword_at gn next s i.
+Proof.
+ change (qword_at reg_number next s i=qword_at gn next s i).
+ destruct i;try reflexivity;cbn [qword_at];
+ repeat match goal with |-context[match ?x with _=>_ end]=>is_var x;destruct x end;
+ rewrite ?reg_number_gn;reflexivity.
+Qed.
+Lemma qword_dest next s i out : qword_op next s i=Some out ->
+ exists v,out=vector_dest s (Instructions.destination i) v.
+Proof.
+ rewrite qword_op_at;qword_forms i;try destruct (_=?0);intro R;try discriminate;
+ injection R as <-;eexists;reflexivity.
+Qed.
 Lemma qword_state next s i out : qword_op next s i=Some out ->
  mem out=mem s /\ regs out=regs s /\ flag out=flag s.
-Proof.
- destruct i as [[d op]| | | | |];cbn [qword_op];try destruct (_=?0);intro R;try discriminate;
- injection R as <-;repeat split;reflexivity.
-Qed.
+Proof. intro R;destruct (qword_dest _ _ _ _ R) as [v ->];repeat split. Qed.
 
-Definition step origin off n op s carry : option (state*list store) :=
+(* The interpreter, with the general registers numbered by [g]. An
+   instruction outside these forms has no step. *)
+Definition interpret_at (g : State.gpr -> nat) origin off n (i : Instr.instr) s carry
+ : option (state*list store) :=
  let next:=off+Z.of_nat n in
+ let ip:=word (origin+off) in
  let go s c := Some (State (Running next) s c,[]) in
  let cmp a b:=go (with_zf s (a=?b)) (Some (a<?b)) in
- match op with
- | Load32 r a=>go (set s r (read_le 4 (mem s) (effective s a))) carry
- | Load64 r a=>go (set s r (read_word (mem s) (effective s a))) carry
- | LoadZX8 r a=>go (set s r (mem s (effective s a) mod 256)) carry
- | Load8 r a=>go (low_byte s r (mem s (effective s a))) carry
- | Store8 i=>let '(out,ws):=byte_step (word (origin+off)) i s in
-      Some (State (Running next) out carry,ws)
- | CompareImm r k=>cmp (word (regs s r)) k
- | CompareMemImm a imm=>cmp (read_word (mem s) (effective s a)) (word imm)
- | SetNotEqual d=>option_map (fun z=>(State(Running next) (low_byte s d (Z.b2z(negb z))) carry,[])) (flag s)
- | Compare l r=>cmp (word (regs s l)) (word (regs s r))
- | Test r=>go (with_zf s (word(regs s r)=?0)) (Some false)
- | Not32 r=>go (set s r (Z.lnot (regs s r) mod 2^32)) carry
- | Zero32 r=>go (with_zf (set s r 0) true) (Some false)
- | And8 d r=>let v:=Z.land (regs s d mod 256) (regs s r mod 256) in
-      go (with_zf (low_byte s d v) (v=?0)) (Some false)
- | Shl32 r imm=>let n:=imm mod 32 in let a:=regs s r mod 2^32 in
-      let v:=Z.shiftl a n mod 2^32 in
-      if n=?0 then go (set s r v) carry
-      else go (with_zf (set s r v) (v=?0)) (Some(Z.testbit a (32-n)))
- | Inc32 r=>let v:=(regs s r+1) mod 2^32 in go (with_zf (set s r v) (v=?0)) carry
- | Dec32 r=>let v:=(regs s r-1) mod 2^32 in go (with_zf (set s r v) (v=?0)) carry
- | Shr32 r imm=>let n:=imm mod 32 in let a:=regs s r mod 2^32 in
-      let v:=Z.shiftr a n mod 2^32 in
-      if n=?0 then go (set s r v) carry
-      else go (with_zf (set s r v) (v=?0)) (Some(Z.testbit a (n-1)))
- | And32 d r=>let v:=Z.land (regs s d) (regs s r) mod 2^32 in
-      go (with_zf (set s d v) (v=?0)) (Some false)
- | ExtendByte d r=>go (set s d (regs s r mod 256)) carry
- | StoreByte r a=>let w:=Store (word (origin+off)) (effective s a) 1 (fun _=>regs s r mod 256) in
-      Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
- | Or32 d r=>let v:=Z.lor (regs s d) (regs s r) mod 2^32 in
-      go (with_zf (set s d v) (v=?0)) (Some false)
- | ZeroUpper=>go (CPU (regs s) (fun j r=>Bits.vzeroupper_lane r j 0 (vectors s j r)) (flag s) (mem s)) carry
- | ShrEax=>let v:=regs s 0%nat mod 2^32 in let t:=v/2 in
-      go (with_zf (set s 0 t) (t=?0)) (Some (Z.odd v))
- | Inc r=>let t:=word(regs s r+1) in go (with_zf (set s r t) (t=?0)) carry
- | RestoreG r=>go (pop s r) carry
- | Imm64 r k=>go (set s r (word k)) carry
- | Imm32 r k=>go (set s r (k mod 2^32)) carry
- | Test32 r=>go (with_zf s (regs s r mod 2^32=?0)) (Some false)
- | BroadcastG d r=>go (CPU (regs s) (fun j=>Instructions.put (vectors s j) d (regs s r))
-                            (flag s) (mem s)) carry
- | SaveG r=>Some (State (Running next) (snd (caller_step origin off (Save r) s)) carry,
-                    caller_stores origin off (Save r) s)
- | Copy32 d r=>go (set s d (regs s r mod 2^32)) carry
- | CopyG d r=>go (set s d (regs s r)) carry
- | LeaG d a=>go (set s d (effective s a)) carry
- | Sub64 r k=>let a:=word (regs s r) in let b:=word k in let v:=word (a-b) in
-   go (with_zf (set s r v) (v=?0)) (Some (a<?b))
- | Add32 r k=>let m:=2^32 in let a:=regs s r mod m+k mod m in let v:=a mod m in
-   go (with_zf (set s r v) (v=?0)) (Some (m<=?a))
- | Compare32 r k=>cmp (regs s r mod 2^32) (k mod 2^32)
- | MoveBelow d r=>option_map (fun b:bool=>(State (Running next)
-         (if b then set s d (regs s r) else s) carry,[])) carry
- | Store64 r a=>let w:=qword (word (origin+off)) (effective s a) (regs s r) in
-   Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
- | LoadY r a=>let base:=effective s a in
-   let lanes:=fun j=>if (j<?4)%nat then read_word (mem s) (base+8*Z.of_nat j) else 0 in
-   go (CPU (regs s) (fun j=>Instructions.put (vectors s j) r (lanes j)) (flag s) (mem s)) carry
- | StoreAlignedY r a=>
-   let dst:=effective s a in
-   if dst mod 32=?0 then
-     let w:=Store (word (origin+off)) dst 32 (vector_byte (fun j=>vectors s j r)) in
-     Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
-   else None
- | StoreY r a=>let w:=Store (word (origin+off)) (effective s a) 32 (vector_byte (fun j=>vectors s j r)) in
-   Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
- | VectorMove (VectorMoves.Input i)=>go (IndexedLoads.execute [i] s) carry
- | VectorMove (VectorMoves.Output src base disp)=>
-   let w:=vector (word (origin+off)) (word (regs s base+disp)) (fun j=>vectors s j src) in
-   Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
- | VectorMove (VectorMoves.Extract src base disp high)=>
-   let v:=fun j=>vectors s (if high then (4+j)%nat else j) src in
-   let w:=Store (word(origin+off)) (word(regs s base+disp)) 32 (vector_byte v) in
-   Some(State(Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
- | VectorMove (VectorMoves.LowWord src base disp)=>
-   let w:=qword (word(origin+off)) (word(regs s base+disp)) (vectors s 0%nat src) in
-   Some(State(Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
- | AlignedRow i=>let b:=VectorMoves.gpr i in let d:=VectorMoves.offset i in
-   let addr:=word(regs s b+d) in let r:=VectorMoves.zmm i in
-   if addr mod 64=?0 then
-     if VectorMoves.writing i then
-       let w:=vector (word(origin+off)) addr (fun j=>vectors s j r) in
-       Some(State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
-     else go (vector_dest s r (fun j=>vector_load s j b d)) carry
-   else None
- | Add64 r k=>let sum:=word (regs s r)+word k in let v:=word sum in
-   go (with_zf (set s r v) (v=?0)) (Some (2^64<=?sum))
- | CallRelative d=>
+ let write w:=Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w]) in
+ let at_ (a : Instr.addr) (f : Z -> option (state*list store)) := match a with
+   | Instr.Mem b ix d => f (effective s (g b) (scaled_index g ix) (disp_x1 d))
+   | Instr.RipRel _ => None end in
+ let loads := go (IndexedLoads.execute [i] s) carry in
+ match i with
+ | Instr.MOVrr Instr.W64 d r => go (set s (g d) (regs s (g r))) carry
+ | Instr.MOVrr Instr.W32 d r => go (set s (g d) (regs s (g r) mod 2^32)) carry
+ | Instr.MOVrm Instr.W64 d a => at_ a (fun x=>go (set s (g d) (read_word (mem s) x)) carry)
+ | Instr.MOVrm Instr.W32 d a => at_ a (fun x=>go (set s (g d) (read_le 4 (mem s) x)) carry)
+ | Instr.MOVmr Instr.W64 a r => at_ a (fun x=>write (qword ip x (regs s (g r))))
+ | Instr.MOVrm8 d a => at_ a (fun x=>go (low_byte s (g d) (mem s x)) carry)
+ | Instr.MOVmr8 a r =>
+   let other:=at_ a (fun x=>write (Store ip x 1 (fun _=>regs s (g r) mod 256))) in
+   match a with
+   | Instr.Mem b (Some (ix, Instr.S1)) Instr.NoDisp => write (byte_store ip (g r) (g b) (g ix) s)
+   | _ => other
+   end
+ | Instr.MOVri32 d k => go (set s (g d) (k mod 2^32)) carry
+ | Instr.MOVri64 d k => go (set s (g d) (word k)) carry
+ | Instr.MOVmsi a k => at_ a (fun x=>write (qword ip x k))
+ | Instr.MOVZXrr8 d r => go (set s (g d) (regs s (g r) mod 256)) carry
+ | Instr.MOVZXrm false d a => at_ a (fun x=>go (set s (g d) (mem s x mod 256)) carry)
+ | Instr.LEA d a => at_ a (fun x=>go (set s (g d) x) carry)
+ | Instr.ALUrr Instr.Cmp Instr.W64 l r => cmp (word (regs s (g l))) (word (regs s (g r)))
+ | Instr.ALUrr Instr.Xor Instr.W32 d r =>
+   if same_reg d r then go (with_zf (set s (g d) 0) true) (Some false) else None
+ | Instr.ALUrr Instr.And Instr.W32 d r => let v:=Z.land (regs s (g d)) (regs s (g r)) mod 2^32 in
+   go (with_zf (set s (g d) v) (v=?0)) (Some false)
+ | Instr.ALUrr Instr.Or Instr.W32 d r => let v:=Z.lor (regs s (g d)) (regs s (g r)) mod 2^32 in
+   go (with_zf (set s (g d) v) (v=?0)) (Some false)
+ | Instr.ALUrr8 Instr.And d r => let v:=Z.land (regs s (g d) mod 256) (regs s (g r) mod 256) in
+   go (with_zf (low_byte s (g d) v) (v=?0)) (Some false)
+ | Instr.ALUri Instr.Cmp Instr.W64 r k Instr.Imm8 => cmp (word (regs s (g r))) (unsigned64 k)
+ | Instr.ALUri Instr.Cmp Instr.W32 r k _ => cmp (regs s (g r) mod 2^32) (k mod 2^32)
+ | Instr.ALUri Instr.Sub Instr.W64 r k _ =>
+   let a:=word (regs s (g r)) in let b:=word k in let v:=word (a-b) in
+   go (with_zf (set s (g r) v) (v=?0)) (Some (a<?b))
+ | Instr.ALUri Instr.Add Instr.W64 r k _ => let sum:=word (regs s (g r))+word k in let v:=word sum in
+   go (with_zf (set s (g r) v) (v=?0)) (Some (2^64<=?sum))
+ | Instr.ALUri Instr.Add Instr.W32 r k _ =>
+   let m:=2^32 in let a:=regs s (g r) mod m+k mod m in let v:=a mod m in
+   go (with_zf (set s (g r) v) (v=?0)) (Some (m<=?a))
+ | Instr.ALUri Instr.And Instr.W64 r k _ => let v:=word (Z.land (regs s (g r)) k) in
+   go (with_zf (set s (g r) v) (v=?0)) (Some false)
+ | Instr.ALUmi Instr.Cmp Instr.W64 a k _ => at_ a (fun x=>cmp (read_word (mem s) x) (word k))
+ | Instr.TESTrr Instr.W64 a b =>
+   if same_reg a b then go (with_zf s (word(regs s (g a))=?0)) (Some false) else None
+ | Instr.TESTrr Instr.W32 a b =>
+   if same_reg a b then go (with_zf s (regs s (g a) mod 2^32=?0)) (Some false) else None
+ | Instr.INC Instr.W64 r => let t:=word(regs s (g r)+1) in go (with_zf (set s (g r) t) (t=?0)) carry
+ | Instr.INC Instr.W32 r => let v:=(regs s (g r)+1) mod 2^32 in go (with_zf (set s (g r) v) (v=?0)) carry
+ | Instr.DEC Instr.W32 r => let v:=(regs s (g r)-1) mod 2^32 in go (with_zf (set s (g r) v) (v=?0)) carry
+ | Instr.NOT Instr.W32 r => go (set s (g r) (Z.lnot (regs s (g r)) mod 2^32)) carry
+ | Instr.SHIFT true Instr.W32 r k => let n:=k mod 32 in let a:=regs s (g r) mod 2^32 in
+   let v:=Z.shiftl a n mod 2^32 in
+   if n=?0 then go (set s (g r) v) carry
+   else go (with_zf (set s (g r) v) (v=?0)) (Some(Z.testbit a (32-n)))
+ | Instr.SHIFT false Instr.W32 r k => let n:=k mod 32 in let a:=regs s (g r) mod 2^32 in
+   let v:=Z.shiftr a n mod 2^32 in
+   if n=?0 then go (set s (g r) v) carry
+   else go (with_zf (set s (g r) v) (v=?0)) (Some(Z.testbit a (n-1)))
+ | Instr.SHR1 Instr.W32 State.RAX => let v:=regs s 0%nat mod 2^32 in let t:=v/2 in
+   go (with_zf (set s 0 t) (t=?0)) (Some (Z.odd v))
+ | Instr.CMOV Instr.CondB Instr.W64 d r => option_map (fun b:bool=>(State (Running next)
+     (if b then set s (g d) (regs s (g r)) else s) carry,[])) carry
+ | Instr.SETCC Instr.CondNE d =>
+   option_map (fun z=>(State(Running next) (low_byte s (g d) (Z.b2z(negb z))) carry,[])) (flag s)
+ | Instr.PUSH r => Some (State (Running next) (push s (regs s (g r))) carry,
+                         [qword ip (word (regs s 4%nat-8)) (regs s (g r))])
+ | Instr.POP r => go (pop s (g r)) carry
+ | Instr.CALL d =>
    let target:=next+d in
-   let child:=push s (origin+next) in
-   Some (State (Running (word (origin+target)-origin)) child carry,
-         [qword (word (origin+off)) (word (regs s 4%nat-8)) (origin+next)])
- | StoreImmediate a k=>let w:=qword (word (origin+off)) (effective s a) k in
-   Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) carry,[w])
- | Jump d=>Some (State (Running (next+d)) s carry,[])
- | Branch cc d=>option_map (fun take:bool=>(State (Running (if take then next+d else next)) s carry,[]))
+   Some (State (Running (word (origin+target)-origin)) (push s (origin+next)) carry,
+         [qword ip (word (regs s 4%nat-8)) (origin+next)])
+ | Instr.RET => Some (State (Returned (word (stack_top (regs s) (mem s)))) (returning s) carry,[])
+ | Instr.JMP _ d => Some (State (Running (next+d)) s carry,[])
+ | Instr.JCC cc _ d => option_map (fun take:bool=>(State (Running (if take then next+d else next)) s carry,[]))
      (eval_condition cc (flag s) carry)
- | QwordOp i=>option_map (fun v=>(State (Running next) v carry,[])) (qword_op (origin+next) s i)
- | AndImmediate r k=>let v:=word (Z.land (regs s r) k) in go (with_zf (set s r v) (v=?0)) (Some false)
- | BroadcastRip r d=>let v:=read_word (mem s) (word (origin+next+d)) in
-   go (CPU (regs s) (fun j=>Instructions.put (vectors s j) r v) (flag s) (mem s)) carry
- | Ret=>let '(ip,out):=caller_step 0 0 Return s in Some (State (Returned ip) out carry,[])
+ | Instr.VPBROADCASTQr d r =>
+   go (CPU (regs s) (fun j=>put (vectors s j) d (regs s (g r))) (flag s) (mem s)) carry
+ | Instr.VPBROADCASTQm r (Instr.RipRel d) => let v:=read_word (mem s) (word (origin+next+d)) in
+   go (CPU (regs s) (fun j=>put (vectors s j) r v) (flag s) (mem s)) carry
+ (* Vector loads and permutations evaluated by the indexed-load summary. *)
+ | Instr.VBIN (Instr.VPUNPCKLQDQ | Instr.VPUNPCKHQDQ) _ O false _ (Instr.VReg _)
+ | Instr.VSHUFI64X2 _ _ _ _ | Instr.VINSERTI64X4 _ _ (Instr.Mem _ None _) _
+ | Instr.VMOV false _ O false (Instr.VMem (Instr.Mem _ None _)) => loads
+ (* Two forms execute VMOVDQU ymm. Loads through RSI or RDI without a
+    displacement read the address as the scalar forms do, as the routes of
+    the component proofs expect. *)
+ | Instr.VMOVDQUy r (Instr.Mem b None dd) =>
+   match dd with
+   | Instr.NoDisp => if source_index b then
+       let base:=effective s (g b) None 0 in
+       let lanes:=fun j=>if (j<?4)%nat then read_word (mem s) (base+8*Z.of_nat j) else 0 in
+       go (CPU (regs s) (fun j=>put (vectors s j) r (lanes j)) (flag s) (mem s)) carry
+     else loads
+   | _ => loads
+   end
+ | Instr.VMOVstore false (Instr.Mem b None dd) O r =>
+   write (vector ip (word (regs s (g b)+disp_x64 dd)) (fun j=>vectors s j r))
+ | Instr.VEXTRACTI64X4 (Instr.Mem b None dd) r k =>
+   let v:=fun j=>vectors s (if is_one k then (4+j)%nat else j) r in
+   write (Store ip (word(regs s (g b)+disp_x32 dd)) 32 (vector_byte v))
+ | Instr.VMOVQstore (Instr.Mem b None dd) r =>
+   write (qword ip (word(regs s (g b)+disp_x1 dd)) (vectors s 0%nat r))
+ (* Aligned 64-byte rows. *)
+ | Instr.VMOV true r O false (Instr.VMem (Instr.Mem b None dd)) =>
+   let addr:=word(regs s (g b)+disp_x64 dd) in
+   if addr mod 64=?0 then go (vector_dest s r (fun j=>vector_load s j (g b) (disp_x64 dd))) carry else None
+ | Instr.VMOVstore true (Instr.Mem b None dd) O r =>
+   let addr:=word(regs s (g b)+disp_x64 dd) in
+   if addr mod 64=?0 then write (vector ip addr (fun j=>vectors s j r)) else None
+ | Instr.VZEROUPPER =>
+   go (CPU (regs s) (fun j r=>Bits.vzeroupper_lane r j 0 (vectors s j r)) (flag s) (mem s)) carry
+ | Instr.VMOVDQy_store true a r => at_ a (fun dst=>
+   if dst mod 32=?0 then write (Store ip dst 32 (vector_byte (fun j=>vectors s j r))) else None)
+ | Instr.VMOVDQy_store false a r => at_ a (fun x=>write (Store ip x 32 (vector_byte (fun j=>vectors s j r))))
+ | Instr.VBIN _ _ _ _ _ _ | Instr.VSHIFT _ _ _ _ | Instr.VMOV _ _ _ _ _ =>
+   option_map (fun v=>(State (Running next) v carry,[])) (qword_op (origin+next) s i)
+ | _ => None
  end.
+
+Definition interpret := interpret_at gn.
+(* Split an instruction until [interpret_at], reduced by [tac], is a result. *)
+Ltac forms_with tac i := destruct i;tac;
+ repeat match goal with |-context[match ?x with _=>_ end]=>is_var x;destruct x;tac end.
+Ltac forms i := unfold interpret;forms_with ltac:(cbn [interpret_at]) i.
+
+(* [step] is the interpreter with the operand functions unfolded: on a
+   closed instruction it reduces to the state update without naming them.
+   A reduction copies this term once for each step it takes, so the seven
+   definitions that precede the match are unfolded here and the register
+   numbering is an argument, which leaves one substitution. *)
+Definition step := ltac:(
+ let rec inline k t := lazymatch k with
+   | O => t
+   | S ?k => lazymatch t with (let x := ?v in @?f x) => let u := eval cbv beta in (f v) in inline k u end
+   end in
+ let form := constr:(fun (g : State.gpr -> nat) (origin off : Z) (n : nat) (i : Instr.instr) (s : cpu)
+     (carry : option bool) =>
+   ltac:(let t := eval cbv beta delta [interpret_at scaled_index Instr.scale_factor disp_x1 disp_x32
+           disp_x64 same_reg is_one unsigned64 source_index] in (interpret_at g origin off n i s carry) in
+         let u := inline 7%nat t in exact u)) in
+ let number := eval cbv delta [reg_number] in reg_number in
+ exact (form number)).
+Lemma step_interpret o off n i s c : step o off n i s c=interpret o off n i s c.
+Proof.
+ change (interpret_at reg_number o off n i s c=interpret_at gn o off n i s c).
+ forms_with ltac:(cbn [interpret_at]) i;rewrite ?scaled_index_gn,?reg_number_gn;reflexivity.
+Qed.
+
+(* The step of each memory form of [VectorMoves] and [QwordRegister], in
+   its own arguments. The other forms step by computation. *)
+Section Forms.
+Variables (o off : Z) (n : nat) (s : cpu) (c : option bool).
+Local Notation next := (off+Z.of_nat n).
+Local Notation ip := (word (o+off)).
+Local Ltac operands B := rewrite step_interpret;unfold interpret,VectorMoves.core_mem;cbn [interpret_at];
+ rewrite ?qword_op_at;cbn [qword_at option_map];
+ rewrite ?(num_gpr_nat _ B : gn (gpr_nat _)=_),?disp_x64_value,?disp_x32_value,?disp_x1_value,
+   ?Basics.disp_value_for by lia.
+Lemma step_Output src b d : (b<16)%nat -> step o off n (VectorMoves.Output src b d) s c=
+ let w:=vector ip (word (regs s b+d)) (fun j=>vectors s j src) in
+ Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) c,[w]).
+Proof. intro B;unfold VectorMoves.Output;now operands B. Qed.
+Lemma step_Extract src b d high : (b<16)%nat -> step o off n (VectorMoves.Extract src b d high) s c=
+ let w:=Store ip (word (regs s b+d)) 32 (vector_byte (fun j=>vectors s (if high then (4+j)%nat else j) src)) in
+ Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) c,[w]).
+Proof. intro B;unfold VectorMoves.Extract;destruct high;now operands B. Qed.
+Lemma step_LowWord src b d : (b<16)%nat -> step o off n (VectorMoves.LowWord src b d) s c=
+ let w:=qword ip (word (regs s b+d)) (vectors s 0%nat src) in
+ Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) c,[w]).
+Proof. intro B;unfold VectorMoves.LowWord;now operands B. Qed.
+Lemma step_Row writing r b d : (b<16)%nat -> step o off n (VectorMoves.Row writing r b d) s c=
+ let addr:=word (regs s b+d) in
+ if addr mod 64=?0 then
+   if writing then let w:=vector ip addr (fun j=>vectors s j r) in
+     Some (State (Running next) (with_words s (regs s) (commit (mem s) w)) c,[w])
+   else Some (State (Running next) (vector_dest s r (fun j=>vector_load s j b d)) c,[])
+ else None.
+Proof. intro B;unfold VectorMoves.Row;destruct writing;now operands B. Qed.
+Lemma step_MemoryArithmetic sub d a b disp : (b<16)%nat ->
+ step o off n (QwordRegister.MemoryArithmetic sub d a b disp) s c=
+ Some (State (Running next) (vector_dest s d (fun j=>(if sub then Bits.vpsubq else Bits.vpaddq)
+   (vectors s j a) (vector_load s j b disp))) c,[]).
+Proof. intro B;unfold QwordRegister.MemoryArithmetic;destruct sub;now operands B. Qed.
+End Forms.
+
+(* The forms [interpret] steps. *)
+Definition supported (i : Instr.instr) : bool :=
+ match i with
+ | Instr.MOVrr _ _ _ | Instr.MOVri32 _ _ | Instr.MOVri64 _ _ | Instr.MOVZXrr8 _ _
+ | Instr.ALUrr Instr.Cmp Instr.W64 _ _ | Instr.ALUrr (Instr.And | Instr.Or) Instr.W32 _ _
+ | Instr.ALUrr8 Instr.And _ _ | Instr.ALUri Instr.Cmp Instr.W64 _ _ Instr.Imm8
+ | Instr.ALUri Instr.Cmp Instr.W32 _ _ _ | Instr.ALUri (Instr.Sub | Instr.And) Instr.W64 _ _ _
+ | Instr.ALUri Instr.Add _ _ _ _ | Instr.INC _ _ | Instr.DEC Instr.W32 _ | Instr.NOT Instr.W32 _
+ | Instr.SHIFT _ Instr.W32 _ _ | Instr.SHR1 Instr.W32 State.RAX | Instr.CMOV Instr.CondB Instr.W64 _ _
+ | Instr.SETCC Instr.CondNE _ | Instr.PUSH _ | Instr.POP _ | Instr.CALL _ | Instr.RET | Instr.JMP _ _
+ | Instr.JCC _ _ _ | Instr.VPBROADCASTQr _ _ | Instr.VPBROADCASTQm _ (Instr.RipRel _)
+ | Instr.VSHUFI64X2 _ _ _ _ | Instr.VINSERTI64X4 _ _ (Instr.Mem _ None _) _
+ | Instr.VMOVDQUy _ (Instr.Mem _ None _) | Instr.VMOVstore _ (Instr.Mem _ None _) O _
+ | Instr.VEXTRACTI64X4 (Instr.Mem _ None _) _ _ | Instr.VMOVQstore (Instr.Mem _ None _) _
+ | Instr.VZEROUPPER | Instr.VSHIFT _ _ _ _
+ | Instr.MOVrm _ _ (Instr.Mem _ _ _) | Instr.MOVmr Instr.W64 (Instr.Mem _ _ _) _
+ | Instr.MOVrm8 _ (Instr.Mem _ _ _) | Instr.MOVmr8 (Instr.Mem _ _ _) _ | Instr.MOVmsi (Instr.Mem _ _ _) _
+ | Instr.MOVZXrm false _ (Instr.Mem _ _ _) | Instr.LEA _ (Instr.Mem _ _ _)
+ | Instr.ALUmi Instr.Cmp Instr.W64 (Instr.Mem _ _ _) _ _ | Instr.VMOVDQy_store _ (Instr.Mem _ _ _) _
+ | Instr.VBIN (Instr.VPADDQ | Instr.VPSUBQ) _ O false _ (Instr.VMem (Instr.Mem _ None _))
+ | Instr.VBIN Instr.VPSUBQ _ O false _ (Instr.VBcst (Instr.RipRel _))
+ | Instr.VMOV true _ O false (Instr.VReg _ | Instr.VMem (Instr.RipRel _))
+ | Instr.VMOV _ _ O false (Instr.VMem (Instr.Mem _ None _)) => true
+ | Instr.ALUrr Instr.Xor Instr.W32 a b | Instr.TESTrr _ a b => same_reg a b
+ | Instr.VBIN op _ O false _ (Instr.VReg _) => match op with Instr.VPMINUQ => false | _ => true end
+ | _ => false
+ end.
+Lemma step_supported o off n i s c r : step o off n i s c=Some r -> supported i=true.
+Proof.
+ rewrite step_interpret;unfold interpret;forms_with ltac:(cbn [interpret_at supported]) i;try discriminate;try reflexivity;
+ try (destruct (same_reg _ _);(discriminate || reflexivity));
+ match goal with |-context[qword_op ?a ?b ?k]=>destruct (qword_op a b k) eqn:Q;[|discriminate];
+   revert Q;rewrite qword_op_at;cbn [qword_at];discriminate end.
+Qed.
+
+(* The register forms [qword_op] evaluates lane by lane through [bits]. *)
+Definition lanewise (i : Instr.instr) : bool :=
+ match i with
+ | Instr.VBIN (Instr.VPADDQ | Instr.VPSUBQ | Instr.VPMULLQ | Instr.VPXORQ | Instr.VPANDQ
+              | Instr.VPMADD52LUQ | Instr.VPMADD52HUQ) _ O false _ (Instr.VReg _)
+ | Instr.VSHIFT _ _ _ _ | Instr.VMOV true _ O false (Instr.VReg _) => true
+ | _ => false
+ end.
+Lemma step_lanewise o off n i s c : lanewise i=true ->
+ step o off n i s c=Some (State (Running (off+Z.of_nat n))
+   (vector_dest s (Instructions.destination i) (fun j=>bits (vector_load s j) (vectors s j) i)) c,[]).
+Proof.
+ rewrite step_interpret;unfold interpret;forms_with ltac:(cbn [interpret_at lanewise]) i;
+ try discriminate;intros _;rewrite qword_op_at;reflexivity.
+Qed.
+
+(* The loads and permutations evaluated through the indexed-load summary. *)
+Definition summarized (i : Instr.instr) : bool :=
+ match i with
+ | Instr.VBIN (Instr.VPUNPCKLQDQ | Instr.VPUNPCKHQDQ) _ O false _ (Instr.VReg _)
+ | Instr.VSHUFI64X2 _ _ _ _ | Instr.VINSERTI64X4 _ _ (Instr.Mem _ None _) _
+ | Instr.VMOV false _ O false (Instr.VMem (Instr.Mem _ None _)) => true
+ | Instr.VMOVDQUy _ (Instr.Mem b None dd) =>
+   match dd with Instr.NoDisp => negb (source_index b) | _ => true end
+ | _ => false
+ end.
+Lemma step_summarized o off n i s c : summarized i=true ->
+ step o off n i s c=Some (State (Running (off+Z.of_nat n)) (IndexedLoads.execute [i] s) c,[]).
+Proof.
+ rewrite step_interpret;unfold interpret;forms_with ltac:(cbn [interpret_at summarized]) i;
+ try discriminate;try reflexivity;intro K;apply negb_true_iff in K;now rewrite K.
+Qed.
 
 Definition fetch origin text st := match loc st with Returned _=>None | Running off=>
  if off<?0 then None else
@@ -315,20 +407,19 @@ Lemma fetch_at o text off s c n op : 0<=off ->
  fetch o text (State (Running off) s c)=step o off n op s c.
 Proof. intros O D;unfold fetch;cbn [loc cpu_state cf]. rewrite (proj2 (Z.ltb_ge _ _) O). now rewrite D. Qed.
 
+
 Definition steps origin text := Trace.steps (fetch origin text).
 Lemma step_memory o off n op s c t ws : step o off n op s c=Some(t,ws) ->
  mem (cpu_state t)=WriteTrace.replay (mem s) ws.
 Proof.
- destruct op;cbn [step];try solve [intro E;injection E as <- <-;reflexivity].
- - destruct c as [[]|];intro E;try discriminate;injection E as <- <-;reflexivity.
- - destruct (_=?0);intro E;try discriminate;injection E as <- <-;reflexivity.
- - destruct op;intro E;injection E as <- <-;reflexivity.
- - destruct (eval_condition _ _ _) as [[]|];intro E;try discriminate;injection E as <- <-;reflexivity.
- - destruct (qword_op _ _ _) as [v|] eqn:V;intro E;try discriminate;injection E as <- <-;exact (proj1(qword_state _ _ _ _ V)).
- - destruct (_=?0), (VectorMoves.writing i);intro E;try discriminate;injection E as <- <-;reflexivity.
- - destruct (_=?0);intro E;injection E as <- <-;reflexivity.
- - destruct (_=?0);intro E;injection E as <- <-;reflexivity.
- - destruct (flag s);intro E;try discriminate;injection E as <- <-;reflexivity.
+ rewrite step_interpret;forms op;try discriminate;
+ try match goal with
+ | |-context[option_map _ (qword_op ?a ?b ?i)]=>
+   let V:=fresh in destruct (qword_op a b i) eqn:V;[apply qword_state in V|]
+ | |-context[option_map _ ?x]=>destruct x as [[]|]
+ | |-context[if ?b then _ else _]=>destruct b end;
+ cbn [option_map];intro E;try discriminate;injection E as <- <-;try reflexivity;
+ match goal with V:_ /\ _ |- _=>exact (proj1 V) end.
 Qed.
 Theorem steps_memory o text s ws t : steps o text s ws t ->
  mem (cpu_state t)=WriteTrace.replay (mem (cpu_state s)) ws.

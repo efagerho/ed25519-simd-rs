@@ -36,8 +36,6 @@ Definition wrapper_size := Z.of_nat (length symbol_bytes).
 Record placement_ok slide scratch pad point cache : Prop := {
  padding_ok : PointFrame.permitted_padding pad;
  scratch_aligned : scratch mod 64=0;
- point_aligned : point mod 64=0;
- cache_aligned : cache mod 64=0;
  stack_fits : fits64 (scratch-16) (1345+pad);
  point_fits : fits64 point 1280;
  cache_fits : fits64 cache 3520;

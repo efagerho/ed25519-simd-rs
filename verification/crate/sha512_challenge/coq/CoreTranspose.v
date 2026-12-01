@@ -1,9 +1,9 @@
 (* Interpret the transpose's byte origins on the architectural vector file. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Octets Program Access BlockWalk.
+From Machine.core.theory Require Import Basics Reads Memory Octets Program Permissions BlockWalk.
 From Machine Require sym.packing.Packed.
-From Machine.core.theory Require VectorRows.
+From Ed25519Simd.Sha512Challenge Require VectorRows.
 Import VectorRows (frame).
 From Ed25519Simd.Sha512Challenge Require Import Transpose.
 From Ed25519Simd.Sha512Challenge Require Image CoreTail CoreRounds.
@@ -50,13 +50,13 @@ Qed.
 Definition fixed op := match op with Mask=>false|_=>true end.
 Lemma permute_exec s m c op next :
  fixed op=true -> tracks s m c -> exists t,
- exec CoreTail.no_stores (instruction 0 op) next c=Some t /\ pc t=next /\ tracks s (Transpose.step m op) t.
+ exec CoreTail.no_stores (instruction 0 op) next c=Some t /\ rip t=w64 next /\ tracks s (Transpose.step m op) t.
 Proof.
  intros Fixed T;destruct op as [hi d a b|d a b imm| |d a b];try discriminate.
  - destruct hi;cbn [instruction exec];eexists;do 2 (split;[reflexivity|]);
      apply route_bytes;try exact T.
    all: try solve [intros j J;do 8 (destruct j;[apply Nat.ltb_lt;reflexivity|]);lia].
-   all: intros j J;unfold routed,Packed.unpack_source;cbn [masked enabled vbin_lane vsrc_value Nat.eqb orb];
+   all: intros j J;unfold routed;cbn [masked enabled Step.selected vbin_lane vsrc_value Nat.eqb orb Bits.unpack_source fst snd];
      destruct (Nat.even j);now rewrite ?Nat.add_0_r.
  - cbn [instruction exec];eexists;split;[reflexivity|split;[reflexivity|]].
    apply route_bytes;[exact T| |].
@@ -85,7 +85,7 @@ Definition swap_bytes s ro := forall i,(i<64)%nat -> byte s (ro+Z.of_nat i)=Z.of
 
 Lemma load_mask s m c next disp base :
  tracks s m c -> 0<=base -> base+64<=2^64 -> base mod 64=0 -> next+disp=base -> swap_bytes s base ->
- exists t,exec CoreTail.no_stores (instruction disp Mask) next c=Some t /\ pc t=next /\
+ exists t,exec CoreTail.no_stores (instruction disp Mask) next c=Some t /\ rip t=w64 next /\
  tracks s (Transpose.step m Mask) t.
 Proof.
  intros T Lo Hi Al At Swap;pose proof T as [[_ [Mem _]] _].
@@ -94,7 +94,7 @@ Proof.
  unfold vbyte at 1;rewrite lane_set_vec_same.
  change (byte_of (w64(vload c base (i/8)%nat)) (Z.of_nat(i mod 8))=Z.of_nat(swap i)).
  rewrite w64_small by apply load8_range. change (vbyte (vload c base) i=Z.of_nat(swap i)).
- rewrite vload_byte. unfold byte;rewrite Mem;apply Swap,I.
+ rewrite vload_byte,Mem;apply Swap,I.
 Qed.
 
 Lemma path ops s slide ro disp : forall pc m c,
@@ -108,7 +108,7 @@ Proof.
  - cbn [masks_at] in Check;apply andb_true_iff in Check as [Hit Tail].
    set (next:=slide+pc+width disp op).
    assert (One:exists u,exec CoreTail.no_stores (instruction disp op) next c=Some u /\
-      State.pc u=next /\ tracks s (Transpose.step m op) u).
+      rip u=w64 next /\ tracks s (Transpose.step m op) u).
    { destruct op as [hi z a b|z a b imm| |z a b].
      - exact (permute_exec s m c (Unpack hi z a b) next eq_refl T).
      - exact (permute_exec s m c (Join z a b imm) next eq_refl T).
@@ -116,7 +116,7 @@ Proof.
      - exact (permute_exec s m c (ShuffleBytes z a b) next eq_refl T). }
    destruct One as [u [One [PC U]]].
    destruct (IH (pc+width disp op) (Transpose.step m op) u Tail U
-      ltac:(unfold rip;rewrite PC;unfold next;f_equal;ring) Lo Hi Al Swap) as [t [Rest [End Out]]].
+      ltac:(rewrite PC;unfold next;f_equal;ring) Lo Hi Al Swap) as [t [Rest [End Out]]].
    exists t;split.
    + eapply next_instruction with (u:=u);[exact At| |exact One|].
      * destruct op;try solve [intros addr count []]. intros addr count [[= <- <-]|[]].

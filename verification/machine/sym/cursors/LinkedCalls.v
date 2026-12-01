@@ -8,33 +8,35 @@ Import ListNotations. Open Scope Z_scope.
    ELF, with the signed rel32 range checked before encoding. A load bias
    relocates the caller and its callees together. The callee relation receives the
    concrete state AFTER the hardware call has pushed its continuation. *)
-Inductive command :=
-| Save (r:nat) | Restore (r:nat) | Copy (dst src:nat)
-| Immediate (dst:nat) (imm:Z) | LeaSIB (dst base:nat) (disp:Z)
-| Invoke (target:Z) | Return.
-(* Each command is one core instruction; its bytes are the core encoder's. *)
-Definition command_instrs pc op : list Instr.instr := match op with
- | Save r => [Instr.PUSH (gpr_nat r)] | Restore r => [Instr.POP (gpr_nat r)]
- | Copy d s => op_instrs (Program [] []) (MovReg d s)
- | Immediate d n => op_instrs (Program [] []) (Mov32 d n)
- | LeaSIB d b n => [Instr.LEA (gpr_nat d) (Instr.Mem (gpr_nat b) None (Instr.Disp32 n))]
- | Invoke target => exit_instrs (CallRel32 (target-(pc+5)))
- | Return => exit_instrs Ret end.
-Definition encoding pc op := flat_map Encode.encode (command_instrs pc op).
-Definition encodable pc op := match op with
- | Save r | Restore r => (r <? 16)%nat && negb (r =? 4)%nat
- | Copy d s => valid_op (Program [] []) (MovReg d s)
- | Immediate d n => valid_op (Program [] []) (Mov32 d n)
- | LeaSIB d b n => (d <? 16)%nat && ((b =? 4) || (b =? 12))%nat && signed 32 n
- | Invoke t => signed 32 (t-(pc+5))
- | Return => true end.
+(* A command is a core instruction placed at an address; only a call
+   depends on the address. Its bytes are the core encoder's. The forms are
+   notations, so that a command applied to its address is an instruction
+   by beta reduction alone. *)
+Definition command := Z -> Instr.instr.
+Notation Save r := (fun _ : Z => Instr.PUSH (gpr_nat r)).
+Notation Restore r := (fun _ : Z => Instr.POP (gpr_nat r)).
+Notation Copy dst src := (fun _ : Z => Instr.MOVrr Instr.W64 (gpr_nat dst) (gpr_nat src)).
+Notation Immediate dst imm := (fun _ : Z => Instr.MOVri32 (gpr_nat dst) imm).
+Notation LeaSIB dst base disp :=
+ (fun _ : Z => Instr.LEA (gpr_nat dst) (Instr.Mem (gpr_nat base) None (Instr.Disp32 disp))).
+Notation Invoke target := (fun pc : Z => Instr.CALL (target-(pc+5))).
+Notation Return := (fun _ : Z => Instr.RET).
+Definition encoding pc (op:command) := Encode.encode (op pc).
+Definition encodable pc (op:command) := match op pc with
+ | Instr.PUSH r | Instr.POP r => negb (State.gpr_eqb r State.RSP)
+ | Instr.MOVrr Instr.W64 _ _ | Instr.RET => true
+ | Instr.MOVri32 d n => (gn d <? 8)%nat && unsigned 32 n
+ | Instr.LEA _ (Instr.Mem b None (Instr.Disp32 n)) =>
+   (State.gpr_eqb b State.RSP || State.gpr_eqb b State.R12) && signed 32 n
+ | Instr.CALL rel => signed 32 rel
+ | _ => false end.
 Definition next_pc pc op := pc + Z.of_nat (length (encoding pc op)).
 (* Read the target back from the encoded call's four little-endian bytes.
    A proof of a linked caller must reach the callee at this address. *)
 Definition displacement32 octets :=
  signed_value (2^31) (read_le 4 (fun i => nth (Z.to_nat i) octets 0) 0).
-Definition call_destination pc target :=
- next_pc pc (Invoke target) + displacement32 (tl (encoding pc (Invoke target))).
+Definition destination pc (op:command) := next_pc pc op + displacement32 (tl (encoding pc op)).
+Definition call_destination pc target := destination pc (Invoke target).
 
 Lemma displacement32_le_bytes d : signed 32 d=true -> displacement32 (Bits.le_bytes 4 d)=d.
 Proof.
@@ -49,8 +51,8 @@ Qed.
 Lemma call_destination_correct pc target : encodable pc (Invoke target)=true ->
  call_destination pc target=target.
 Proof.
- intro Fits;change (pc+5+displacement32(Bits.le_bytes 4 (target-(pc+5))++[])=target).
- rewrite app_nil_r,displacement32_le_bytes by exact Fits;ring.
+ intro Fits;change (pc+5+displacement32(Bits.le_bytes 4 (target-(pc+5)))=target).
+ rewrite displacement32_le_bytes by exact Fits;ring.
 Qed.
 
 Fixpoint assemble pc code : option (list Z) := match code with
@@ -63,43 +65,49 @@ Record cpu := CPU { regs : nat->Z; vectors : nat->nat->Z; flag : option bool; me
 Definition set_regs s rs := CPU rs (vectors s) (flag s) (mem s).
 Definition set s r v := set_regs s (put (regs s) r v).
 Definition with_words s rs flat := CPU rs (vectors s) (flag s) flat.
-Definition apply_stack s result := with_words s (result_regs result) (result_mem result).
 Definition push s v := let '(rs, flat) := push_words (regs s) (mem s) v in with_words s rs flat.
-Definition pop s r := apply_stack s (stack_step 0 0 (PopRegister r) (regs s) (mem s)).
-Definition returning s := apply_stack s (stack_step 0 0 NearReturn (regs s) (mem s)).
-Definition write_register s d src := set_regs s (register_write (regs s) d src).
+Definition pop s r := with_words s (put (advance_rsp (regs s)) r (stack_top (regs s) (mem s))) (mem s).
+Definition returning s := with_words s (advance_rsp (regs s)) (mem s).
 Definition well_formed s := (forall r,word64(regs s r)) /\
  (forall j r,(j<8)%nat -> word64(vectors s j r)) /\ byte_memory(mem s).
 
-Definition caller_step slide pc op s :=
+(* The destination and the state after a command. A call transfers to the
+   target its four displacement bytes encode. *)
+Definition caller_step slide pc (op:command) s :=
  let next := next_pc pc op in
- let transfer ins := let result := stack_step slide next ins (regs s) (mem s) in
-                     (target_ip result, apply_stack s result) in
- let assign dst src := (word (slide+next), write_register s dst src) in
- match op with
- | Save r => transfer (PushRegister r)
- | Restore r => transfer (PopRegister r)
- | Copy d r => assign d (FromRegister r)
- | Immediate d n => assign d (Unsigned32 n)
- | LeaSIB d b n => assign d (EffectiveAddress b n)
- | Invoke t =>
-   let disp := read_le 4 (fun i => nth (Z.to_nat i) (tl (encoding pc (Invoke t))) 0) 0 in
-   transfer (NearCall disp)
- | Return => transfer NearReturn
+ let go t := (word (slide+next), t) in
+ match op pc with
+ | Instr.PUSH r => go (push s (regs s (gn r)))
+ | Instr.POP r => go (pop s (gn r))
+ | Instr.MOVrr Instr.W64 d r => go (set s (gn d) (regs s (gn r)))
+ | Instr.MOVri32 d n => go (set s (gn d) (word (n mod 2^32)))
+ | Instr.LEA d (Instr.Mem b None (Instr.Disp32 n)) =>
+   go (set s (gn d) (word (regs s (gn b) + signed_value (2^31) n)))
+ | Instr.CALL _ => (word (slide+destination pc op), push s (slide+next))
+ | Instr.RET => (word (stack_top (regs s) (mem s)), returning s)
+ | _ => go s
  end.
 
 (* Invoke resumes only after its callee returns to the pushed continuation. *)
-Fixpoint runs (call:Z->cpu->Z->cpu->Prop) slide pc code s exit_ip out : Prop :=
+Fixpoint runs (call:Z->cpu->Z->cpu->Prop) slide pc (code:list command) s exit_ip out : Prop :=
  match code with
  | [] => False
  | op::tail => let next := next_pc pc op in
    let '(ip, state) := caller_step slide pc op s in
-   match op with
-   | Invoke _ => exists mid, call ip state (word (slide+next)) mid /\
-                             runs call slide next tail mid exit_ip out
-   | Return => exit_ip=ip /\ out=state
+   match op pc with
+   | Instr.CALL _ => exists mid, call ip state (word (slide+next)) mid /\
+                               runs call slide next tail mid exit_ip out
+   | Instr.RET => exit_ip=ip /\ out=state
    | _ => runs call slide next tail state exit_ip out
    end end.
+
+Lemma caller_fallthrough slide pc op s : match op pc with
+ | Instr.CALL _ | Instr.RET => True
+ | _ => fst (caller_step slide pc op s)=word (slide+next_pc pc op) end.
+Proof.
+ unfold caller_step;destruct (op pc);try exact I;
+ repeat match goal with |-context[match ?x with _=>_ end]=>is_var x;destruct x end;reflexivity.
+Qed.
 
 Notation scalar_value := FlatMemory.resolve_scalar (only parsing).
 Definition decode loc v := match scalar_value loc v with Some n=>word n | None=>0 end.
@@ -198,8 +206,8 @@ Lemma runs_unique call slide pc code s ip out ip' out' :
  ip=ip' /\ out=out'.
 Proof.
  intros F;revert pc s;induction code as [|op tail IH];[simpl;tauto|].
- intros pc s;destruct op;cbn [runs];try apply IH.
- - intros [a[A B]][b[C D]];destruct(F _ _ _ _ _ _ A C)as[_ E];subst b;eauto.
+ intros pc s;cbn [runs];destruct (caller_step slide pc op s) as [a e];destruct (op pc);try apply IH.
+ - intros [m[A B]][b[C D]];destruct(F _ _ _ _ _ _ A C)as[_ E];subst b;eauto.
  - intros [-> ->][-> ->];auto.
 Qed.
 
@@ -260,6 +268,6 @@ Lemma runs_weaken (call view:Z->cpu->Z->cpu->Prop) :
  forall slide code pc s r f,runs call slide pc code s r f -> runs view slide pc code s r f.
 Proof.
  intros Sub slide code;induction code as [|op tail IH];intros pc s r f R;[exact R|].
- cbn [runs] in *;destruct(caller_step _ _ _ _) as [a e];destruct op;try (apply IH;exact R);try exact R.
+ cbn [runs] in *;destruct(caller_step _ _ _ _) as [a e];destruct (op pc);try (apply IH;exact R);try exact R.
  destruct R as [mid [C R]];exists mid;split;[apply Sub,C|apply IH,R].
 Qed.

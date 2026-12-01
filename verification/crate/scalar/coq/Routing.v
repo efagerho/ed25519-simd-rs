@@ -21,7 +21,7 @@ Proof.
 Qed.
 Local Transparent fragment_code run.
 Lemma tail_decomposition : tail_code=
- [(23%nat,Xor 23 23)]++Reduction.code 0++Reduction.code 1++Reduction.code 2++Reduction.code 3++Reduction.code 4++
+ [Xor 23 23 23]++Reduction.code 0++Reduction.code 1++Reduction.code 2++Reduction.code 3++Reduction.code 4++
  normalize_code++Finish.code.
 Proof. vm_compute;reflexivity. Qed.
 Local Opaque fragment_code run Reduction.code normalize_code Finish.code.

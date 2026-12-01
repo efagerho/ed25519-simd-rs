@@ -4,7 +4,7 @@ From Coq Require Import ZArith List Bool Strings.Byte Lia.
 From Ed25519 Require Simd0376.
 From Machine.core Require Import State Bits.
 From Machine.core.theory Require Import Basics Program Images.
-From Machine.core.theory Require Access Policy.
+From Machine.core.theory Require Permissions Policy.
 From Ed25519Simd.VerifyBatch Require Import Policy AdmissionLoop.
 From Ed25519Simd.VerifyBatch Require AdmissionCall AdmissionHandoff AdmissionImage StrictBytes.
 Import ListNotations. Local Open Scope Z_scope.

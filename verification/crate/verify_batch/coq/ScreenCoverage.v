@@ -2,7 +2,7 @@
    inputs. Only the copied encoding pointers are indexed by the window. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls.
-From Machine.core.theory Require Access BlockAccess GuardedRun.
+From Machine.core.theory Require Permissions BlockAccess GuardedRun.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.VerifyBatch Require Import Return Screened.
 From Ed25519Simd.VerifyBatch Require DecoderCore ScalarRejectAccess.
@@ -27,9 +27,9 @@ Proof.
 Qed.
 Local Ltac member:=cbn [Screened.images In];tauto.
 Local Lemma image a bs : In (a,bs) Screened.images -> forall x,
- Access.within (bias+a) (Z.of_nat(length bs)) x=true -> G.executable root x=true.
+ Permissions.within (bias+a) (Z.of_nat(length bs)) x=true -> G.executable root x=true.
 Proof.
- intros I x X;apply orb_true_iff;right;eapply BlockAccess.image_member;[exact I|now apply Access.within_spec].
+ intros I x X;apply orb_true_iff;right;eapply BlockAccess.image_member;[exact I|now apply Permissions.within_spec].
 Qed.
 Local Lemma children x : BlockAccess.image_byte bias imgs x=true -> G.executable root x=true.
 Proof.
@@ -37,11 +37,11 @@ Proof.
  cbn [ProductAccess.images In] in I;cbn [Screened.images In];tauto.
 Qed.
 
-Local Definition region a n:=forall x,Access.within a n x=true -> G.readable root x=true.
+Local Definition region a n:=forall x,Permissions.within a n x=true -> G.readable root x=true.
 Local Lemma inside a n b m : In (b,m) (Screened.ranges bias e) -> b<=a -> a+n<=b+m -> region a n.
 Proof.
  intros In L H x X;apply orb_true_iff;right;apply orb_true_iff;left.
- eapply RegionAccess.byte_region;[exact In|apply Access.within_spec in X;lia].
+ eapply RegionAccess.byte_region;[exact In|apply Permissions.within_spec in X;lia].
 Qed.
 Local Lemma regions rs : Forall (fun r=>region (fst r) (snd r)) rs ->
  forall x,RegionAccess.in_regions rs x=true -> G.readable root x=true.

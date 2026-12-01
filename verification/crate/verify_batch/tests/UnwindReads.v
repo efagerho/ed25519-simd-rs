@@ -40,7 +40,7 @@ Local Definition published fetch_hole read_hole :=
                           (fun x=>G.readable p x && negb(x=?read_hole)) in
  option_map (fun t=>(State.rip t,State.reg t State.RAX,State.reg t State.RSP,
     State.load 8 t dest,State.load 8 t (dest+8),map (fun j=>State.byte t (dest+64+Z.of_nat j)) (seq 0 8)))
-   (G.run guard (State.Policy (fun x=>Access.within dest 72 x)) 20 s).
+   (G.run guard (State.Policy (fun x=>Permissions.within dest 72 x)) 20 s).
 
 Example publishes_on_return :
  published (-1) (-1)=Some (777,1,top+8,42,32768+Caller.table_offset 1,[1;0;0;0;1;0;0;0]).

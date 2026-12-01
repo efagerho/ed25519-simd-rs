@@ -18,7 +18,8 @@ Lemma leaf program l loc gap p c bank raw extra st last after ret out :
  let s:=machine p in
  point_placement loc (Z.of_nat (length raw)) gap ->
  (forall a,return_ok l a=true -> Bits.w64(address_of loc a)=address_of loc a) ->
- (forall r,origin loc r mod 64=0) -> RegionRun.certificate program raw -> Buffers.addresses loc l ->
+ List.forallb RegionRun.keeps_stack (RegionRun.sites program)=true -> RegionRun.stack_regs scratch (fst st)=true ->
+ RegionRun.certificate program raw -> Buffers.addresses loc l ->
  MappedFetch.mapped (mem s) (code_base loc) raw ->
  well_formed s -> related s (carry p) bank c -> State.rip c=Bits.w64(code_base loc) ->
  Blocks.rip(fst st)=At 0 -> (forall r,resolve_scalar loc (Blocks.gpr(fst st) r)=Some(regs s r)) ->
@@ -29,24 +30,23 @@ Lemma leaf program l loc gap p c bank raw extra st last after ret out :
  byte_execution program l loc (point_mapped l gap) (writable_byte loc gap) st last (mem s) after ->
  callee_returns program l loc st (mem s) ret out -> returned loc gap raw extra c ret out bank.
 Proof.
- intros s Place Slots Align Cert Rows Map W R IP Start G Slots0 Inputs F V Ret Trace Call.
+ intros s Place Slots Keep Stack Cert Rows Map W R IP Start G Slots0 Inputs F V Ret Trace Call.
  assert (Known:known_registers(fst st)) by (intros r U;specialize(G r);rewrite U in G;discriminate).
  assert (Im:images_ok (code_base loc) [(0,raw)] c).
  { apply Images.one_image.
    - exact (rd_image W R Map).
-   - exact (proj1(proj2(proj2(proj2(proj2(proj2 Place)))))). }
+   - exact (proj1(proj2(proj2(proj2(proj2 Place))))). }
  assert (PC:State.rip c=Bits.w64(pc_word loc (Blocks.rip(fst st)))) by (rewrite Start;cbn [pc_word];now rewrite Z.add_0_r).
  eapply RegionCalls.project;[exact Known|exact Ret|exact Trace|exact Call|exact (rel_k _ _ _ _ R)|].
  assert (Covers:=PointCore.permitted_reads loc gap raw extra l (fst st) Place Slots0 Inputs).
  enough (Body:exists n t,RegionAccess.segment loc l raw (PointCore.policy loc gap)
      (RegionAccess.pop_region loc (fst st) (writable_byte loc gap)) n c t /\
-     State.rip t=Bits.w64(caller_pc loc) /\ State.kmasks t=State.kmasks c /\
+     State.rip t=Bits.w64(caller_pc loc) /\ (forall k j,State.kbit t k j=State.kbit c k j) /\
      Operations.matches loc (fst last) (snd last) after t).
  { destruct Body as (n & t & Run & Post);exists n,t;exact (conj (RegionAccess.checked Run _ Covers) Post). }
  eapply (RegionRun.byte_run_with_access program l loc (PointCore.policy loc gap) (point_mapped l gap) raw);[exact Cert|exact (readonly_point _ _ _ Place)|exact Rows|exact (fun a H=>H)|
-   exact Slots| |exact Ret|exact Trace|apply RegionABI.buffers_allow|exact Im|exact PC|].
- - intros off control op _;destruct op;try exact Logic.I;intros r d _;apply Align.
- - exact (RegionABI.import_cursor loc st p bank c W R G F V).
+   exact Slots|exact Ret|exact Trace|exact (PointCore.aligned_point _ _ loc _ gap _ Place Keep Stack)|apply RegionABI.buffers_allow|exact Im|exact PC|].
+ exact (RegionABI.import_cursor loc st p bank c W R G F V).
 Qed.
 
 Lemma double dp sc gap p c bank ret out : let s:=machine p in let loc:=double_loc sc dp s in
@@ -64,10 +64,9 @@ Proof.
    as [_ [last [after X]]].
  destruct (D.concrete_entry_representable _ _ _ _ _ (flag s) _ E) as [_ [_ [_ G]]].
  eapply (leaf _ Double4ABI.abi_layout loc gap p c bank doubling_bytes nil st last after ret out);
-   [exact P|exact (point_slots (fun _ _=>Unmapped) _ _ _ (fun _ _=>Logic.I) P)| |exact Double4.Object.native_sites|exact (Double4.Native.rows _ _ _ P)|
+   [exact P|exact (point_slots (fun _ _=>Unmapped) _ _ _ (fun _ _=>Logic.I) P)|exact Double4.Object.native_stack|reflexivity|exact Double4.Object.native_sites|exact (Double4.Native.rows _ _ _ P)|
     exact Map|exact W|exact R|exact IP|reflexivity|exact G|reflexivity|exact (Double4.Native.readable_rows _ _ _ P)|reflexivity|reflexivity|
     exact (did_return X)|exact (byte_guarantee X)|exact Call].
- intros [|[|r]];[exact (proj1(proj2(proj2(proj2(proj2 P)))))|exact (proj1(proj2(proj2 P)))|reflexivity].
 Qed.
 
 Lemma add ap sc gap f a p c bank ret out : let s:=machine p in let loc:=add_loc sc ap s in
@@ -85,12 +84,11 @@ Proof.
  destruct (CachedAdd.Native.region_result Callees.asize f a _ _ _ _ (flag s) _ E)
    as [_ [last [after X]]].
  destruct (A.concrete_entry_representable _ _ _ _ _ _ _ (flag s) _ E) as [_ [_ [_ G]]].
- destruct Place as [P [Cache [Aligned _]]].
+ destruct Place as [P [Cache _]].
  eapply (leaf _ (CachedAddABI.abi_layout a) loc gap p c bank addition_bytes (CachedAdd.Audit.operand loc a) st last after ret out);
-   [exact P|exact (CachedAdd.Native.slots _ _ _ _ P)| |exact CachedAdd.Object.native_sites|exact (CachedAdd.Native.rows _ _ _ _ P Cache)|
+   [exact P|exact (CachedAdd.Native.slots _ _ _ _ P)|exact CachedAdd.Object.native_stack|reflexivity|exact CachedAdd.Object.native_sites|exact (CachedAdd.Native.rows _ _ _ _ P Cache)|
     exact Map|exact W|exact R|exact IP|reflexivity|exact G|reflexivity|exact (CachedAdd.Native.readable_rows _ _ _ _ P Cache)|reflexivity|reflexivity|
     exact (did_return X)|exact (byte_guarantee X)|exact Call].
- intros [|[|r]];[exact (proj1(proj2(proj2(proj2(proj2 P)))))|exact (proj1(proj2(proj2 P)))|exact Aligned].
 Qed.
 
 From Ed25519Simd.LadderStep Require Import Calls LinkedBytes.
@@ -114,11 +112,11 @@ Proof.
    exists n t,RegionAccess.G.run (Audit.permissions slide sc gap pt cache) pol n c=Some t /\
      State.rip t=Bits.w64 ret /\ related out None bank t).
  { intros loc base raw extra Pt Stack Code Member Cache (n & t & Run & End).
-   exists n,t;split;[|exact End];eapply Access.run_weaken;[| | |exact Run].
+   exists n,t;split;[|exact End];eapply Permissions.run_weaken;[| | |exact Run].
    - intros x Perm;apply Allow;unfold PointCore.policy,RegionABI.buffers_policy in Perm;cbn [State.writable] in Perm.
      rewrite orb_true_iff,!RegionABI.between_spec in Perm;unfold entry_rsp in Perm;rewrite Pt,Stack,<-SP in Perm;exact Perm.
-   - intros x Fetch;apply Access.within_spec in Fetch;rewrite Code in Fetch;exact (BlockAccess.image_member _ _ _ _ _ Member Fetch).
-   - intros x Read;apply existsb_exists in Read as [[a width] [Region InRange]];apply Access.within_spec in InRange.
+   - intros x Fetch;apply Permissions.within_spec in Fetch;rewrite Code in Fetch;exact (BlockAccess.image_member _ _ _ _ _ Member Fetch).
+   - intros x Read;apply existsb_exists in Read as [[a width] [Region InRange]];apply Permissions.within_spec in InRange.
      cbn [read_regions app In] in Region;destruct Region as [Eq|[Eq|Other]].
      + injection Eq as <- <-;rewrite Pt,Point in InRange;eapply RegionAccess.byte_region;[now left|exact InRange].
      + injection Eq as <- <-;rewrite Stack in InRange;change (sc-16<=x<sc-16+(1312+gap)) in InRange;eapply RegionAccess.byte_region with (base:=sc-16) (size:=1344+gap);

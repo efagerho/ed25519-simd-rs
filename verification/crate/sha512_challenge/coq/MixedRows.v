@@ -2,7 +2,7 @@
    state left by the preceding one, including its completed ZMM rows. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Reads Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import RowDispatch.
 From Ed25519Simd.Sha512Challenge Require Image RowFrame CoreTail.
 Import ListNotations. Local Open Scope Z_scope.
@@ -17,7 +17,7 @@ Definition fits s j := address s R11 j+8<=2^64 /\
  (reg s R8<=row_length s j -> address s R9 j+8<=2^64 /\ msg s j+used s j<=2^64).
 
 Record inputs (s u:state) : Prop := {
- same_memory : mem u=mem s;
+ same_memory : forall a,byte u a=byte s a;
  same_registers : forall g,RowFrame.saved g -> reg u g=reg s g
 }.
 Lemma input_rows s u (H:inputs s u) j :
@@ -27,7 +27,7 @@ Lemma input_rows s u (H:inputs s u) j :
 Proof.
  destruct H as [M G]. unfold row_length,row_pointer,address.
  rewrite (G R9),(G R11),(G R8) by (repeat split;discriminate).
- rewrite !(load_mem_eq 8 u s _ M);auto.
+ rewrite !(load_ext 8 u s _ (fun _ _=>M _));auto.
 Qed.
 
 Lemma data_at s u (H:inputs s u) j :
@@ -36,7 +36,7 @@ Lemma data_at s u (H:inputs s u) j :
 Proof.
  destruct (input_rows s u H j) as [L [P [A [B O]]]].
  unfold reads,fits,row,msg,used;rewrite L,P,A,B,O.
- unfold byte;rewrite (same_memory _ _ H);split;[reflexivity|split;reflexivity].
+ split;[reflexivity|split;[reflexivity|intro;now rewrite (same_memory _ _ H)]].
 Qed.
 
 Record prefix s j u : Prop := {
@@ -81,7 +81,7 @@ Proof.
      intros x R;unfold permitted_data;apply existsb_exists;exists j.
      split;[apply in_seq;lia|now rewrite <-Reads].
    + split;[exact End|]. constructor.
-     * destruct Args as [M' G'];constructor;[congruence|intros;now rewrite G,G'].
+     * destruct Args as [M' G'];constructor;[intro;now rewrite M,M'|intros;now rewrite G,G'].
      * intros h i H I;destruct (Nat.eq_dec h j) as [->|N].
        -- now rewrite Bytes,Value by exact I.
        -- unfold vbyte;rewrite V by lia;apply Done;lia.

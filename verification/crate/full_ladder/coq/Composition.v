@@ -109,7 +109,7 @@ Lemma native_exists slide pt base e w t :
  exists v,native_call slide pt base e w t v /\ post e w t v /\ words 160 v.
 Proof.
  intros Arena P W T IP;pose proof (ladder_placement _ _ _ Arena) as Place.
- destruct Place as [_ _ PA BA SF PF BF PS BS BP Code].
+ destruct Place as [_ _ SF PF BF PS BS BP Code].
  set (m:=overlay (witness_mem slide base e t) pt 160 w).
  assert (B:byte_memory m) by (repeat apply overlay_bytes;unfold witness_mem;repeat apply overlay_bytes;unfold byte_memory;lia).
  assert (PV:agrees 160 (buffer_words m pt) w).

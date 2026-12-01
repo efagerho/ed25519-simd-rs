@@ -14,7 +14,7 @@ Definition observed_shuffle (data mask:list nat) :=
      | Input _ k=>nth k data 0 | Literal v=>v | Unknown=>256 end) (seq 0 64).
 
 From Machine.core Require State Access.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Ed25519Simd.Sha512Challenge Require ObjectBytes CoreFeed CoreRounds.
 Local Open Scope Z_scope.
 

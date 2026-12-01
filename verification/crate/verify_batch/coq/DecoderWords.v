@@ -6,7 +6,7 @@ From Ed25519Simd.VerifyBatch Require Import DescriptorStores.
 From Ed25519Simd.VerifyBatch Require DecoderFrame.
 Import ListNotations. Local Open Scope Z_scope.
 
-Definition words : list IndexedLoad.instruction :=
+Definition words : list Instr.instr :=
  map (fun i=>LoadZ i (Addr 6 false (64*Z.of_nat i))) (seq 0 4) ++
  [ShuffleWords 4 0 1 136;ShuffleWords 5 2 3 136;ShuffleWords 6 0 1 221;ShuffleWords 7 2 3 221].
 Definition tables : list line := ltac:(InstructionRoute.decoded_lines DecoderFrame.code 299%nat 2%nat).
@@ -72,8 +72,8 @@ Proof.
  split;[reflexivity|split;[reflexivity|]].
  split;[intros j [|[|[|[|i]]]] I;try lia;reflexivity|]. intros j w J W;destruct w as [|[|[|[|w]]]];try lia;
  do 8 (destruct j as [|j];[shelve|]);try lia. Unshelve.
- all: cbn [result_reg nth permutes follow loc cf cpu_state step qword_op vector_dest bits option_map
-   vectors put Nat.eqb fst snd ].
+ all: cbn [result_reg nth permutes follow loc cf cpu_state step qword_op vector_dest bits operand_bits
+   Instructions.destination option_map vectors put Nat.eqb fst snd ].
  all: unfold put;cbn [Nat.eqb].
  all: repeat first [rewrite Even by (lia || match goal with |- (Z.to_nat (?x mod 8)<8)%nat =>
                  pose proof(Z.mod_pos_bound x 8 ltac:(lia));lia end)
@@ -87,7 +87,7 @@ Lemma read_words o s c : placed o -> literal_values o (mem s) ->
  mem v=mem s /\ regs v=regs s /\ (forall j i,(i<4)%nat -> vectors v j (28+i)%nat=vectors s j (28+i)%nat) /\ forall j w,(j<8)%nat -> (w<4)%nat ->
  vectors v j (result_reg w)=word_at s (4*j+w)%nat.
 Proof.
- intros P L;pose proof(read_block o DecoderFrame.code words 244 s c ltac:(lia) linked_words) as W.
+ intros P L;pose proof(read_block o DecoderFrame.code words eq_refl 244 s c ltac:(lia) linked_words) as W.
  set (mid:=load_vectors words s) in *.
  change (run 8 (ScalarBytes.fetch o DecoderFrame.code) (State (Running 244) s c)=Some(State (Running 299) mid c,[])) in W.
  destruct (load_tables o mid c P L) as [t [T [E [Rows [MT RT]]]]].

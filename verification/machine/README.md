@@ -26,9 +26,9 @@ deterministic boundary sweep. Each backend uses the same inputs. [Fixed cases](t
 
 | Backend | What it checks |
 | --- | --- |
-| `model` | Coq places the encoded instruction in the core machine's memory and takes one `Step.step`, which fetches, decodes and executes it. The row is rejected unless the older `encodable`, `encode` and `run` give the same bytes and lanes. The runner checks all eight destination lanes against any supplied `expected` vector and the encoding against any supplied `bytes`. The boundary sweep computes its expected vectors independently with Python integers. [Coq oracle](tests/model/Oracle.v) |
+| `model` | Coq places the encoded instruction in the core machine's memory and takes one `Step.step`, which fetches, decodes and executes it. The row is rejected unless the lane evaluator accepts the instruction (`encodable`) and `run` gives the same lanes. The runner checks all eight destination lanes against any supplied `expected` vector and the encoding against any supplied `bytes`. The boundary sweep computes its expected vectors independently with Python integers. [Coq oracle](tests/model/Oracle.v) |
 | `xed` | Adds an independent decode of Coq's bytes with Intel XED in 64-bit mode. Checks include instruction length, mnemonic, operand order and access, registers, immediate, vector width, EVEX modifiers and load addressing. [XED decoder](tests/xed/decode.c) |
-| `native` | Adds execution on x86-64 Linux with AVX-512F, DQ and IFMA. The runner verifies that the assembled instruction matches Coq's bytes, executes it in a child pinned to the reported CPU, and compares all 32 ZMM registers. The Coq lemma `preserved` establishes that each register other than the destination keeps its input value. [Native runner](tests/native/backend.py) |
+| `native` | Adds execution on x86-64 Linux with AVX-512F, DQ and IFMA; the differential comparison and three block probes also need BW. The runner verifies that the assembled instruction matches Coq's bytes, executes it in a child pinned to the reported CPU, and compares all 32 ZMM registers. [Native runner](tests/native/backend.py) |
 | `all` | Runs all three checks. |
 
 - **Arithmetic.** Addition, subtraction and multiplication cover operands around powers
@@ -58,11 +58,28 @@ probes below check instruction effects on concrete inputs.
 
 The eleven native block probes execute linked bytes on the core and compare the
 returned stack pointer and observations with hardware. Ten also compare with
-the older evaluators. The SHA tail probe places the first inaccessible byte
+the symbolic evaluators. The SHA tail probe places the first inaccessible byte
 immediately after the last message byte and exercises every partial-row length.
-Intel XED checks the vector corpus and a second corpus covering scalar,
-control-flow, opmask and masked byte instructions.
+Intel XED checks the vector corpus in full, including vector width and EVEX
+modifiers. A second corpus of 36 scalar, control-flow, opmask and masked byte
+encodings is compared on mnemonic, length, registers, immediate and memory
+operand only.
 [Core probe entry states and observations](tests/CoreProbes.v)
+
+The differential comparison covers the instruction semantics the probes do not
+reach. For each of the 77 instruction constructors that fall through, it draws
+valid operands and a whole entry state, takes one `Step.step` on the bytes
+`Encode.encode` returns, and executes the same bytes on the CPU from the same
+sixteen general registers, thirty-two ZMM registers, eight opmasks, ZF, CF and
+data bytes. Every one of those is compared afterwards, so the carry flag after
+arithmetic, shifts, `BTS` and `KORTESTW` is checked against hardware here.
+A flag the model reports as unknown is not compared. A case the model refuses,
+such as a misaligned aligned move with an enabled lane, is counted and not
+executed. Calls, returns and jumps are left to the block probes. A default
+native run draws sixteen cases per constructor from `--seed`; `--differential N`
+changes the count. The comparison does not cover faults or the permission
+checks of `Access.step`.
+[Entry state and report](tests/Differential.v) · [Generator and comparison](tests/differential.py) · [Runner](tests/native/differential.c)
 
 | Probe | Observations |
 | --- | --- |
@@ -74,9 +91,9 @@ control-flow, opmask and masked byte instructions.
 | `aligned` | Eight seeds cover all four SysV stack padding cases and saved RBP values through `2^64−1`. Checks `push`/`pop rbp`, register copies, `and rsp,-64`, scratch-relative `lea` with zero and nonzero displacements, copies from RDX to RCX and RSP to R9, two nested calls, all ZMM registers, saved stack qwords, vector memory and guards. [Coq](tests/Aligned.v) · [Assembly](tests/native/aligned.S) |
 | `masked_words` | Tests unsigned and gated qword comparisons, merged addition, blend selection and the sixteen mask bits read by KMOVW. Seeds with high bits set check that KORW clears the upper 48 bits on hardware and in both interpreters. Compares mixed lanes around the unsigned sign-bit boundary with hardware. [Coq](tests/MaskedWordProbe.v) · [Assembly](tests/native/masked_words.S) |
 | `mask` | Broadcasts a linked RIP-relative qword, adds and subtracts memory operands, compares high ZMM registers into opmasks, branches on EAX, and combines two masks. The harness checks the complete image and the returned RAX for both branch outcomes and mixed lanes. [Coq](tests/Mask.v) · [Assembly](tests/native/mask.S) |
-| `filter` | Checks RIP-relative broadcast multiplication and unsigned comparison, unsigned minimum, mask self-test, both branch outcomes and the returned mask across the sign-bit boundary. [Coq](tests/Filter.v) · [Assembly](tests/native/filter.S) |
+| `filter` | Checks RIP-relative broadcast multiplication and unsigned comparison, unsigned minimum, mask self-test and the returned mask across the sign-bit boundary. Both branch outcomes execute, but a zero mask returns zero on either path, so this probe cannot detect a wrong ZF for a zero mask; the differential comparison checks that flag. [Coq](tests/Filter.v) · [Assembly](tests/native/filter.S) |
 | `packed` | Compares byte broadcast, wrapping subtraction, unpack and 128-bit block selection against hardware across six unaligned rows. Also observes a load after a store and the low and high register effects of VZEROUPPER. [Coq](tests/PackedRows.v) · [Assembly](tests/native/packed.S) |
-| `indexed` | Checks scalar index arithmetic and zero extension through the selected load addresses, VEX upper-half clearing, both half-insertion selectors, low and high qword unpacks, and aligned stores. [Coq](tests/Indexed.v) · [Assembly](tests/native/indexed.S) |
+| `indexed` | Runs scalar index arithmetic and zero extension, of which one bit reaches a load address. Checks VEX upper-half clearing, both half-insertion selectors, low and high qword unpacks, and aligned stores. [Coq](tests/Indexed.v) · [Assembly](tests/native/indexed.S) |
 
 The aligned probe also covers `MOV rax, imm32` (`48 c7 c0`) with zero,
 one, the scalar reducer's constant, and `2^31-1`, observing each value through
@@ -104,8 +121,9 @@ The scalar cursor and region certificates use the core’s branch conditions, by
 Lane arithmetic uses the same word operations as the core step. Each
 interpreter translates instructions to the core encoding. [Word operations](core/Bits.v) · [Instruction effects](core/Step.v) · [Encoding](core/Encode.v)
 
-`Machine.sym.assembly.Instructions` exposes `encodable` to check operands, `to_core` for
-the core instruction, and `encode` for its bytes. `run load code registers`
+A vector-kernel instruction is a core instruction. `Machine.sym.assembly.Instructions`
+exposes one constructor function per supported form (`Add dst a b`, `Load dst base disp`, ...)
+and `encodable` to check the form and its operands; the core encoder gives its bytes. `run load code registers`
 returns the final lane value of each register. The caller supplies unsigned
 64-bit register values and a read-only memory view. For lane `j`,
 `load base disp` supplies the unsigned little-endian qword at
@@ -133,15 +151,19 @@ the mask in RAX. [Walker](sym/Walk.v) · [Soundness](sym/WalkSound.v) · [Circui
 ## Basic blocks and machine state
 
 A program contains addressed blocks, straight-line vector fragments and
-explicit padding. A block has a body and a terminator (`Next`, `CallRel32`,
-`JneRel8` or `Ret`). `image` encodes them in layout order. `valid_program`
+explicit padding. A block body lists core instructions and references to
+fragments. Its terminator is one core control-flow instruction, or none
+(`Next`). Names such as `Mov32`, `CallRel32`, `JneRel8` and `Ret` are
+definitions that build the core instruction. `image` encodes a program in
+layout order with the core encoder. `valid_program`
 checks operand ranges, contiguous block addresses, and that every static
 target and fallthrough starts a block. [Program and encoder](sym/assembly/ProgramLayout.v)
 
 `IntelSyntax.v` lets a Coq program use Intel mnemonics and named registers.
 `ops[ ... ]` denotes a scalar block body, `vecs[ ... ]` a vector instruction
 list, and `ends[ ... ]` a terminator. A local label denotes a byte address.
-`assemble` resolves each call or conditional jump relative to the end of that
+An ending such as `CallTo target` is a terminator that waits for the address
+of its own end. `assemble` resolves each call or jump relative to the end of that
 instruction. The native control-flow probe uses this notation. [Intel notation](sym/assembly/IntelSyntax.v) · [Assembler](sym/assembly/Assembly.v) · [Control-flow probe](tests/Control.v)
 
 `step` executes one block on the program counter, GPRs, zero flag, ZMM
@@ -183,16 +205,21 @@ state their arithmetic results on output bytes. [Pow2 concrete ABI proof](../cra
 
 `aligned_region_and` proves that clearing the low six bits of a concrete
 address equals alignment of its relative offset when the region origin is
-64-byte aligned. Consumers of `AlignRsp64` must establish that placement
-condition. Double4 proves it for its stack frame, including all four SysV
-padding cases. `SavedWord` stack entries hold saved RBP qwords in the same
+64-byte aligned. The path theorem asks for that only where it is used:
+`aligned_path` requires an aligned origin for the region RSP names at each
+`AlignRsp64` the walk executes. `stack_aligned` reduces it to one origin for
+a program whose RSP and RBP stay in one region, which `keeps_stack` checks
+on the instruction list, and `align_free` discharges it for a program
+without the instruction. Double4 and cached addition need an aligned origin
+for their stack frame only, in all four SysV padding cases; their point and
+cache buffers may be unaligned. `SavedWord` stack entries hold saved RBP qwords in the same
 memory as return addresses; they are never executable PCs. [Alignment](core/theory/Alignment.v)
 
 The model tracks relocatable byte offsets. The supplied memory layout
 distinguishes read-only vectors, writable vectors and individual return
 qwords. Vector accesses must start at a 64-byte cell boundary relative to
-the region origin. Its physical base can be unaligned except for a region
-used by `AlignRsp64`. The scalar subset
+the region origin. Its physical base can be unaligned except for the region
+RSP points into when `AlignRsp64` runs. The scalar subset
 models the zero flag written by `DEC`. Stack-pointer arithmetic and alignment make ZF
 unknown, and executing `JNE` requires a known ZF. [State and permissions](sym/regions/MachineState.v) · [Intel instruction reference, Vol. 2](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
 
@@ -227,6 +254,7 @@ python3 -B tests/run.py --backend native --case arithmetic/mul-wrap-boundary
 python3 -B tests/run.py --backend native --probe mixed
 python3 -B tests/run.py --backend native --probe prologue
 python3 -B tests/run.py --backend native --probe aligned
+python3 -B tests/run.py --backend native --differential 400 --seed 7
 ```
 
 For `xed` or `all`, set `XED_KIT` to a static Intel XED kit. To build one in a

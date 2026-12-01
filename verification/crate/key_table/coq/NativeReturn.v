@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.WordSemantics sym.regions.WordBounds sym.cursors.LinkedCalls
- sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.InstructionRoute sym.cursors.CursorSegment sym.cursors.MappedFetch core.theory.RegisterSpill sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.RegionResult.
+ sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.InstructionRoute sym.cursors.CursorSegment sym.cursors.MappedFetch sym.cursors.RegisterSpill sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.RegionResult.
 From Ed25519Simd.KeyTable Require Frame.
 From Ed25519Simd.KeyTable Require ObjectBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -19,8 +19,7 @@ Proof.
  intros Linked Last BP Low High Slots Back Link;eexists;split.
  - apply (InstructionRoute.checked _ _ _ Linked);cbn [path follow loc cpu_state cf step eval_condition flag with_zf option_map];rewrite Last;reflexivity.
  - cbn [path follow loc cpu_state cf step eval_condition flag with_zf option_map];rewrite ?Last;
-   cbn [loc cpu_state pop caller_step stack_step target_ip result_regs result_mem apply_stack advance_rsp stack_top
-    effective set set_regs with_words with_zf regs mem put Nat.eqb].
+   cbn [loc cpu_state pop advance_rsp stack_top effective set set_regs with_words with_zf regs mem put Nat.eqb LinkedCalls.returning].
    unfold stack_top,advance_rsp,put;cbn [Nat.eqb];rewrite BP.
    repeat match goal with |-context[word ?x]=>rewrite (word_fits x ltac:(unfold word64;lia)) end.
    repeat split;try lia.

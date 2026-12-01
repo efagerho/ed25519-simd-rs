@@ -4,7 +4,7 @@ From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
 From Machine.core Require Import Instr State.
 From Machine.core Require Bits Step.
-From Machine.core.theory Require Access Basics BlockAccess BlockWalk Policy Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess BlockWalk Policy Reads.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.VerifyBatch Require Import Policy Return.
 From Ed25519Simd.VerifyBatch Require LinkedCore ScoreTail.
@@ -28,8 +28,8 @@ Proof.
 Qed.
 
 Definition permissions pol bias e:=G.Permissions
- (Access.within (bias+ScoreSetup.callee pol) (Z.of_nat(length(ScoreSetup.code pol))))
- (Access.within (ScoreFrame.top e-48) 48).
+ (Permissions.within (bias+ScoreSetup.callee pol) (Z.of_nat(length(ScoreSetup.code pol))))
+ (Permissions.within (ScoreFrame.top e-48) 48).
 
 Lemma operands pol bias e : placement e -> BlockAccess.operands (permissions pol bias e) (store_policy e)
  (bias+ScoreSetup.callee pol) (ScoreSetup.code pol) (ScoreTail.start pol) 8
@@ -40,7 +40,7 @@ Proof.
  exists (restore++[(5%nat,JMP false (Zip215.ScatterBytes.address-(ScoreSetup.callee pol+ScoreTail.start pol+19)))]).
  split;[destruct pol;vm_compute;reflexivity|split;[reflexivity|]].
  intros c BP;eapply restore_reads;[exact BP|exact Fit|].
- intros a Lo Hi;apply Access.span_within;unfold top in *;cbn [Z.of_nat];lia.
+ intros a Lo Hi;apply Permissions.span_within;unfold top in *;cbn [Z.of_nat];lia.
 Qed.
 
 Lemma returned {w:BatchWindow.t} pol bias parent e caller p q mask ks c :
@@ -54,7 +54,7 @@ Proof.
     (ScoreTail.writes _ _ _ _ _ _ Post) Run) as (t & Steps & End).
  exists t;split;[|exact End].
  eapply (LinkedCore.checked_block _ _ _ Site);[apply ScoreSetup.image| |apply operands,(LoadedImage.site_placement Site)|exact Cur|exact PC| |exact Steps].
- - intros j J;apply Access.within_spec;lia.
+ - intros j J;apply Permissions.within_spec;lia.
  - change (reg c RBP=ScoreFrame.top e-8);rewrite (Related.rd_reg _ _ _ _ (proj1(proj2 Cur)) (proj2(proj2(proj2 Cur)))).
    exact (ScoreSaved.fp _ _ _ _ _ F).
 Qed.

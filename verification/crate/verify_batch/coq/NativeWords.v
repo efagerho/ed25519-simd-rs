@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.ScalarBytes sym.cursors.ScalarWords sym.regions.WordBounds.
 From Ed25519Simd.routes Require Import VectorProcedure.
-From Machine Require Import sym.masks.CircuitFacts sym.regions.ByteMemory.
+From Machine Require Import sym.masks.LowerVector sym.regions.ByteMemory.
 From Machine Require sym.masks.MaskTransfer sym.masks.MaskSim.
 From Ed25519Simd.VerifyBatch Require Import BatchDecode DecoderSave KeySquare
  SetupTail PairedSetup DecoderPower.

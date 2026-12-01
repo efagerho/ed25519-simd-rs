@@ -8,7 +8,8 @@ Import ListNotations. Local Open Scope Z_scope.
 (* 0: call 6        5: ret
    6: dec ecx       8: jne 6       10: ret *)
 Definition code:list Z := [0xe8;1;0;0;0;0xc3;0xff;0xc9;0x75;0xfc;0xc3].
-Definition loop_body:list line := [(6,2%nat,Dec32 1);(8,2%nat,Branch Unequal (-4))].
+Definition loop_body:list line :=
+ [(6,2%nat,Instr.DEC Instr.W32 State.RCX);(8,2%nat,Instr.JCC Unequal true (-4))].
 Definition after_dec s n := with_zf (set s 1 (Z.of_nat n)) (Z.of_nat n=?0).
 
 Lemma one_iteration n s c : regs s 1%nat=Z.of_nat (S n) -> Z.of_nat n<2^32 ->

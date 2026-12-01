@@ -2,7 +2,7 @@
    access is the PUSH of the caller's RBP. *)
 From Coq Require Import ZArith List Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions.
 Import ListNotations. Local Open Scope Z_scope.
 Module Guard:=Machine.core.Access.
 
@@ -13,8 +13,8 @@ Definition aligned s:=w64(Z.land (slot s) (-64)).
 Definition allocated size s t :=
  reg t RBP=slot s /\ reg t RSP=w64(aligned s-size) /\
  (forall r,r<>RBP -> r<>RSP -> reg t r=reg s r) /\
- mem t=write_mem (mem s) (slot s) 8 (byte_of (reg s RBP)) /\
- vecs t=vecs s /\ kmasks t=kmasks s.
+ (forall a,byte t a=write_mem (byte s) (slot s) 8 (byte_of (reg s RBP)) a) /\
+ (forall z j,lane t z j=lane s z j) /\ forall k j,kbit t k j=kbit s k j.
 
 Theorem enter code addr off size pol s :
  encoded_at code off (prologue size) -> loaded s addr code ->
@@ -54,5 +54,8 @@ Proof.
  unfold allocated;split;[exact BP|split].
  - change (w64 base=w64(aligned s-size));unfold base,n;rewrite w64_idem.
    unfold w64;apply Zminus_mod_idemp_r.
- - split;[intros r B S;destruct r;try contradiction;reflexivity|repeat split;reflexivity].
+ - split;[intros r B S;destruct r;try contradiction;reflexivity|split;[|split;reflexivity]].
+   intro x;change (write_mem (mem s) (slot s) 8 (byte_of (reg s RBP)) x mod 256=
+     write_mem (byte s) (slot s) 8 (byte_of (reg s RBP)) x).
+   unfold write_mem;destruct (_ && _)%bool;[unfold byte_of;apply Z.mod_mod;lia|reflexivity].
 Qed.

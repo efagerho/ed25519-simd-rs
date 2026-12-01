@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require State.
-From Machine.core.theory Require Access Images.
+From Machine.core.theory Require Permissions Images.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.routes Require VectorProcedure.
 From Ed25519Simd.Decode Require ProductAccess DecoderKernel DecoderBytes.
@@ -66,7 +66,7 @@ Proof.
  destruct Entry as [PC [_ [_ [SP [DI [SI _]]]]]].
  pose proof (KeySquare.depth pol e) as Depth;destruct (stack_ok _ (LoadedImage.site_placement site)) as [[SL SH] _].
  assert (S:0<=stack-24 /\ stack<2^64) by lia.
- exists t;split;[|exact End];eapply Access.run_append.
+ exists t;split;[|exact End];eapply Permissions.run_append.
  - apply DecoderRootAccess.square;[unfold fits64,DecoderFinish.power_offset;destruct sig;lia|exact S|exact (mapped _ _ _ At)|exact ro|
      now rewrite (proj1 At),PC|reg At;exact SI|reg At;exact SP|exact First].
  - apply DecoderRootAccess.multiply;[|exact S|exact (mapped _ _ _ Mid)|exact ro|now rewrite (proj1 Mid),IP|

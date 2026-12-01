@@ -48,10 +48,10 @@ Fixpoint blocks fuel table s (upper lower:Z) stride t cursor hs m := match fuel 
 Record observation := Returned { return_ip:Z; return_sp:Z; saved_register:nat->option Z; after:bytes }.
 Definition restored s m :=
   let rs:=put (regs s) 4 (sp s-8) in                  (* MOV RSP,RBP *)
-  let popped:=stack_step 0 0 (PopRegister 5) rs m in
-  let ret:=stack_step 0 0 NearReturn (result_regs popped) (result_mem popped) in
-  Returned (target_ip ret) (result_regs ret 4%nat)
-    (fun r=>if in_dec Nat.eq_dec r sysv_saved then Some (result_regs ret r) else None) (result_mem ret).
+  let popped:=put (advance_rsp rs) 5 (stack_top rs m) in  (* POP RBP *)
+  let ret:=advance_rsp popped in                           (* RET *)
+  Returned (Machine.core.Bits.w64 (stack_top popped m)) (ret 4%nat)
+    (fun r=>if in_dec Nat.eq_dec r sysv_saved then Some (ret r) else None) m.
 Definition literal_words m addr n :=
   map (fun i=>Z.to_N (read_word m (addr+8*Z.of_nat i))) (seq 0 n).
 Definition initial_at m ro := get_state (fun r => nth r (literal_words m (ro+128) 8) 0%N).

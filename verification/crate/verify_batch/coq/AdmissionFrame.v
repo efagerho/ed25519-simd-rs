@@ -2,7 +2,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Basics Reads Images BranchTree Program Memory.
-From Machine.core.theory Require Access BlockAccess.
+From Machine.core.theory Require Permissions BlockAccess.
 From Ed25519Simd.VerifyBatch Require StrictBytes ZipBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -12,7 +12,7 @@ Local Definition entry_cut a:=(a=?17)||(a=?68).
 Local Definition begin:=Eval vm_compute in match build 8 img entry_cut 0 with Some p=>p|None=>End end.
 Local Definition exit_off:=ZipBytes.address-StrictBytes.address.
 Local Definition finish:=Eval vm_compute in match build 4 img (Z.eqb exit_off) 62 with Some p=>p|None=>End end.
-Definition stack_policy sp:=Policy (Access.within (sp-16) 16).
+Definition stack_policy sp:=Policy (Permissions.within (sp-16) 16).
 Definition stacked s:=let sp:=reg s RSP in write_mem (write_mem (mem s) (sp-8) 8 (byte_of (reg s RDI)))
  (sp-16) 8 (byte_of (reg s RDX)).
 Definition saved s t:=reg t RSP=reg s RSP-24 /\ reg t R10=reg s RDI /\ reg t R11=reg s RSI /\
@@ -27,7 +27,7 @@ Theorem enter bias s :
 Proof.
  intros base sp Im Fit RO PC Live Room;pose proof(w64_range (gprs s RSP)) as S;fold (reg s RSP) in S;fold sp in S.
  assert (P:forall x,sp-16<=x -> x+8<=sp -> permitted (stack_policy sp) x 8=true).
- { intros x L H;apply forallb_forall;intros j J;apply in_seq in J;apply Access.within_spec;lia. }
+ { intros x L H;apply forallb_forall;intros j J;apply in_seq in J;apply Permissions.within_spec;lia. }
  eapply (in_symbol _ _ base code 8 entry_cut 0 begin _ _ Im Fit RO (BlockAccess.text_executable _ _) ltac:(now rewrite Z.add_0_r) ltac:(vm_compute;reflexivity)).
  unfold begin;cbn [pre exec holds];rewrite Z.land_diag;change (trunc 64 (reg s RSI)) with (w64(reg s RSI)).
  change (trunc (width_bits W64) (reg s RSI)) with (w64(reg s RSI));rewrite (w64_small (reg s RSI) (w64_range _)), (proj2 (Z.eqb_neq (reg s RSI) 0) ltac:(lia)).
@@ -47,7 +47,7 @@ Proof.
  rewrite Z.mod_small by lia;rewrite w64_small by lia;fold sp;ring.
 Qed.
 
-Definition exit_access base sp:=G.Permissions (Access.within base (Z.of_nat(length code))) (Access.within (sp-16) 16).
+Definition exit_access base sp:=G.Permissions (Permissions.within base (Z.of_nat(length code))) (Permissions.within (sp-16) 16).
 Definition restored sp s t:=reg t RSP=sp /\ reg t RDI=load 8 s (sp-8) /\
  reg t RDX=load 8 s (sp-16) /\
  (forall g,g<>RSP -> g<>RDI -> g<>RDX -> reg t g=reg s g) /\ mem t=mem s.
@@ -60,17 +60,17 @@ Theorem leave bias sp s :
 Proof.
  intros base Im Fit PC SP Bound.
  eapply (in_symbol (exit_access base sp) (Policy (fun _=>false)) base code 4 (Z.eqb exit_off) 62 finish _ _ Im Fit (fun _ _=>eq_refl)
-   (fun j J=>proj2 (Access.within_spec base (Z.of_nat(length code)) (base+Z.of_nat j)) ltac:(lia)) PC ltac:(vm_compute;reflexivity)).
+   (fun j J=>proj2 (Permissions.within_spec base (Z.of_nat(length code)) (base+Z.of_nat j)) ltac:(lia)) PC ltac:(vm_compute;reflexivity)).
  unfold finish;cbn [pre exec holds width_bits writes_result alu_result option_map].
  assert (N:w64 (((reg s RSP) mod 2^64+8 mod 2^64) mod 2^64)=sp-16).
  { rewrite SP,(Z.mod_small (sp-24)) by lia;change (8 mod 2^64) with 8;
    rewrite Z.mod_small by lia;rewrite w64_small by lia;lia. }
  repeat split;try solve [intros ? ? []|reflexivity].
- all: try (unfold Access.data_allowed;apply Access.single_span).
+ all: try (unfold Permissions.data_allowed;apply Permissions.single_span).
  all: repeat first [rewrite reg_with_pc|rewrite reg_set_flags|rewrite reg_set_reg_same|rewrite reg_set_reg_other by discriminate
   |rewrite load_with_pc|rewrite load_set_flags|rewrite load_set_reg|rewrite rip_with_pc|rewrite w64_idem|rewrite N
   |rewrite (w64_small (sp-16+8) ltac:(lia))|rewrite (w64_small (sp-16+8+8) ltac:(lia))].
- all: try solve [apply Access.span_within;lia|rewrite w64_small by apply load8_range;f_equal;lia
+ all: try solve [apply Permissions.span_within;lia|rewrite w64_small by apply load8_range;f_equal;lia
    |intros g A B C;destruct g;contradiction || reflexivity|lia].
  f_equal;unfold base,StrictBytes.address,ZipBytes.address;lia.
 Qed.

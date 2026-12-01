@@ -17,7 +17,7 @@ Proof.
  - exists code;split;[vm_compute;repeat split;reflexivity|].
    split;[apply frame_ok;vm_compute;reflexivity|].
    split;[apply field_frame_ok;vm_compute;reflexivity|]. split.
-   + assert (B:forallb (fun v=>(fst v<?5)%nat || ((10<=?fst v)&&(fst v<?15))%nat)
+   + assert (B:forallb (fun v=>let d:=Instructions.destination v in (d<?5)%nat || ((10<=?d)&&(d<?15))%nat)
                        (Kernels.carry code)=true) by reflexivity.
      intros v H;apply forallb_forall with (x:=v) in B;auto.
      rewrite orb_true_iff,andb_true_iff,!Nat.ltb_lt,Nat.leb_le in B;exact B.
@@ -29,7 +29,7 @@ Qed.
 
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.RegionResult sym.regions.ByteMemory.
 From Machine.core Require State Step.
-From Machine.core.theory Require Access Basics Images Memory.
+From Machine.core.theory Require Permissions Basics Images Memory.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.regions.RegionABI sym.cursors.StateView.
 From Ed25519Simd.KeyTable Require CallLayout.

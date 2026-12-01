@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import State Instr Step Bits.
 From Machine.core.theory Require Import Program Images Basics.
-From Machine.core.theory Require Access BlockAccess Policy GuardedRun.
+From Machine.core.theory Require Permissions BlockAccess Policy GuardedRun.
 From Ed25519Simd.VerifyBatch Require AdmissionCall AdmissionDecision StrictBytes PointBytes Policy.
 From Ed25519 Require Simd0376.
 Import ListNotations. Local Open Scope Z_scope.
@@ -40,8 +40,8 @@ Proof.
    (Mem R10 None (if second then Disp8 8 else NoDisp))=row+field second).
  { pose proof (w64_range (gprs s R10)) as RR;fold (reg s R10) in RR;fold row in RR.
    destruct second;cbn [insn field tuple ea disp_value];fold row;rewrite Z.add_0_r;apply w64_small;lia. }
- assert (D:Access.data_allowed (G.readable p) s (bias+off+Z.of_nat len) (insn second)).
- { unfold Access.data_allowed;apply Access.single_span;rewrite A;exact Data. }
+ assert (D:Permissions.data_allowed (G.readable p) s (bias+off+Z.of_nat len) (insn second)).
+ { unfold Permissions.data_allowed;apply Permissions.single_span;rewrite A;exact Data. }
  set (child:=with_pc (set_reg s RDI ptr) (bias+AdmissionCall.site second)).
  assert (One:G.step p pol s=Some child).
  { rewrite (BlockAccess.fetched p pol bias images off len (insn second) s Im X ltac:(unfold off;now rewrite Z.add_assoc) F D).
@@ -53,7 +53,7 @@ Proof.
  destruct (AdmissionCall.resumes bias child second CM eq_refl ltac:(now rewrite CS) ltac:(now rewrite CD)
    ltac:(rewrite CS,CD;exact Apart)) as (k & t & Run & At & _ & Bit & Reg & Mem).
  rewrite CD,CS in Run;exists (S k),t;split.
- - cbn [G.run];rewrite One;eapply Access.run_weaken;eassumption.
+ - cbn [G.run];rewrite One;eapply Permissions.run_weaken;eassumption.
  - split;[exact At|split;[rewrite CD in Bit;exact Bit|split]].
    + intros g N M I;rewrite Reg by assumption;unfold child;rewrite Reads.reg_with_pc;now apply Reads.reg_set_reg_other.
    + intros x Out;unfold byte;rewrite Mem,CS;unfold write_mem.
@@ -141,8 +141,8 @@ Proof.
  destruct (AdmissionDecision.checked base u second admitted Image Fit ltac:(now rewrite R) PC AX
    ltac:(now rewrite C) ltac:(now rewrite R)) as (n & t & Run & At & Next & Left & Others & Bytes).
  exists n,t;split.
- - rewrite R in Run;eapply Access.run_weaken;[exact RowWrites| | |exact Run].
-   + intros x H;apply Access.within_spec in H.
+ - rewrite R in Run;eapply Permissions.run_weaken;[exact RowWrites| | |exact Run].
+   + intros x H;apply Permissions.within_spec in H.
      specialize (X _ _ (or_introl eq_refl) (Z.to_nat (x-base)) ltac:(lia)).
      replace x with (bias+StrictBytes.address+Z.of_nat(Z.to_nat(x-base))) by (unfold base in *;lia);exact X.
    + discriminate.
@@ -161,7 +161,7 @@ Proof.
    + intros x I;unfold byte;rewrite Bytes;exact (Mem x I).
 Qed.
 Local Lemma mapped n u t : images_ok bias imgs u -> G.run p pol n u=Some t -> images_ok bias imgs t.
-Proof. intros I Run;eapply images_after;[exact RO|exact I|eapply Access.run_erases;exact Run]. Qed.
+Proof. intros I Run;eapply images_after;[exact RO|exact I|eapply Permissions.run_erases;exact Run]. Qed.
 
 Theorem checked : rip s=w64(base+17) -> exists n t,G.run p pol n s=Some t /\ finished good t.
 Proof.
@@ -169,13 +169,13 @@ Proof.
  destruct (next_call false s F Map PC) as (a & u & A & At & Bit & U).
  replace (bias+AdmissionCall.site false+5) with (base+25) in At by (unfold AdmissionCall.site,base;ring).
  destruct (decide false (test s key) u U (mapped _ _ _ Map A) At Bit) as (b & v & B & V).
- pose proof (Access.run_append _ _ _ _ _ _ _ A B) as Prefix.
+ pose proof (Permissions.run_append _ _ _ _ _ _ _ A B) as Prefix.
  unfold good;destruct (test s key) eqn:K;cbn [negb orb andb] in *.
  - destruct V as [AtV FV]. pose proof (mapped _ _ _ Map Prefix) as MV.
    destruct (next_call true v FV MV AtV) as (c & w & C & AtW & WBit & FW).
    replace (bias+AdmissionCall.site true+5) with (base+38) in AtW by (unfold AdmissionCall.site,base;ring).
    destruct (decide true (test s sig) w FW (mapped _ _ _ MV C) AtW WBit) as (d & t & D & T).
-   exists ((a+b)+(c+d))%nat,t;split;[eapply Access.run_append;[exact Prefix|eapply Access.run_append;eassumption]|exact T].
+   exists ((a+b)+(c+d))%nat,t;split;[eapply Permissions.run_append;[exact Prefix|eapply Permissions.run_append;eassumption]|exact T].
  - exists (a+b)%nat,v;auto.
 Qed.
 End Complete.

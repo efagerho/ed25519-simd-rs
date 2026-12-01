@@ -22,8 +22,7 @@ Local Ltac unwind image route sp zero :=
  [apply (checked _ _ _ image);cbn [at_pc route follow step loc cpu_state cf option_map eval_condition flag with_zf];
   rewrite zero;reflexivity|];
  unfold returned;cbn [at_pc route follow step loc cpu_state cf option_map eval_condition flag with_zf];
- rewrite ?zero;cbn [loc cpu_state step pop caller_step stack_step result_regs result_mem target_ip
-             set set_regs with_words apply_stack regs with_zf flag mem advance_rsp stack_top put Nat.eqb];rewrite sp;
+ rewrite ?zero;cbn [loc cpu_state step pop set set_regs with_words regs with_zf flag mem advance_rsp stack_top put Nat.eqb LinkedCalls.returning];rewrite sp;
  unfold stack_top,advance_rsp,put;cbn [Nat.eqb];rewrite ?sp;
  repeat match goal with |-context[word ?a]=>rewrite (word_fits a ltac:(unfold word64 in *;lia)) end;
  repeat split;try reflexivity;try (repeat f_equal;ring);try lia.
@@ -49,8 +48,7 @@ Proof.
  intros L H SP;assert (Code:linked CommonBytes.symbol_bytes decoded_reject) by
     (repeat constructor;vm_compute;discriminate || reflexivity).
  eexists;split;[apply (checked _ _ _ Code);reflexivity|].
- cbn [decoded_reject common_reject skipn at_pc follow step loc cpu_state cf option_map
-    with_zf set set_regs regs mem pop caller_step stack_step result_regs result_mem target_ip with_words apply_stack advance_rsp stack_top put Nat.eqb].
+ cbn [decoded_reject common_reject skipn at_pc follow step loc cpu_state cf option_map with_zf set set_regs regs mem pop with_words advance_rsp stack_top put Nat.eqb LinkedCalls.returning].
  unfold stack_top,advance_rsp,put;cbn [Nat.eqb];rewrite SP;
  repeat match goal with |-context[word ?a]=>rewrite (word_fits a ltac:(unfold word64 in *;lia)) end.
  repeat split;try reflexivity;try (repeat f_equal;ring);try lia.
@@ -63,7 +61,7 @@ From Machine Require sym.cursors.ScalarRefinement.
 From Ed25519Simd.VerifyBatch Require Import Policy Rows Image Return LoadedImage BatchScalar.
 From Ed25519Simd.VerifyBatch Require UnwindAccess.
 From Machine Require sym.cursors.CursorProgram.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 
 Definition unwind_length (decoded:bool):=if decoded then 8%nat else 9%nat.
 Definition unwind_offset (decoded:bool):=if decoded then 258 else 65.

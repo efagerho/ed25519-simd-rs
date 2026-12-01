@@ -2,7 +2,7 @@
    just ran. Previously published digests are read from the same memory. *)
 From Coq Require Import List ZArith NArith Bool Strings.Byte Lia.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access BlockWalk.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
 From Machine.core.theory Require Policy.
 From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec Facts BlockWords.
@@ -58,15 +58,15 @@ Proof.
    intros x X;eapply CallFrame.table_read;[| |exact X];lia. }
  split;[exact End|split].
  - split.
-   + eapply CallFrame.transfer;[exact Fr|intros;unfold reg;now rewrite G|].
-     intros x Slot;unfold byte;rewrite (Policy.run_confined _ _ _ _ Run x);[reflexivity|].
+   + eapply CallFrame.transfer;[exact Fr|intros;apply G|].
+     intros x Slot;rewrite (Policy.run_confined _ _ _ _ Run x);[reflexivity|].
      apply Bool.not_true_is_false;intro Hit;change (within (CorePublish.dest s) 512 x=true) in Hit;
        rewrite Dest in Hit;unfold within in Hit;apply andb_true_iff in Hit as [Low High];apply Z.leb_le in Low;apply Z.ltb_lt in High.
      pose proof (disjoint _ _ _ _ _ Layout (conj Low High)) as Away;pose proof (CallFrame.stack_below entry).
      unfold CallFrame.saved_slot,CoreSetup.bp in *;lia.
-   + split;[unfold reg;now rewrite G|split;[unfold reg;now rewrite G|split]].
+   + split;[now rewrite G|split;[now rewrite G|split]].
      * intros j r J R;rewrite V by lia;apply Chain;assumption.
-     * intros j;unfold kbit;rewrite K;apply Masks.
+     * intros j;rewrite !K;apply Masks.
  - intros j r k J R B Done;specialize (Store r j k R J B).
    unfold CorePublish.at_word in Store;rewrite Dest in Store;fold (location entry r j k) in Store.
    rewrite (proj1(Masks j)),(proj2(Nat.ltb_lt j 8) J),(proj2(Nat.ltb_lt r 8) R) in Store;cbn [andb] in Store;rewrite Store.

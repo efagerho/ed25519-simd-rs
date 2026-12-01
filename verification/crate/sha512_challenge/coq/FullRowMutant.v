@@ -2,7 +2,7 @@
    lanes. Its first scalar pointer load violates the loader's read set. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State.
-From Machine.core.theory Require Import Program Access.
+From Machine.core.theory Require Import Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import Audit.
 From Ed25519Simd.Sha512Challenge Require Image RowDispatch MixedRows RowLoader CoreTail.
 From Mutations Require Code Literals RowFixture.

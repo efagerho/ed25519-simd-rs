@@ -53,10 +53,10 @@ Definition prefix_ops i:=[prefix_low i;prefix_high i].
 Definition zero_counters:=[Instr.ALUrr Instr.Xor Instr.W32 State.RSI State.RSI;Instr.ALUrr Instr.Xor Instr.W32 State.R8 State.R8].
 Definition prefix_row i := map (fun op=>Bytes (ins op)) (prefix_ops i).
 Definition entry :=
- [Bytes (exit_bytes PushRbp);
-  Bytes (op_bytes (Program [] []) (MovReg 5 4) ++ op_bytes (Program [] []) AlignRsp64);
-  Label FrameSize; Bytes (op_bytes (Program [] []) (AdjustRsp true 704));
-  Bytes (op_bytes (Program [] []) (MovReg 9 1) ++ op_bytes (Program [] []) (MovReg 11 8));
+ [Bytes (ins PushRbp);
+  Bytes (ins (MovReg 5 4) ++ ins AlignRsp64);
+  Label FrameSize; Bytes (ins (AdjustRsp true 704));
+  Bytes (ins (MovReg 9 1) ++ ins (MovReg 11 8));
   Bytes (ins (Instr.VMOV false 24 0 false (Instr.VMem (at_ 11%nat 0))));
   Rip (rip_head (fun d=>Instr.VBIN Instr.VPADDQ 25 0 false 24 (Instr.VBcst (Instr.RipRel d)))) 64; Label PrefixLength;
   Rip (rip_head (fun d=>Instr.VBIN Instr.VPADDQ 26 0 false 24 (Instr.VBcst (Instr.RipRel d)))) 72; Label LastBias;
@@ -89,8 +89,7 @@ Definition body :=
    Label (StoreDigest i); Bytes (ins (Instr.VMOVstore false (at_ 7%nat (64*Z.of_nat i)) 4 24))]) ++
  [Label Next; Bytes [0xc5;0xf8;0x98;0xed]; Branch true [0x74] Return;
   Bytes [0x48;0xff;0xc6]; Branch false [0xe8] Rows; Label AfterLower; Branch false [0xe9] Block;
-  Label Return; Bytes (op_bytes (Program [] []) (MovReg 4 5) ++ exit_bytes PopRbp ++
-    op_bytes (Program [] []) ZeroUpper ++ exit_bytes Ret)].
+  Label Return; Bytes (ins (MovReg 4 5) ++ ins PopRbp ++ ins ZeroUpper ++ ins Ret)].
 
 Definition descriptor_slot b i := Instr.Mem b None (Encode.disp_for 1 b (8*Z.of_nat i)).
 Definition get_length i := Instr.MOVrm Instr.W64 State.RCX (descriptor_slot State.R11 i).

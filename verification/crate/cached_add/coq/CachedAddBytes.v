@@ -44,7 +44,7 @@ Proof.
    change((if ptr_eq a(caller_slot pad)then Some Caller else None)=Some t)in S.
    destruct(ptr_eq a(caller_slot pad))eqn:E;[|discriminate];apply ptr_eq_true in E;subst a;inversion S;subst t.
    split.
-   + destruct Place as [(_&_&_&_&_&_&Bound&_) _];exact Bound.
+   + destruct Place as [(_&_&_&_&_&Bound&_) _];exact Bound.
    + change(read_word before(origin loc scratch+(1288+pad))=caller_pc loc).
      replace(origin loc scratch+(1288+pad))with(entry_rsp loc pad)by(unfold entry_rsp;ring);exact Ret.
  - intro r;unfold initial,entry_from_bytes,initial_control;cbn [fst Blocks.gpr].

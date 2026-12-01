@@ -3,7 +3,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.MappedFetch sym.cursors.StoreHistory
  sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace sym.regions.RegionResult.
 From Machine.core Require Bits State.
-From Machine.core.theory Require Access Images.
+From Machine.core.theory Require Permissions Images.
 From Machine Require Import sym.cursors.Related.
 From Machine Require sym.cursors.CursorRun sym.cursors.FetchSim sym.regions.RegionABI.
 From Curve25519.group Require Import Affine Representation DoubleScalar.

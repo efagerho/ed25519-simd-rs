@@ -1,8 +1,9 @@
 (* Publish the completed SHA-512 lanes from ZMM16–23 into the caller’s digest buffer. *)
 From Coq Require Import List ZArith Lia Bool.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Program Memory Octets Access Policy.
-From Machine.core.theory Require Images BitWords MaskedStore MaskBranch.
+From Machine.core.theory Require Import Basics Reads Program Memory Octets Permissions Policy.
+From Machine.core.theory Require Images BitWords MaskedStore.
+From Ed25519Simd.Sha512Challenge Require MaskBranch.
 From Ed25519Simd.Sha512Challenge Require Import Image.
 From Ed25519Simd.Sha512Challenge Require Transpose CoreTranspose CoreFeed CoreTail RowDispatch LoopControl.
 Import ListNotations. Local Open Scope Z_scope.
@@ -41,7 +42,7 @@ Proof.
  rewrite Nat2Z.id,Index;apply vbyte_at;lia.
 Qed.
 
-Definition frame s u := gprs u=gprs s /\ kmasks u=kmasks s /\
+Definition frame s u := (forall g,reg u g=reg s g) /\ (forall k j,kbit u k j=kbit s k j) /\
  (forall q k,q<>24%nat -> lane u q k=lane s q k).
 Definition placed s n u := forall i j b,(i<8)%nat -> (j<8)%nat -> (b<8)%nat ->
  byte u (at_word s i+8*Z.of_nat j+Z.of_nat b)=
@@ -70,7 +71,7 @@ Proof.
  set (base:=at_word s i).
  assert (Low:0<=dest s) by apply (proj1 (reg_range s RDI)).
  assert (Base:ea v 64 p2 (Image.at_ 7 (64*Z.of_nat i))=base).
- { rewrite address. assert (D:dest v=dest s) by (unfold dest,v;autorewrite with reads;unfold reg;now rewrite G).
+ { rewrite address. assert (D:dest v=dest s) by (unfold dest,v;autorewrite with reads;apply G).
    unfold at_word,base;rewrite D;apply w64_small;unfold at_word;lia. }
  assert (Perm:forall j,(j<8)%nat -> enabled v 4 j=true -> State.permitted (policy s) (base+8*Z.of_nat j) 8=true).
  { intros j J On;unfold State.permitted;apply forallb_forall;intros b B;apply in_seq in B.
@@ -95,7 +96,7 @@ Proof.
    + intros r j b R J B;unfold t;rewrite byte_with_pc. destruct (Nat.eq_dec i r) as [<-|Other].
      * rewrite (proj2 (Nat.ltb_lt i (S i)) ltac:(lia));cbn [andb];fold base.
        rewrite Bytes by lia.
-       assert (Bit:enabled v 4 j=kbit s 4 j) by (change (kbit u 4 j=kbit s 4 j);unfold kbit;now rewrite K).
+       assert (Bit:enabled v 4 j=kbit s 4 j) by (change (kbit u 4 j=kbit s 4 j);apply K).
        rewrite Bit;destruct (kbit s 4 j).
        -- unfold v;rewrite lane_with_pc,big_endian_word by
             (try assumption;intros k N;unfold vbyte;rewrite V by discriminate;apply Swap,N).
@@ -130,7 +131,7 @@ Proof.
      intros x X;apply Apart;lia. }
    destruct (IH (S i) v ltac:(lia) Loaded At F P) as [w [Rest Finish]].
    exists w;split;[|exact Finish]. replace (2*S n)%nat with (2+2*n)%nat by lia.
-   eapply run_append;eassumption.
+   eapply Permissions.run_append;eassumption.
 Qed.
 Lemma initial_frame s : frame s s.
 Proof. repeat split;reflexivity. Qed.
@@ -155,7 +156,7 @@ Lemma read_mask pc code ro slide s :
  rip s=w64(base+Z.of_nat fall) ->
  exists t,Guard.run (RowDispatch.permissions code base (within table 64)) (policy s) 1 s=Some t /\
  rip t=w64(base+Z.of_nat first) /\ swapped t /\
- gprs t=gprs s /\ kmasks t=kmasks s /\ mem t=mem s /\
+ (forall g,reg t g=reg s g) /\ (forall k j,kbit t k j=kbit s k j) /\ (forall a,byte t a=byte s a) /\
  forall q k,q<>25%nat -> lane t q k=lane s q k.
 Proof.
  intros [Room [Image Valid]] Width base table Map Lo Hi Apart Low High Align Swap PC.
@@ -188,7 +189,7 @@ Definition native pc code ro literal := forall slide s,
  (forall x,base<=x<base+Z.of_nat(length code) -> writable (policy s) x=false) ->
  rip s=w64(base+Z.of_nat start) ->
  exists t, Guard.run (RowDispatch.permissions code base (within table 64)) (policy s) (steps s) s=Some t /\
- rip t=w64(base+Z.of_nat LoopControl.start) /\ gprs t=gprs s /\ kmasks t=kmasks s /\
+ rip t=w64(base+Z.of_nat LoopControl.start) /\ (forall g,reg t g=reg s g) /\ (forall k j,kbit t k j=kbit s k j) /\
  (forall q k,q<>24%nat -> q<>25%nat -> lane t q k=lane s q k) /\ placed s 8 t.
 
 Local Opaque Guard.run Image.offset Image.listing.
@@ -202,28 +203,27 @@ Proof.
    ltac:(lia) Branch Map Lo Hi Apart PC) as [u [Test [At [G [M [V K]]]]]].
  unfold steps;destruct (MaskBranch.value s 4=?0) eqn:Zero.
  - exists u;split;[exact Test|]. split;[exact At|]. split;[exact G|split;[exact K|split]].
-   + intros;unfold lane;now rewrite V.
+   + intros;apply V.
    + intros r j b R J B;apply Z.eqb_eq in Zero;unfold MaskBranch.value in Zero.
-     rewrite (proj1 (BitWords.bits_value_zero _ _) Zero j ltac:(lia)),andb_false_r;unfold byte;now rewrite M.
- - assert (MapU:loaded u base code) by (intros i I;unfold byte;rewrite M;apply Map,I).
+     rewrite (proj1 (BitWords.bits_value_zero _ _) Zero j ltac:(lia)),andb_false_r;apply M.
+ - assert (MapU:loaded u base code) by (intros i I;rewrite M;apply Map,I).
    assert (Swap:CoreTranspose.swap_bytes u table)
-     by (intros i I;unfold byte;rewrite M;fold (byte s (table+Z.of_nat i));now rewrite Lit,Literal by lia).
-   assert (DU:dest u=dest s) by (unfold dest,reg;now rewrite G).
+     by (intros i I;rewrite M;now rewrite Lit,Literal by lia).
+   assert (DU:dest u=dest s) by apply G.
    assert (PU:policy u=policy s) by (unfold policy;now rewrite DU).
    destruct (read_mask pc code ro slide u Load Width MapU Lo Hi ltac:(now rewrite PU) Low High Al Swap At)
      as [v [Mask [IP [Sw [GV [KV [MV L]]]]]]]. rewrite PU in Mask.
-   assert (MapV:loaded v base code) by (intros i I;unfold byte;rewrite MV,M;apply Map,I).
-   assert (DV:dest v=dest s) by (unfold dest,reg;now rewrite GV,G).
+   assert (MapV:loaded v base code) by (intros i I;rewrite MV,M;apply Map,I).
+   assert (DV:dest v=dest s) by (unfold dest;now rewrite GV,G).
    assert (PV:policy v=policy s) by (unfold policy;now rewrite DV).
    assert (Start:rip v=w64(base+Z.of_nat(location 0))) by (rewrite IP,Begin;reflexivity).
    destruct (remaining code base v Rows Lo Hi ltac:(now rewrite PV) ltac:(now rewrite DV) Sw 8%nat 0%nat v
      eq_refl MapV Start (initial_frame _) (initial_bytes _)) as [t [Run [End [[GT [KT VT]] Out]]]].
    rewrite PV in Run. exists t;split.
-   + eapply (run_append _ _ 2 17 _ u);[exact Test|]. eapply (run_append _ _ 1 16 _ v);[exact Mask|].
+   + eapply (Permissions.run_append _ _ 2 17 _ u);[exact Test|]. eapply (Permissions.run_append _ _ 1 16 _ v);[exact Mask|].
      eapply (run_weaken_reads _ (fun _=>false));[intros x F;discriminate F|exact Run].
-   + split;[exact End|]. split;[now rewrite GT,GV,G|split;[now rewrite KT,KV,K|split]].
-     * intros q k A B;rewrite VT,L by assumption;unfold lane;now rewrite V.
+   + split;[exact End|]. split;[intro;now rewrite GT,GV,G|split;[intros;now rewrite KT,KV,K|split]].
+     * intros q k A B;rewrite VT,L by assumption;apply V.
      * intros i j b I J B;specialize (Out i j b I J B).
-       unfold at_word in *;rewrite DV in Out;rewrite Out;unfold kbit;rewrite KV,K,L by lia.
-       unfold lane,byte;now rewrite V,MV,M.
+       unfold at_word in *;rewrite DV in Out;rewrite Out,KV,K,L,V,MV,M by lia;reflexivity.
 Qed.

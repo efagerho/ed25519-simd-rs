@@ -55,8 +55,7 @@ Proof.
  { apply preserved_read with (outside:=fun x=>sp<=x<sp+8);[|intros k K;change (0<=k<8) in K;lia].
    intros x X;rewrite (Saved x) by (unfold DecoderSpills.area;fold sp;lia);apply outside_spill;right;lia. }
  eexists;split;[apply (InstructionRoute.checked _ _ _ (proj2 linked_code));reflexivity|].
- cbn [restore follow step loc cf cpu_state effective option_map flag with_zf pop caller_step stack_step
-   set set_regs with_words apply_stack regs mem result_regs result_mem target_ip].
+ cbn [restore follow step loc cf cpu_state effective option_map flag with_zf pop set set_regs with_words regs mem LinkedCalls.returning].
  unfold stack_top,advance_rsp,put;cbn [Nat.eqb];rewrite BP.
  repeat match goal with |- context[word ?a]=>first [rewrite (word_fits a ltac:(unfold word64 in *;lia))|fail 1] end.
  replace (sp-8+0+-32+8+8+8+8+8) with sp by ring.

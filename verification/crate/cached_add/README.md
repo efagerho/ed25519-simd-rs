@@ -44,8 +44,10 @@ Apply the [crate audit procedure](../README.md#what-to-audit) to this symbol.
 
 RDI points to an initialized, exclusive 1,280-byte point containing X, Y, Z, T
 at offsets 0, 320, 640, 960. RSI points to read-only staged fields
-`Y2-X2`, `Y2+X2`, `2*d*T2`, and optionally `2*Z2`. Both buffers are aligned to
-64 bytes and disjoint from each other, code, and the private stack area.
+`Y2-X2`, `Y2+X2`, `2*d*T2`, and optionally `2*Z2`. The buffers are disjoint
+from each other, code, and the private stack area. The theorem does not
+require either buffer to be 64-byte aligned: the routine reads and writes
+them with unaligned moves and aligns only its own frame.
 Each field contains five vectors of eight unsigned qwords, weighted by
 `2^(51*i)` within each lane. For the arithmetic guarantee, each X and Y limb
 may range from zero through `300·2^52 − 1`. Each Z, T and cache limb must be

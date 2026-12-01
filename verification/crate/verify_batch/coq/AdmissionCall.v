@@ -3,7 +3,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import State Instr Bits Step.
 From Machine.core.theory Require Import Basics Program Images Calls.
-From Machine.core.theory Require Access BlockAccess Memory Policy.
+From Machine.core.theory Require Permissions BlockAccess Memory Policy.
 From Ed25519Simd.VerifyBatch Require StrictBytes PointBytes PointClassifier Policy.
 From Ed25519 Require Simd0376.
 Import ListNotations. Local Open Scope Z_scope.
@@ -11,8 +11,8 @@ Module G:=Machine.core.Access.
 Definition images:=[(StrictBytes.address,StrictBytes.symbol_bytes);(PointBytes.address,PointBytes.symbol_bytes)].
 Definition site (second:bool):=StrictBytes.address+(if second then 33 else 20).
 Definition access bias ptr sp:=G.Permissions (BlockAccess.image_byte bias images)
-  (fun x=>Access.within ptr 32 x || Access.within (sp-8) 8 x).
-Definition writes sp:=State.Policy (Access.within (sp-8) 8).
+  (fun x=>Permissions.within ptr 32 x || Permissions.within (sp-8) 8 x).
+Definition writes sp:=State.Policy (Permissions.within (sp-8) 8).
 
 Theorem resumes bias s second :
  let sp:=reg s RSP in let ptr:=reg s RDI in let next:=bias+site second+5 in
@@ -30,7 +30,7 @@ Proof.
  assert (SP:sp<2^64) by apply (proj2 (w64_range _)).
  assert (Slot:slot s=sp-8) by (unfold slot;fold sp;apply w64_small;lia).
  assert (Permit:State.permitted pol (slot s) 8=true).
- { rewrite Slot;unfold State.permitted;apply forallb_forall;intros j J;apply in_seq in J;apply Access.within_spec;lia. }
+ { rewrite Slot;unfold State.permitted;apply forallb_forall;intros j J;apply in_seq in J;apply Permissions.within_spec;lia. }
  set (rel:=PointBytes.address-(site second+5)).
  assert (Fetch:fetch images (site second)=Some(5%nat,CALL rel)) by (destruct second;vm_compute;reflexivity).
  set (child:=enter s next (bias+PointBytes.address)).
@@ -41,8 +41,8 @@ Proof.
  assert (D:reg child RDI=ptr) by (unfold child,ptr;apply argument;discriminate).
  destruct (Im _ _ (or_intror (or_introl eq_refl))) as [Code Fit].
  assert (MC:loaded child (bias+PointBytes.address) PointBytes.symbol_bytes).
- { eapply (loaded_after pol 1 s child);[apply (Access.run_erases p);cbn [G.run];now rewrite One|exact Code|].
-   intros j J;apply Bool.not_true_is_false;intro X;apply Access.within_spec in X.
+ { eapply (loaded_after pol 1 s child);[apply (Permissions.run_erases p);cbn [G.run];now rewrite One|exact Code|].
+   intros j J;apply Bool.not_true_is_false;intro X;apply Permissions.within_spec in X.
    eapply (proj2 (Apart (bias+PointBytes.address+Z.of_nat j) ltac:(lia)));lia. }
  destruct (PointClassifier.classify _ _ MC Fit eq_refl ltac:(rewrite D;exact Point) ltac:(rewrite SpChild;lia))
    as (n & t & Body & [Back [Top [Mem [_ [_ Reg]]]]] & Val).
@@ -52,8 +52,8 @@ Proof.
    apply andb_true_iff in I as [L H];apply Z.leb_le in L;apply Z.ltb_lt in H.
    exfalso;apply (proj1 (Apart (ptr+d) ltac:(lia)));lia. }
  exists (S n),t;split.
- - cbn [G.run];rewrite One; eapply (Access.run_weaken _ p PointClassifier.no_writes pol n);[intros ? Bad;discriminate| | |exact Body].
-   + intros x X;eapply BlockAccess.image_member;[right;left;reflexivity|apply Access.within_spec in X;exact X].
+ - cbn [G.run];rewrite One; eapply (Permissions.run_weaken _ p PointClassifier.no_writes pol n);[intros ? Bad;discriminate| | |exact Body].
+   + intros x X;eapply BlockAccess.image_member;[right;left;reflexivity|apply Permissions.within_spec in X;exact X].
    + intros x X;cbn [PointClassifier.permissions G.readable] in X;unfold p,access;cbn [G.readable];
      now rewrite D,SpChild in X.
  - rewrite D,ChildRead in Val;rewrite Back;rewrite SpChild, <-Slot;unfold child at 1;rewrite stack_word.

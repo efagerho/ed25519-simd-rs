@@ -14,7 +14,7 @@ Module MR:=MaskedResult.
 
 Definition select:=MR.Invert 4 4 :: MR.rows 0 4 7 960 5.
 Definition bytes:=firstn 39 (skipn 1124 text).
-Lemma image:MR.assemble 1124 select=Some bytes /\ length bytes=39%nat.
+Lemma image:MR.assemble select=Some bytes /\ length bytes=39%nat.
 Proof. split;vm_compute;reflexivity. Qed.
 Definition execute bias p bank:=bind (RootMultiply.execute bias p) (fun q=>MR.execute (base bias) select q bank).
 Definition adjusted s (bank:MaskTransfer.bank) j:=if bank 4%nat j then
@@ -45,11 +45,11 @@ Proof.
  destruct(RootMultiply.multiplied _ _ C Times) as [CU Alternate].
  set (ks:=MR.set_mask bank 4 16 (fun j=>negb(bank 4%nat j))).
  assert (Align:a mod 64=0) by (unfold a;replace 960 with (15*64) by ring;rewrite Z.mod_add by lia;apply point_aligned,Al).
- destruct(MR.load_rows o 5 0 4 7 960 a (machine u) ks ltac:(rewrite Reg,DI;reflexivity)
+ destruct(MR.load_rows o 5 1128 0 4 7 960 a (machine u) ks ltac:(lia) ltac:(rewrite Reg,DI;reflexivity)
    Align ltac:(unfold a,point,point_offset;destruct sig;lia)
    ltac:(unfold a,point,point_offset;destruct sig;change (Z.of_nat 5) with 5;lia))
    as [v [Rows [G [M [Value Other]]]]].
- assert (Eval:MR.evaluate o (machine u) bank select=Some(v,ks)) by exact Rows.
+ assert (Eval:MR.evaluate o 1124 (machine u) bank select=Some(v,ks)) by exact Rows.
  destruct(MaskSegment.checked pol bias e 1124 39 select u bank v ks I ltac:(lia) ltac:(change (1163<2984);lia)
    (proj2 image) (proj1 image) At Safe WU Eval) as [q [Pick [V [End [Done [WF _]]]]]].
  assert (Original:forall j i,(j<8)%nat -> (i<5)%nat -> row (machine u) a j i=vectors(machine p) j i).

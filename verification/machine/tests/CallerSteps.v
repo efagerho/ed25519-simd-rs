@@ -19,7 +19,11 @@ Proof. repeat split; reflexivity. Qed.
 
 From Coq Require Import List.
 From Machine Require sym.cursors.ScalarBytes sym.cursors.MappedFetch.
+From Machine.core Require State Instr.
 Import ListNotations.
+(* The interpreter has no step on these bytes, in any state. *)
+Local Notation unstepped bs := (forall o s c,
+ ScalarBytes.fetch o bs (ScalarBytes.State (ScalarBytes.Running 0) s c)=None).
 
 (* 32-bit MOV clears the upper half of the destination. CMP sign-extends
    its byte immediate before comparing the low 32 bits. *)
@@ -45,17 +49,17 @@ Proof. repeat split;reflexivity. Qed.
 
 (* A redundant REX prefix is not an encoding the core encoder emits. *)
 Example decoder_register_moves :
- ScalarBytes.decode [0x89;0xdf]=Some(2%nat,ScalarBytes.Copy32 7 3) /\
- ScalarBytes.decode [0x40;0x89;0xdf]=None /\
- ScalarBytes.decode [0x48;0x89;0xdf]=Some(3%nat,ScalarBytes.CopyG 7 3) /\
- ScalarBytes.decode [0x45;0x89;0xe9]=Some(3%nat,ScalarBytes.Copy32 9 13) /\
- ScalarBytes.decode [0x4c;0x89;0xff]=Some(3%nat,ScalarBytes.CopyG 7 15) /\
- ScalarBytes.decode [0x48;0x89;0x84]=None.
+ ScalarBytes.decode [0x89;0xdf]=Some(2%nat,Instr.MOVrr Instr.W32 State.RDI State.RBX) /\
+ unstepped [0x40;0x89;0xdf] /\
+ ScalarBytes.decode [0x48;0x89;0xdf]=Some(3%nat,Instr.MOVrr Instr.W64 State.RDI State.RBX) /\
+ ScalarBytes.decode [0x45;0x89;0xe9]=Some(3%nat,Instr.MOVrr Instr.W32 State.R9 State.R13) /\
+ ScalarBytes.decode [0x4c;0x89;0xff]=Some(3%nat,Instr.MOVrr Instr.W64 State.RDI State.R15) /\
+ unstepped [0x48;0x89;0x84].
 Proof. repeat split;reflexivity. Qed.
 
 Example signed_short_jumps :
- ScalarBytes.decode [0xeb;8]=Some(2%nat,ScalarBytes.Jump 8) /\
- ScalarBytes.decode [0xeb;0xfe]=Some(2%nat,ScalarBytes.Jump (-2)).
+ ScalarBytes.decode [0xeb;8]=Some(2%nat,Instr.JMP true 8) /\
+ ScalarBytes.decode [0xeb;0xfe]=Some(2%nat,Instr.JMP true (-2)).
 Proof. split;reflexivity. Qed.
 
 From Coq Require Import Lia.
@@ -63,36 +67,36 @@ From Machine.core Require Instr Encode.
 
 Example rip_broadcast_all_registers (r:nat) : (r<32)%nat ->
  ScalarBytes.decode (Encode.encode (Instr.VPBROADCASTQm r (Instr.RipRel (-1))))=
- Some(10%nat,ScalarBytes.BroadcastRip r (-1)).
+ Some(10%nat,Instr.VPBROADCASTQm r (Instr.RipRel (-1))).
 Proof. intro R;do 32 (destruct r as [|r];[reflexivity|]);lia. Qed.
 
 (* VPBROADCASTQ from memory is executed only with a RIP-relative source. *)
 Example rip_broadcast_requires_rip :
- ScalarBytes.decode [0x62;0xf2;0xfd;0x48;0x59;0x6d;0x01]=None /\
- ScalarBytes.decode [0x62;0xf2;0xfd;0x48;0x59;0x2c;0x24]=None.
+ unstepped [0x62;0xf2;0xfd;0x48;0x59;0x6d;0x01] /\
+ unstepped [0x62;0xf2;0xfd;0x48;0x59;0x2c;0x24].
 Proof. split;reflexivity. Qed.
 
 From Machine Require sym.masks.MaskedResult.
 Module M:=MaskedResult.
 Example predicated_encodings :
- M.encode 0 (M.Invert 4 4)=[0xc5;0xf8;0x44;0xe4] /\
- M.encode 0 (M.Exclusive 3 3 4)=[0xc5;0xe4;0x47;0xdc] /\
- M.encode 0 (M.FromGpr 4 9)=[0xc4;0xc1;0x78;0x92;0xe1] /\
- M.encode 0 (M.TestBroadcast 3 20 1710)=[0x62;0xf2;0xdd;0x50;0x27;0x1d;0xa4;6;0;0] /\
- M.encode 0 (M.LoadRow 0 4 7 960)=[0x62;0xf1;0xfd;0x4c;0x6f;0x47;0x0f] /\
- M.encode 0 (M.Subtract 0 3 20 0)=[0x62;0xf1;0xdd;0x43;0xfb;0xc0].
+ Encode.encode (M.Invert 4 4)=[0xc5;0xf8;0x44;0xe4] /\
+ Encode.encode (M.Exclusive 3 3 4)=[0xc5;0xe4;0x47;0xdc] /\
+ Encode.encode (M.FromGpr 4 9)=[0xc4;0xc1;0x78;0x92;0xe1] /\
+ Encode.encode (M.TestBroadcast 3 20 1710 0)=[0x62;0xf2;0xdd;0x50;0x27;0x1d;0xa4;6;0;0] /\
+ Encode.encode (M.LoadRow 0 4 7 960)=[0x62;0xf1;0xfd;0x4c;0x6f;0x47;0x0f] /\
+ Encode.encode (M.Subtract 0 3 20 0)=[0x62;0xf1;0xdd;0x43;0xfb;0xc0].
 Proof. repeat split;reflexivity. Qed.
 
 Example masked_load_alternating :
  let s:=CPU (fun _=>0) (fun _ _=>99) None (fun a=>if a mod 8=?0 then a/8 else 0) in
  let ks:=fun (_ j:nat)=>Nat.odd j in
- match M.step 0 s ks (M.LoadRow 0 4 7 0) with
+ match M.step 0 0 s ks (M.LoadRow 0 4 7 0) with
  | Some(t,_)=>vectors t 0%nat 0%nat=99 /\ vectors t 1%nat 0%nat=1 /\ vectors t 2%nat 0%nat=99
  | _=>False end.
 Proof. repeat split;reflexivity. Qed.
 
 Example predicate_word_width :
- match M.step 0 entry (fun _ _=>false) (M.Invert 4 4) with
+ match M.step 0 0 entry (fun _ _=>false) (M.Invert 4 4) with
  | Some(_,mask)=>mask 4%nat 15%nat=true /\ mask 4%nat 16%nat=false
  | _=>False end.
 Proof. split;reflexivity. Qed.
@@ -148,7 +152,7 @@ Proof. vm_compute;auto. Qed.
 Example extended_shuffle_and_extract :
  let s:=CPU (fun r=>if Nat.eqb r 13 then 192 else 0) (fun j r=>100*Z.of_nat r+Z.of_nat j) None (fun _=>255) in
  ScalarBytes.decode [0x62;0x31;0xfd;0x40;0x6d;0xd9]=
- Some(6%nat,ScalarBytes.VectorMove(VectorMoves.Input (IndexedLoad.UnpackWords true 11 16 17))) /\
+ Some(6%nat,IndexedLoad.UnpackWords true 11 16 17) /\
  match ScalarBytes.fetch 700 [0x62;0x53;0xfd;0x48;0x3b;0x55;4;1] (ScalarBytes.State(ScalarBytes.Running 0) s None) with
  | Some(t,[w])=>WriteTrace.pc w=700 /\ WriteTrace.address w=320 /\ WriteTrace.size w=32%nat /\
     read_word (mem(ScalarBytes.cpu_state t)) 320=1004 /\ read_word (mem(ScalarBytes.cpu_state t)) 344=1007 /\
@@ -190,32 +194,32 @@ Example masked_length_load :
  let s:=CPU (fun _=>512) (fun _ _=>17) (Some true)
     (fun x=>if x=?520 then 255 else if x=?522 then 1 else if x=?576 then 127 else if x=?592 then 33 else 0) in
  let ops:=[MaskedResult.WidenBytes 0 4 8;MaskedResult.TestQ 2 0 0;MaskedResult.ZeroRow 0 2 4 64] in
- match MaskedResult.evaluate 0 s (fun _ _=>true) ops with
+ match MaskedResult.evaluate 0 0 s (fun _ _=>true) ops with
  | Some(t,k)=>vectors t 0%nat 0%nat=127 /\ vectors t 1%nat 0%nat=0 /\ vectors t 2%nat 0%nat=33 /\
    k 2%nat 7%nat=false /\ k 2%nat 8%nat=false /\ flag t=Some true /\ mem t 576=127
  | _=>False end.
 Proof. repeat split;reflexivity. Qed.
 
 Example base_lea_forms :
- ScalarBytes.decode [0x4c;0x8d;0x84;0x24;0xc0;2;0;0]=Some(8%nat,ScalarBytes.LeaG 8 (ScalarBytes.Address 4 None 704)) /\
- ScalarBytes.decode [0x48;0x8d;0x73;0xc0]=Some(4%nat,ScalarBytes.LeaG 6 (ScalarBytes.Address 3 None (-64))) /\
- ScalarBytes.decode [0x48;0x8d;0x73]=None.
+ ScalarBytes.decode [0x4c;0x8d;0x84;0x24;0xc0;2;0;0]=Some(8%nat,Instr.LEA State.R8 (Instr.Mem State.RSP None (Instr.Disp32 704))) /\
+ ScalarBytes.decode [0x48;0x8d;0x73;0xc0]=Some(4%nat,Instr.LEA State.RSI (Instr.Mem State.RBX None (Instr.Disp8 (-64)))) /\
+ unstepped [0x48;0x8d;0x73].
 Proof. repeat split;reflexivity. Qed.
 
 Example gather_encodings :
- MaskedResult.assemble 0 [MaskedResult.GatherQ 15 3 20 (-32);MaskedResult.GatherQ 27 7 14 0x1234;MaskedResult.XnorWord 6 2 7]=
+ MaskedResult.assemble [MaskedResult.GatherQ 15 3 20 (-32);MaskedResult.GatherQ 27 7 14 0x1234;MaskedResult.XnorWord 6 2 7]=
  Some [0x62;0x72;0xfd;0x43;0x91;0x3c;0x25;0xe0;0xff;0xff;0xff;
        0x62;0x22;0xfd;0x4f;0x91;0x1c;0x35;0x34;0x12;0;0;0xc5;0xec;0x46;0xf7] /\
- MaskedResult.assemble 0 [MaskedResult.GatherQ 20 3 20 0]=None /\
- MaskedResult.assemble 0 [MaskedResult.GatherQ 0 0 20 0]=None /\
- MaskedResult.assemble 0 [MaskedResult.GatherQ 1 3 20 (2^31)]=None.
+ MaskedResult.assemble [MaskedResult.GatherQ 20 3 20 0]=None /\
+ MaskedResult.assemble [MaskedResult.GatherQ 0 0 20 0]=None /\
+ MaskedResult.assemble [MaskedResult.GatherQ 1 3 20 (2^31)]=None.
 Proof. repeat split;reflexivity. Qed.
 
 Example gather_merges_inactive_lanes_and_clears_mask :
  let s:=CPU (fun _=>0) (fun j r=>if Nat.eqb r 20 then 32+16*Z.of_nat j else 77) None
     (fun x=>if x=?0 then 17 else if x=?33 then 1 else 0) in
  let k:=fun r j=>if Nat.eqb r 3 then Nat.even j else true in
- match MaskedResult.evaluate 0 s k [MaskedResult.GatherQ 15 3 20 (-32);MaskedResult.XnorWord 6 3 2] with
+ match MaskedResult.evaluate 0 0 s k [MaskedResult.GatherQ 15 3 20 (-32);MaskedResult.XnorWord 6 3 2] with
  | Some(t,b)=>vectors t 0%nat 15%nat=17 /\ vectors t 1%nat 15%nat=77 /\ vectors t 2%nat 15%nat=256 /\
    vectors t 2%nat 20%nat=64 /\ b 3%nat 0%nat=false /\ b 3%nat 15%nat=false /\
    b 6%nat 0%nat=false /\ b 2%nat 8%nat=true
@@ -236,10 +240,10 @@ Example kortest_word_flags :
 Proof. repeat split;reflexivity. Qed.
 
 Example xmm_filter_forms :
- MaskedResult.assemble 0 [MaskedResult.AndWord 1 1 2;MaskedResult.LoadLowQ 1 6 0;MaskedResult.AndNotXmm 0 0 1]=
+ MaskedResult.assemble [MaskedResult.AndWord 1 1 2;MaskedResult.LoadLowQ 1 6 0;MaskedResult.AndNotXmm 0 0 1]=
  Some [0xc5;0xf4;0x41;0xca;0xc5;0xfa;0x7e;0x0e;0xc5;0xf9;0xdf;0xc1] /\
  let s:=CPU (fun _=>272) (fun j r=>if Nat.eqb r 0 then 0xff00 else 99+Z.of_nat j) None (fun _=>255) in
- match MaskedResult.evaluate 0 s (fun r j=>if Nat.eqb r 1 then Nat.even j else (j<?2)%nat)
+ match MaskedResult.evaluate 0 0 s (fun r j=>if Nat.eqb r 1 then Nat.even j else (j<?2)%nat)
     [MaskedResult.AndWord 1 1 2;MaskedResult.LoadLowQ 1 6 0;MaskedResult.AndNotXmm 0 0 1] with
  | Some(t,k)=>vectors t 0%nat 0%nat=0xffffffffffff00ff /\ vectors t 1%nat 1%nat=0 /\
     vectors t 1%nat 0%nat=0 /\ vectors t 2%nat 0%nat=0 /\ k 1%nat 0%nat=true /\ k 1%nat 1%nat=false /\ k 2%nat 1%nat=true
@@ -254,8 +258,8 @@ Example strict_status_uses_the_whole_qword :
  | Some(t,[])=>regs(ScalarBytes.cpu_state t) 0%nat=0x1234567801 /\
      flag(ScalarBytes.cpu_state t)=Some false /\ ScalarBytes.cf t=Some false
  | _=>False end /\
- ScalarBytes.decode [0x48;0x83;0x7b;0xfe;0xff]=Some(5%nat,ScalarBytes.CompareMemImm(ScalarBytes.Address 3 None (-2)) (-1)) /\
- ScalarBytes.decode [0x0f;0x95;0xc4]=None /\ ScalarBytes.decode [0x48;0x83;0x7b;0x40]=None.
+ ScalarBytes.decode [0x48;0x83;0x7b;0xfe;0xff]=Some(5%nat,Instr.ALUmi Instr.Cmp Instr.W64 (Instr.Mem State.RBX None (Instr.Disp8 (-2))) (-1) Instr.Imm8) /\
+ unstepped [0x0f;0x95;0xc4] /\ unstepped [0x48;0x83;0x7b;0x40].
 Proof. repeat split;reflexivity. Qed.
 
 Example scorer_memory_operands :
@@ -293,8 +297,8 @@ Example test_bytes_across_zmm :
  let s:=CPU (fun _=>0) (fun j r=>if (j=?7)%nat then 2^63 else
      if (r=?0)%nat then 0x800100ff else 0x80feff01) None (fun _=>0) in
  let ks:=fun _ _:nat=>true in
- MaskedResult.assemble 0 [MaskedResult.TestBytes 1 0 1]=Some [0x62;0xf2;0x7d;0x48;0x26;0xc9] /\
- match MaskedResult.evaluate 0 s ks [MaskedResult.TestBytes 1 0 1] with
+ MaskedResult.assemble [MaskedResult.TestBytes 1 0 1]=Some [0x62;0xf2;0x7d;0x48;0x26;0xc9] /\
+ match MaskedResult.evaluate 0 0 s ks [MaskedResult.TestBytes 1 0 1] with
  | Some(_,k)=>MaskTrace.mask_word 64 (fun j=>Z.b2z(k 1%nat j))=0x8009090909090909 /\
      k 1%nat 64%nat=false /\ k 2%nat 64%nat=true
  | _=>False end.
@@ -312,7 +316,7 @@ Proof. repeat split;reflexivity. Qed.
 
 Example complement_register32_preserves_flags :
  let s:=CPU (fun _=>0xdeadbeefff000030) (fun _ _=>0) (Some true) (fun _=>0) in
- ScalarBytes.decode [0xf7;0xc0]=None /\
+ unstepped [0xf7;0xc0] /\
  match MappedFetch.run 1 (ScalarBytes.fetch 32 [0xf7;0xd0]) (ScalarBytes.State(ScalarBytes.Running 0) s (Some true)) with
  | Some(t,[])=>regs(ScalarBytes.cpu_state t) 0%nat=0x00ffffcf /\ regs(ScalarBytes.cpu_state t) 1%nat=0xdeadbeefff000030 /\
      flag(ScalarBytes.cpu_state t)=Some true /\ ScalarBytes.cf t=Some true /\ ScalarBytes.loc t=ScalarBytes.Running 2
@@ -323,7 +327,7 @@ Example reload_stack_pointer_argument :
  let code:=[0x48;0x8b;0x34;0x24] in
  let s:=CPU (fun r=>if (r=?4)%nat then 17 else 5) (fun _ _=>0) (Some false)
      (fun a=>if a=?17 then 0xda else if a=?24 then 0xb7 else 0) in
- ScalarBytes.decode [0x48;0x8b;0x34]=None /\
+ unstepped [0x48;0x8b;0x34] /\
  match MappedFetch.run 1 (ScalarBytes.fetch 64 code) (ScalarBytes.State(ScalarBytes.Running 0) s (Some true)) with
  | Some(t,[])=>regs(ScalarBytes.cpu_state t) 6%nat=0xb7000000000000da /\ regs(ScalarBytes.cpu_state t) 4%nat=17 /\
      flag(ScalarBytes.cpu_state t)=Some false /\ ScalarBytes.cf t=Some true /\ ScalarBytes.loc t=ScalarBytes.Running 4
@@ -333,8 +337,8 @@ Proof. repeat split;reflexivity. Qed.
 Example immediate64_broadcast_to_extended_register :
  let code:=[0x48;0xb8;1;2;3;4;5;6;7;0xff;0x62;0x62;0xfd;0x48;0x7c;0xd0] in
  let s:=CPU (fun _=>9) (fun _ _=>7) (Some true) (fun _=>0) in
- ScalarBytes.decode [0x48;0xb8;1;2;3;4;5;6;7]=None /\
- ScalarBytes.decode [0x62;0x62;0xfd;0x48;0x7c;0xd1]=Some(6%nat,ScalarBytes.BroadcastG 26 1) /\
+ unstepped [0x48;0xb8;1;2;3;4;5;6;7] /\
+ ScalarBytes.decode [0x62;0x62;0xfd;0x48;0x7c;0xd1]=Some(6%nat,Instr.VPBROADCASTQr 26 State.RCX) /\
  match MappedFetch.run 2 (ScalarBytes.fetch 0 code) (ScalarBytes.State (ScalarBytes.Running 0) s (Some false)) with
  | Some(t,[])=>let v:=ScalarBytes.cpu_state t in regs v 0%nat=0xff07060504030201 /\
    vectors v 7%nat 26%nat=0xff07060504030201 /\ vectors v 0%nat 10%nat=7 /\
@@ -344,7 +348,7 @@ Proof. repeat split;reflexivity. Qed.
 
 Example clear_projective_argument :
  let s:=CPU (fun _=>2^64-1) (fun _ _=>0) (Some false) (fun _=>0) in
- ScalarBytes.decode [0x31;0xd1]=None /\
+ unstepped [0x31;0xd1] /\
  match MappedFetch.run 1 (ScalarBytes.fetch 0 [0x31;0xd2]) (ScalarBytes.State(ScalarBytes.Running 0) s (Some true)) with
  | Some(t,[])=>regs(ScalarBytes.cpu_state t) 2%nat=0 /\ regs(ScalarBytes.cpu_state t) 1%nat=2^64-1 /\
     flag(ScalarBytes.cpu_state t)=Some true /\ ScalarBytes.cf t=Some false
@@ -355,7 +359,7 @@ Example ladder_frame_reloads_and_counter :
  let code:=[0x4c;0x8b;0x45;0xd0;0x8b;0x55;0xc8;0x41;0xff;0xcf] in
  let s:=CPU (fun r=>if (r=?5)%nat then 64 else 0x100000001) (fun _ _=>0) (Some false)
     (fun x=>if x=?8 then 7 else if x=?11 then 0xa1 else if x=?12 then 0xff else if x=?23 then 0xc4 else 0) in
- ScalarBytes.decode [0x8b;0x55]=None /\ ScalarBytes.decode [0x4c;0x8b;0x45]=None /\
+ unstepped [0x8b;0x55] /\ unstepped [0x4c;0x8b;0x45] /\
  match MappedFetch.run 3 (ScalarBytes.fetch 0 code) (ScalarBytes.State (ScalarBytes.Running 0) s (Some true)) with
  | Some(t,[])=>let v:=ScalarBytes.cpu_state t in regs v 8%nat=0xc400000000000000 /\
    regs v 2%nat=0xa1000007 /\ regs v 15%nat=0 /\ flag v=Some true /\ ScalarBytes.cf t=Some true /\
@@ -366,7 +370,7 @@ Proof. vm_compute;repeat split;reflexivity. Qed.
 Example intersect_returned_lane_mask :
  let s:=CPU (fun g=>if (g=?0)%nat then 0x80000001e3 else 0xff000000a6)
             (fun _ _=>0) (Some true) (fun _=>0) in
- ScalarBytes.decode [0x44;0x21]=None /\
+ unstepped [0x44;0x21] /\
  match ScalarBytes.fetch 0 [0x44;0x21;0xe0] (ScalarBytes.State (ScalarBytes.Running 0) s (Some true)) with
  | Some(t,[])=>let v:=ScalarBytes.cpu_state t in regs v 0%nat=0xa2 /\ regs v 12%nat=0xff000000a6 /\
      flag v=Some false /\ ScalarBytes.cf t=Some false /\ ScalarBytes.loc t=ScalarBytes.Running 3

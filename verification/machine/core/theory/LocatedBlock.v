@@ -6,6 +6,17 @@ From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Program Basics RoundTrip.
 Import ListNotations. Local Open Scope Z_scope.
 
+(* Concatenate a checked sequence, passing the actual offset to each encoder. *)
+Section Assembly.
+Context {op:Type}.
+Variable good : Z -> op -> bool.
+Variable emit : Z -> op -> list Z.
+Fixpoint assemble_at base ops := match ops with
+ | [] => Some []
+ | x::xs => if good base x then let head:=emit base x in
+     option_map (app head) (assemble_at (base+Z.of_nat(length head)) xs) else None end.
+End Assembly.
+
 Section Execution.
 Context {op model:Type}.
 Variable good : Z -> op -> bool.
@@ -21,7 +32,7 @@ Hypothesis head : forall op ops m out,eval (op::ops) m out ->
 Hypothesis local : forall base op m mid c, good base op=true -> update op m mid -> tracks m c ->
  let next:=slide+(base+Z.of_nat(length (emit base op))) in
  exists i u, valid i=true /\ encode i=emit base op /\ exec pol i next c=Some u /\
- pc u=next /\ (forall a,byte u a=byte c a) /\ tracks mid u.
+ rip u=w64 next /\ (forall a,byte u a=byte c a) /\ tracks mid u.
 
 Theorem run_block ops : forall base code m out c,
  assemble_at good emit base ops=Some code -> eval ops m out -> tracks m c ->
@@ -42,7 +53,7 @@ Proof.
      rewrite <-Z.add_assoc;exact Exec. }
    assert (Map':loaded u (slide+(base+Z.of_nat(length bs))) tail).
    { intros j J;rewrite Mem,Z.add_assoc;exact (loaded_suffix _ _ _ _ Map j J). }
-   destruct (IH _ _ _ _ _ B Rest U Map' ltac:(lia) ltac:(lia) ltac:(unfold rip;now rewrite Next))
+   destruct (IH _ _ _ _ _ B Rest U Map' ltac:(lia) ltac:(lia) ltac:(exact Next))
      as [t [Run [T At]]]. exists t;split;[cbn [run length];now rewrite One|split;[exact T|]].
    rewrite At,length_app,Nat2Z.inj_add;f_equal;ring.
 Qed.

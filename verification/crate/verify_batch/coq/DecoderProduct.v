@@ -68,7 +68,7 @@ Lemma multiply pol bias e args : LoadedImage.environment pol bias e ->
  (readable args) (multiplied args) (multiply_body bias).
 Proof.
  intros Site p [Al [Fit Args]] PC Acc Space;pose proof Site as [P M];set (s:=machine p) in *;set (o:=dbase bias) in *.
- destruct(AlignedRows.loads o _ 5 0xa57 5 8 0 (regs s 8%nat) s (carry p) rhs_bytes
+ destruct(AlignedRows.loads o _ 5 0xa57 5 8 0 (regs s 8%nat) s (carry p) rhs_bytes ltac:(lia)
    (Z.add_0_r _) Al Fit) as [v [Run [Regs [Mem [_ [Rows Other]]]]]].
  destruct(placed pol bias e M K.Carry) as [Image Sep].
  destruct(CursorSegment.advance o DecoderBytes.symbol_bytes _ (conj Image Sep) Acc PC Run (Forall_nil _)) as [Load A].
@@ -89,7 +89,7 @@ Qed.
 
 Theorem call_at pol bias e pc args : LoadedImage.environment pol bias e ->
  0<=pc -> pc+5<2984 -> ScalarBytes.decode (skipn (Z.to_nat pc) DecoderBytes.symbol_bytes)=
- Some(5%nat,CallRelative(0xa57-(pc+5))) ->
+ Some(5%nat,Instr.CALL(0xa57-(pc+5))) ->
  guarded e (writable e) (area e) (dbase bias+pc) (dbase bias+(pc+5)) 24
  (fun s=>readable args (push s (dbase bias+(pc+5)))) (multiplied args) (multiply_call bias).
 Proof.

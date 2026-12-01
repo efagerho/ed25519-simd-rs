@@ -2,7 +2,7 @@
    the eight lengths loaded through R11 and the two RIP-relative constants. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions.
 From Machine.core.theory Require BitWords.
 From Ed25519Simd.Sha512Challenge Require Frame Image.
 Import ListNotations. Local Open Scope Z_scope.
@@ -15,7 +15,8 @@ Definition ops pc ro:=[VMOV false 24 0 false (VMem (Image.at_ 11 0));
 Definition linked pc code ro:=encoded_at code 21 (ops pc ro).
 Definition reads s table x:=within (reg s R11) 64 x || within (table+64) 16 x.
 Definition length_at s:=vload s (reg s R11).
-Definition calculated s t:=gprs t=gprs s /\ mem t=mem s /\ kmasks t=kmasks s /\
+Definition calculated s t:=(forall g,reg t g=reg s g) /\ (forall a,byte t a=byte s a) /\
+ (forall k j,kbit t k j=kbit s k j) /\
  (forall r j,(r<24 \/ 26<r)%nat -> lane t r j=lane s r j) /\
  forall row j,(row<3)%nat -> lane t (24+row)%nat j=Frame.length_word (length_at s j) row.
 
@@ -26,7 +27,7 @@ Lemma add_operand s dst table next d value :
  w64(next+d)=table -> load 8 s table=value ->
  exec no_stores (add_length dst d) next s=
  Some(put s dst (fun j=>w64(lane s 24 j+value)) next).
-Proof. intros Addr Word;unfold add_length;cbn [exec tuple vsrc_value ea masked enabled vbin_lane];now rewrite Addr,Word. Qed.
+Proof. intros Addr Word;unfold add_length;cbn [exec tuple vsrc_value ea masked enabled Step.selected vbin_lane];now rewrite Addr,Word. Qed.
 
 Definition native pc code ro:=forall slide s,let a:=slide+pc in let table:=slide+ro in
  loaded s a code -> 0<=a -> a+Z.of_nat(length code)<=2^64 ->

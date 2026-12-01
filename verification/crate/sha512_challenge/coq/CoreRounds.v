@@ -2,9 +2,10 @@
 From Coq Require Import ZArith NArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Basics BitWords StraightLine Reads Memory.
-From Machine.core.theory Require VectorRows Access.
+From Machine.core.theory Require Permissions.
+From Ed25519Simd.Sha512Challenge Require VectorRows.
 Module G := Machine.core.Access.
-Module GA := Machine.core.theory.Access.
+Module GA := Machine.core.theory.Permissions.
 Import VectorRows (frame, trans_frame).
 From SHA512 Require Import Spec Compression.
 From Ed25519Simd.Sha512Challenge Require Import Rounds Image.
@@ -64,7 +65,7 @@ Definition tracks initial m c := frame initial c /\ forall r j,(j<8)%nat ->
  lane c r j=Z.of_N (value (input initial j) (key initial) (m r)).
 Local Lemma identical_key s t i : frame s t -> load 8 t (key_address t i)=Z.of_N(key s i).
 Proof.
- intros [G [M _]]. unfold key,key_address,reg;rewrite G,(Reads.load_mem_eq 8 t s _ M),Z2N.id;
+ intros [G [M _]]. unfold key,key_address;rewrite G,(Memory.load_ext 8 t s _ (fun _ _=>M _)),Z2N.id;
  [reflexivity|apply (proj1 (Memory.load_range 8 s _))].
 Qed.
 Local Lemma key_ea s next i :
@@ -85,8 +86,8 @@ Definition accepted op := valid(instruction op) &&
  match op with Ror _ _ n=>(n<?64)%nat|_=>true end.
 
 Local Lemma execute_op initial op m c next : accepted op=true -> tracks initial m c ->
- exists u, exec (Policy (fun _=>false)) (instruction op) next c=Some u /\ pc u=next /\
- mem u=mem c /\ frame c u /\ tracks initial (Rounds.step m op) u.
+ exists u, exec (Policy (fun _=>false)) (instruction op) next c=Some u /\ rip u=w64 next /\
+ (forall a,byte u a=byte c a) /\ frame c u /\ tracks initial (Rounds.step m op) u.
 Proof.
  intros Good T;destruct T as [F V];pose proof (conj F V) as T.
  destruct op as [d a b|d a i|d a|d a n|d a n|f d a b].
@@ -145,7 +146,7 @@ Proof.
  specialize (round_operand ex i _ _ _ _ Member eq_refl) as ->.
  intros addr width [[= <- <-]|[]];change (G.span_ok (GA.within table 640)
    (ea c 8 next (Mem R10 None (if Nat.eqb i 0 then NoDisp else Disp8 (Z.of_nat i)))) 8=true).
- rewrite key_ea;unfold key_address,reg;rewrite Regs;fold (reg start R10).
+ rewrite key_ea;unfold key_address;rewrite Regs.
  rewrite w64_small by lia;apply GA.span_within;change (Z.of_nat 8) with 8;lia.
 Qed.
 

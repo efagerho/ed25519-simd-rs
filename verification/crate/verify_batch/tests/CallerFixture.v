@@ -178,9 +178,9 @@ Proof.
      * change (nth _ fields 0) with (high+2048);unfold stack,high;split;[lia|intros x X;split;lia].
      * change (nth _ fields 0) with (high+1024);unfold stack,high;split;[lia|intros x X;split;lia].
    + intros a bs M j J;pose proof(linked_bounds _ _ (member_wrapper _ _ M)) as B.
-     apply Bool.not_true_is_false;intro W;change ((Access.within (stack-32) 8 (0+a+Z.of_nat j) ||
-       Access.within high 40 (0+a+Z.of_nat j))%bool=true) in W.
-     rewrite orb_true_iff,!Access.within_spec in W;unfold stack,high in *;lia.
+     apply Bool.not_true_is_false;intro W;change ((Permissions.within (stack-32) 8 (0+a+Z.of_nat j) ||
+       Permissions.within high 40 (0+a+Z.of_nat j))%bool=true) in W.
+     rewrite orb_true_iff,!Permissions.within_spec in W;unfold stack,high in *;lia.
  - exact wrapper_ro.
  - intros i I x B;change (i<1)%nat in I;assert (i=0%nat) by lia;subst.
    unfold AdmissionInputs.borrowed,AdmissionLoop.point in B;rewrite !row in B by

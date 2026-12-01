@@ -14,9 +14,6 @@ Definition program_writes fuel depth rows (p : list MaskTrace.part) pad :=
 Definition program_tree fuel depth rows p pad :=
   MaskTrace.erase_writes (program_writes fuel depth rows p pad).
 
-Definition linked_writes fuel depth rows pad start (code : list MaskTrace.part) other helper :=
-  Walk.routine fuel depth rows pad [(start, MaskTrace.bytes code); (other, MaskTrace.bytes helper)] start.
-
 (* The definitions as equations, so a proof can rewrite between them instead
    of asking the kernel to compare a trace computation with its definition. *)
 Lemma program_writes_routine fuel depth rows p pad :
@@ -27,7 +24,3 @@ Lemma program_tree_writes fuel depth rows p pad :
   program_tree fuel depth rows p pad = MaskTrace.erase_writes (program_writes fuel depth rows p pad).
 Proof. reflexivity. Qed.
 
-Lemma linked_writes_routine fuel depth rows pad start code other helper :
-  linked_writes fuel depth rows pad start code other helper =
-  Walk.routine fuel depth rows pad [(start, MaskTrace.bytes code); (other, MaskTrace.bytes helper)] start.
-Proof. reflexivity. Qed.

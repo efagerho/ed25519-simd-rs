@@ -47,7 +47,7 @@ Proof.
    pose proof(Z.mod_pos_bound (ScoreFrame.top e-48) 64 ltac:(lia));unfold ScoreFrame.top,Rows.frame,sp in *;lia. }
  exists q;split.
  - intros ks c PC Rel;destruct (Run _ _ PC Rel) as (n & t & Steps & End).
-   exists n,t;split;[|exact End];eapply Access.run_weaken with (small:=FullLadder.Audit.permissions bias (machine ladder));
+   exists n,t;split;[|exact End];eapply Permissions.run_weaken with (small:=FullLadder.Audit.permissions bias (machine ladder));
      [|intros;assumption|intros;assumption|exact Steps].
    intros x H;apply Return.store_policy_spec,Loan;unfold FullLadder.Audit.store_policy,RegionABI.buffers_policy in H;
      cbn [State.writable] in H;now rewrite Bool.orb_true_iff,!RegionABI.between_spec in H.

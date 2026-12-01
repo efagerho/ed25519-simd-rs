@@ -11,7 +11,7 @@ Import ListNotations. Local Open Scope Z_scope.
 
 Definition pointer : list line := ltac:(InstructionRoute.decoded_lines text 1333%nat 1%nat).
 Lemma code:linked text (AlignedRows.route true 1299 0 7 0 5) /\ linked text pointer /\
- ScalarBytes.decode(skipn 1340 text)=Some(5%nat,CallRelative(0xa57-1345)) /\ linked text (AlignedRows.route true 1345 0 7 960 5).
+ ScalarBytes.decode(skipn 1340 text)=Some(5%nat,Instr.CALL(0xa57-1345)) /\ linked text (AlignedRows.route true 1345 0 7 960 5).
 Proof. repeat split;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition step bias:=segment (base bias) text.
 Definition execute bias:=then_run (step bias 5) (then_run (step bias 1) (then_run (DecoderProduct.multiply_call bias)

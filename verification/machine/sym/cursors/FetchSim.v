@@ -54,7 +54,6 @@ Proof.
   destruct (off <? 0) eqn:Neg; [discriminate|]. apply Z.ltb_ge in Neg.
   unfold L.decode in F.
   destruct (decode (firstn 15 (skipn (Z.to_nat off) text))) as [[n i]|] eqn:CD; [|discriminate].
-  destruct (L.lower i) as [op|] eqn:Low; [|discriminate]. cbn [option_map] in F.
   assert (K : (Z.to_nat off < length text)%nat).
   { destruct (Nat.lt_ge_cases (Z.to_nat off) (length text)) as [|Far]; [assumption|].
     rewrite skipn_all2 in CD by exact Far. discriminate. }
@@ -63,7 +62,7 @@ Proof.
   { rewrite P, Z2Nat.id by exact Neg. apply w64_small. lia. }
   destruct (window_text o text _ _ _ _ _ W R M PC) as [rest Win].
   destruct (decode_sound _ _ _ CD) as [V _].
-  destruct (lower_sim i op V Low o off n _ _ ks c t ws pol W R F Own) as [c' [E [R' P']]].
+  destruct (step_sim i V o off n _ _ ks c t ws pol W R F Own) as [c' [E [R' P']]].
   split; [rewrite PC;lia|]. exists c'. split.
   - unfold step. rewrite Win, (decode_app _ rest _ CD), PC, Z2Nat.id by exact Neg.
     replace (o + off + Z.of_nat n) with (o + (off + Z.of_nat n)) by ring. exact E.
@@ -178,31 +177,6 @@ Proof.
   destruct (run_sim _ _ _ _ _ _ _ _ Fit Apart Run Safe M W T) as [c' [Rn [R' P']]].
   exists n, c'. split; [exact Bound|split; [exact Rn|split; [exact R'|]]].
   rewrite P'. cbn [LinkedRun.finish LinkedRun.ip]. unfold LinkedRun.absolute. now destruct (L.loc t).
-Qed.
-
-(* The same for the unbounded small-step relation the public contract of
-   the batch verifier uses for an empty batch. *)
-Theorem steps_sim o text st ws t :
-  MappedFetch.steps o (length text) st ws t ->
-  fits64 o (Z.of_nat (length text)) ->
-  (forall x, o <= x < o + Z.of_nat (length text) -> ~ allowed x) ->
-  confined allowed ws ->
-  MappedFetch.mapped (LinkedCalls.mem (L.cpu_state st)) o text ->
-  well_formed (L.cpu_state st) ->
-  forall ks c, tied o st ks c -> exists n c', run pol n c = Some c' /\ tied o t ks c'.
-Proof.
-  induction 1 as [s|s mid last own tail F Rest IH]; intros Fit Apart Safe M W ks c T.
-  - exists 0%nat, c. split; [reflexivity|exact T].
-  - apply Forall_app in Safe as [Own Tail].
-    pose proof F as F'. unfold MappedFetch.fetch in F'.
-    rewrite (MappedFetch.snapshot_mapped _ _ _ M) in F'.
-    destruct (fetch_sim _ _ _ _ _ _ _ Fit M W T F' (translate _ Own)) as [c1 [S1 T1]].
-    assert (M1 : MappedFetch.mapped (LinkedCalls.mem (L.cpu_state mid)) o text).
-    { rewrite (LinkedRun.fetched_memory _ _ _ _ _ F).
-      exact (MappedFetch.keep_image _ _ _ _ _ M Apart Own). }
-    pose proof (ScalarWords.fetched_wf _ _ _ _ _ W F') as W1.
-    destruct (IH Fit Apart Tail M1 W1 ks c1 T1) as [n [c' [Rn T']]].
-    exists (S n), c'. split; [cbn [run]; now rewrite S1|exact T'].
 Qed.
 
 End WithPolicy.

@@ -1,12 +1,12 @@
 From Coq Require Import List ZArith Lia.
 From Machine.core Require Import Bits State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Images.
+From Machine.core.theory Require Permissions Basics BlockAccess Images.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.VerifyBatch Require Image HashEntry.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
 
-Definition hash_permissions o (text:list Z) frame:=G.Permissions (Access.within o (Z.of_nat(length text)))
+Definition hash_permissions o (text:list Z) frame:=G.Permissions (Permissions.within o (Z.of_nat(length text)))
  (RegionAccess.in_regions [(frame+832,8);(frame+704,64)]).
 
 Local Ltac test_one :=
@@ -18,11 +18,11 @@ Lemma hash_arguments writes o pc text f : HashEntry.bound pc text -> 0<=f -> f+8
 Proof.
  intros [_ [_ [_ Bind]]] L H;exists (HashEntry.call pc);split;[exact Bind|split;[reflexivity|]].
  intros s SP;split.
- { unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];rewrite SP,Basics.w64_small by lia.
+ { unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];rewrite SP,Basics.w64_small by lia.
    eapply RegionAccess.span_region with (base:=f+832) (size:=8);[now left|lia|lia|lia|cbn [Z.of_nat];lia]. }
  intros a Load;BlockAccess.successful Load;split;[intros ? ? []|intros b Test];BlockAccess.successful Test.
  split.
- { apply Access.masked_qwords_allowed;[discriminate|intros j J _]. unfold ea;cbn [disp_value];
+ { apply Permissions.masked_qwords_allowed;[discriminate|intros j J _]. unfold ea;cbn [disp_value];
    change (G.span_ok (G.readable(hash_permissions o text f)) (w64(reg s RSP+0+11*64)+8*Z.of_nat j) 8=true).
    rewrite SP,Basics.w64_small by lia;eapply RegionAccess.span_region with (base:=f+704) (size:=64);
      [now right;left|lia|lia|lia|cbn [Z.of_nat];lia]. }
@@ -36,7 +36,7 @@ Theorem hash writes bias pc dst text f : Image.matches pc dst text -> HashEntry.
 Proof.
  intros Shape Bind L H RO.
  assert (X:BlockAccess.executable (G.executable(hash_permissions (bias+pc) text f)) bias [(pc,text)]).
- { intros a bs [E|[]] j J;injection E as <- <-;apply Access.within_spec;lia. }
+ { intros a bs [E|[]] j J;injection E as <- <-;apply Permissions.within_spec;lia. }
  eapply BlockAccess.compose with (mid:=fun s=>rip s=w64(bias+pc+393) /\ reg s RSP=f);[exact RO| |].
  - apply (BlockAccess.symbol_fragment _ _ _ _ _ _ _ _ _ _ RO X (or_introl eq_refl)).
    BlockAccess.decode_operands_from Image.local_code ltac:(destruct Shape as [<- _];reflexivity);test_one.

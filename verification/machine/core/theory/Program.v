@@ -61,17 +61,6 @@ Theorem step_loaded pol s a text off n i :
   step pol s = exec pol i (rip s + Z.of_nat n) s.
 Proof. intros L P D Short;unfold step;now rewrite (decode_loaded _ _ _ _ _ _ L P D Short). Qed.
 
-(* Loaded code stays loaded across a store that does not touch it. *)
-Lemma loaded_store pol s t a text x n p :
-  store pol s x n p = Some t -> loaded s a text ->
-  (x + Z.of_nat n <= a \/ a + Z.of_nat (length text) <= x) -> loaded t a text.
-Proof.
-  unfold store. destruct (permitted pol x n); [|discriminate]. intro H; injection H as <-.
-  intros L Apart i I. unfold byte. cbn [mem with_mem]. unfold write_mem.
-  replace ((x <=? a + Z.of_nat i) && (a + Z.of_nat i <? x + Z.of_nat n)) with false; [exact (L i I)|].
-  symmetry. apply andb_false_iff. destruct Apart; [right; apply Z.ltb_ge|left; apply Z.leb_gt]; lia.
-Qed.
-
 (* The instructions of a text in address order: offset, length, instruction.
    Decoding stops at the first byte sequence outside the subset. *)
 Fixpoint listing (fuel off : nat) (bs : list Z) : list (nat * nat * instr) :=

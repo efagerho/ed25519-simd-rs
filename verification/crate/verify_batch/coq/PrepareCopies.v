@@ -189,8 +189,7 @@ Lemma dispatch slide s c frame dst mask table :
 Proof.
  intros [SP [BX _]] [L U] Slot Target.
  eexists; eexists;split;[apply (checked _ _ _ (proj2(proj2(proj2 code))));reflexivity|].
- cbn [call follow loc cf cpu_state step option_map regs mem set set_regs put Nat.eqb effective
-      push push_words apply_stack caller_step next_pc encoding stack_step result_regs result_mem target_ip fst snd].
+ cbn [call follow loc cf cpu_state step option_map regs mem set set_regs put Nat.eqb effective push push_words next_pc encoding fst snd].
  rewrite SP,BX,!Z.add_0_r,(word_fits _ Slot).
  replace (slide+common+(137+Z.of_nat 5+(decoder-(common+142)))) with (slide+decoder) by ring.
  rewrite (word_fits _ Target);rewrite (word_fits (dst+1024)),(word_fits dst) by (unfold word64;lia).

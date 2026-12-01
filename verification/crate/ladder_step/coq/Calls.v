@@ -54,7 +54,7 @@ Lemma call_once k pc s : wrapper_pc<=pc -> pc+5<wrapper_pc+wrapper_size ->
 Proof.
  intros Lo Hi WF SP [Pt Args] ci.
  destruct linked_regions_separate as [WD [WA DA]].
- pose proof padding_bounds as PadBounds;destruct Place as [Pad SA PA CA SF PF CF PS CS CP Code].
+ pose proof padding_bounds as PadBounds;destruct Place as [Pad SA SF PF CF PS CS CP Code].
  pose proof(Code _ _ (or_introl eq_refl)) as [WFits _].
  assert (PW:word64(slide+(pc+5))) by geometry.
  assert (SW:word64(sp-8)) by geometry.
@@ -93,7 +93,7 @@ Proof.
    assert (P:CachedAddMemory.valid_placement a (add_loc scratch (slide+cached_pc) ci)asize pad).
    { unfold CachedAddMemory.valid_placement,PointFrame.point_placement,add_loc,point_location,layout_at;cbn [origin caller_pc code_base PointFrame.scratch PointFrame.point CachedAddABI.cached];rewrite PC.
      change(regs ci 7%nat)with(regs s 7%nat);change(regs ci 6%nat)with(regs s 6%nat);rewrite Pt,Cache.
-     rewrite Z.add_mod,CA,Al by lia;repeat apply conj;try assumption;geometry;reflexivity. }
+     repeat apply conj;try assumption;geometry. }
    assert (Dist:slide+double4_pc<>add_target (slide+cached_pc) f a).
    { unfold add_target;assert (N:double4_pc<>cached_pc+add_offset f a) by (destruct f,a;vm_compute;discriminate);lia. }
    destruct(mode_add_call (slide+double4_pc) _ _ _ _ f a Dist Pushed RS End Modes P)as[out [R [F Spec]]].

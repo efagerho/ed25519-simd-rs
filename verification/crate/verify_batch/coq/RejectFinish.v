@@ -48,14 +48,13 @@ Lemma restore o text e s c : linked text epilogue -> placement e -> regs s 4%nat
 Proof.
  intros Code P SP [Saved BP];destruct(stack_ok _ P) as [[L U] _];unfold Rows.frame in SP;fold (sp e) in SP.
  eexists;split;[apply (checked _ _ _ Code);reflexivity|].
- cbn [epilogue follow loc cpu_state cf step option_map eval_condition flag with_zf pop caller_step stack_step
-   set set_regs with_words apply_stack regs mem result_regs result_mem target_ip].
+ cbn [epilogue follow loc cpu_state cf step option_map eval_condition flag with_zf pop set set_regs with_words regs mem LinkedCalls.returning].
  unfold stack_top,advance_rsp,put;cbn [Nat.eqb];rewrite SP.
  repeat match goal with |-context[word ?a]=>rewrite (word_fits a ltac:(unfold word64 in *;lia)) end.
  repeat split;try lia;try (replace (sp e-1000+960+8+8+8+8+8) with (sp e) by ring;reflexivity).
  unfold callee_saved;intros r R;cbn [sysv_saved In] in R.
  destruct R as [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]].
- all: cbn [regs set set_regs with_words pop apply_stack stack_step caller_step result_regs result_mem target_ip mem];
+ all: cbn [regs set set_regs with_words with_zf pop mem LinkedCalls.returning];
    unfold stack_top,advance_rsp,put;cbn [Nat.eqb];rewrite ?SP;
    repeat match goal with |-context[word ?a]=>rewrite (word_fits a ltac:(unfold word64 in *;lia)) end.
  all: try exact BP.

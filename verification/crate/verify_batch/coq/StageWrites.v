@@ -3,21 +3,25 @@ From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sy
  sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.FrameInstructions sym.regions.MemoryGeometry
  sym.regions.ByteMemory sym.regions.FlatMemory core.theory.WriteTrace.
 From Machine Require sym.assembly.VectorMoves sym.assembly.IndexedLoad.
+From Machine.core Require State Instr.
 From Ed25519Simd.VerifyBatch Require Import Image Rows Return Prologue Routing.
 From Ed25519Simd.VerifyBatch Require Import DescriptorStores.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition indices : list line := flat_map (fun j=>
  let src:=40*Z.of_nat j+32 in
- [(if src<?128 then 4%nat else 7%nat,Load64 0 (Address 3 None src));
-  (8%nat,Store64 0 (Address 4 None (864+8*Z.of_nat j)))]) (seq 0 8).
-Definition setup : list line := [(3%nat,CopyG 7 15);(8%nat,LeaG 6 (Address 4 None 512));
- (8%nat,Load64 2 (Address 4 None 936));(8%nat,LeaG 1 (Address 4 None 768))].
-Definition suffix := indices++[(7%nat,Add64 3 320)]++setup.
+ [(if src<?128 then 4%nat else 7%nat,
+   Instr.MOVrm Instr.W64 State.RAX (Instr.Mem State.RBX None (if src<?128 then Instr.Disp8 src else Instr.Disp32 src)));
+  (8%nat,Instr.MOVmr Instr.W64 (Instr.Mem State.RSP None (Instr.Disp32 (864+8*Z.of_nat j))) State.RAX)]) (seq 0 8).
+Definition setup : list line := [(3%nat,Instr.MOVrr Instr.W64 State.RDI State.R15);
+ (8%nat,Instr.LEA State.RSI (Instr.Mem State.RSP None (Instr.Disp32 512)));
+ (8%nat,Instr.MOVrm Instr.W64 State.RDX (Instr.Mem State.RSP None (Instr.Disp32 936)));
+ (8%nat,Instr.LEA State.RCX (Instr.Mem State.RSP None (Instr.Disp32 768)))].
+Definition suffix := indices++[(7%nat,Instr.ALUri Instr.Add Instr.W64 State.RBX 320 Instr.Imm32)]++setup.
 Definition body := inputs++publish++suffix.
 Definition delta_call delta := delta-offset Prepared.
 Definition bound text delta :=
- decoded text (offset Stage) body /\ Prologue.at_offset text (offset CallPrepare) 5 (CallRelative (delta_call delta)).
+ decoded text (offset Stage) body /\ Prologue.at_offset text (offset CallPrepare) 5 (Instr.CALL (delta_call delta)).
 Definition entered_with ip delta e remaining t :=
  loc t=Running (word(ip+delta)-ip) /\ regs (cpu_state t) 4%nat=Rows.frame e-8 /\
  read_word (mem (cpu_state t)) (Rows.frame e-8)=word(ip+offset Prepared) /\
@@ -25,7 +29,7 @@ Definition entered_with ip delta e remaining t :=
  regs (cpu_state t) 7%nat=Return.scratch e /\ Prologue.output_registers e (cpu_state t) /\
  regs(cpu_state t) 12%nat=remaining.
 
-Definition body_prefix := inputs++publish++indices++[(7%nat,Add64 3 320)].
+Definition body_prefix := inputs++publish++indices++[(7%nat,Instr.ALUri Instr.Add Instr.W64 State.RBX 320 Instr.Imm32)].
 Lemma setup_args origin text off s c e : decoded text off setup -> 0<=off -> placement e ->
  regs s 4%nat=Rows.frame e -> exists t,
  MappedFetch.run 4 (ScalarBytes.fetch origin text) (State (Running off) s c)=
@@ -56,7 +60,7 @@ Proof.
  set (after_load:=offset Stage+FrameInstructions.width inputs) in *.
  destruct (prefix_decoded _ after_load publish _ Rest) as [Stores Tail].
  set (after_store:=after_load+FrameInstructions.width publish) in *.
- pose proof (read_block ip text transpose (offset Stage) s c ltac:(change (0<=82);lia) Loads) as L.
+ pose proof (read_block ip text transpose eq_refl (offset Stage) s c ltac:(change (0<=82);lia) Loads) as L.
  set (loaded:=load_vectors transpose s) in *.
  destruct (store_block ip text (Rows.frame e) (seq 0 4) Fit ltac:(repeat constructor;lia)
    after_load loaded c ltac:(change (0<=166);lia) Stores SP) as [writes V].

@@ -5,8 +5,8 @@ Import ListNotations.
 Open Scope Z_scope.
 
 (* One instruction can change only its named destination, for any input state. *)
-Lemma preserved load dst op regs other : dst <> other ->
-  run load [(dst, op)] regs other = regs other.
+Lemma preserved load i regs other : destination i <> other ->
+  run load [i] regs other = regs other.
 Proof. intro H. cbn [run]. unfold put. apply Nat.eqb_neq in H. now rewrite H. Qed.
 
 Definition initial (overrides : list (nat * list Z)) lane reg :=
@@ -24,8 +24,8 @@ Definition initial_zmm seed (lane reg : nat) := initial_word seed (Z.of_nat (8*r
 
 Definition prediction (i : instruction) overrides (base : nat) disp memory :=
   let load lane b d := if Nat.eqb b base && Z.eqb d disp then nth lane memory 0 else 0 in
-  let output lane := run (load lane) [i] (initial overrides lane) (fst i) in
-  if encodable i then String.append (numbers (encode i))
+  let output lane := run (load lane) [i] (initial overrides lane) (destination i) in
+  if encodable i then String.append (numbers (Encode.encode i))
     (String.append "|" (numbers (map output (seq 0 8)))) else "invalid"%string.
 
 (* The same cases on the core machine. The instruction's bytes are placed in
@@ -50,19 +50,15 @@ Definition start (bytes : list Z) overrides (disp : Z) (memory : list Z) : state
            else 0).
 
 Definition prediction (i : instruction) overrides (base : nat) (disp : Z) (memory : list Z) : string :=
-  match Instructions.to_core i with
-  | None => "invalid"%string
-  | Some c =>
-      if valid c then
-        let bytes := encode c in
-        match step open (start bytes overrides disp memory) with
-        | Some t =>
-            String.append (numbers bytes)
-              (String.append "|" (numbers (map (lane t (fst i)) (seq 0 8))))
-        | None => "stuck"%string
-        end
-      else "invalid"%string
-  end.
+  if valid i then
+    let bytes := encode i in
+    match step open (start bytes overrides disp memory) with
+    | Some t =>
+        String.append (numbers bytes)
+          (String.append "|" (numbers (map (lane t (destination i)) (seq 0 8))))
+    | None => "stuck"%string
+    end
+  else "invalid"%string.
 End C.
 
 Definition checked_prediction (i : instruction) overrides (base : nat) disp memory : string :=

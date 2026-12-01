@@ -1,7 +1,7 @@
 From Machine Require sym.cursors.CursorSegment.
 From Machine Require Import sym.cursors.Related sym.cursors.FetchSim.
 From Machine Require sym.cursors.CursorProgram.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
  sym.cursors.ScalarBytes sym.cursors.MappedFetch sym.cursors.InstructionRoute sym.cursors.LinkedRun sym.cursors.ScalarByteMemory sym.cursors.PreservedRegister
@@ -16,7 +16,7 @@ Import ListNotations. Local Open Scope Z_scope.
 Definition scatter := Zip215.ScatterBytes.address.
 Definition path pc : list line :=
  (ltac:(InstructionRoute.decoded_path Image.local_code ([(385,2);(541,5)]%nat)) : list line) ++
- [(569,5%nat,CallRelative (scatter-(pc+574)))].
+ [(569,5%nat,Instr.CALL (scatter-(pc+574)))].
 Definition bound pc text := linked text (path pc) /\ RejectArgumentAccess.bound pc text.
 Definition pending top x := top-8<=x<top \/ top+856<=x<top+864.
 
@@ -48,7 +48,7 @@ Qed.
 Definition scatter_stores bias pc text p :=
  bind (LinkedRun.segment (bias+pc) text 8 p)
       (returning (bias+scatter) (length Zip215.ScatterBytes.symbol_bytes) 88).
-Definition permissions bias pc text e := Access.join (RejectArgumentAccess.permissions (bias+pc) text)
+Definition permissions bias pc text e := Permissions.join (RejectArgumentAccess.permissions (bias+pc) text)
  (ScatterAccess.permissions (bias+scatter) (Rows.frame e+856) (Rows.frame e-8)).
 Definition guarded bias pc text e p q := forall dst ks c,Image.matches pc dst text ->
  CursorProgram.at_cursor e (writable e) p ks c -> exists n u,
@@ -114,7 +114,7 @@ Proof.
      as (u & Head & AtChild).
    destruct (ScatterAccess.returned _ _ _ _ _ _ _ Site AtChild (Scattered.writes _ _ _ _ End)
      At MetaPtr Stack Returned) as (k & v & _ & Tail & EndAt).
-   exists (8+k)%nat,v;split;[exact (Access.run_join _ _ _ _ _ _ _ _ Head Tail)|exact EndAt]. }
+   exists (8+k)%nat,v;split;[exact (Permissions.run_join _ _ _ _ _ _ _ _ Head Tail)|exact EndAt]. }
  split.
  - unfold continued;rewrite (Scattered.target _ _ _ _ End),ScalarRefinement.word_idempotent,(word_fits _ (proj1 R)).
    split;[reflexivity|split;[exact (Scattered.stack _ _ _ _ End)|split;[exact (Scattered.writes _ _ _ _ End)|]]].

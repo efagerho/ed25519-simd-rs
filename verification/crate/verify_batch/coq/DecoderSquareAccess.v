@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.regions.MemoryGeometry.
 From Machine.core Require Import State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Images Policy Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess Images Policy Reads.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Decode Require ProductAccess DecoderBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -45,7 +45,7 @@ Proof.
  destruct (BlockAccess.image_block perm writes bias images _ _ _ _ _ _ _ _ RO X Sym Im arguments PC (conj DI SP) Enter)
    as [First [Arg [Top At]]].
  assert (Ma:=Images.images_after _ _ _ _ _ _ RO Im Enter).
- eapply Access.run_append;[exact First|].
+ eapply Permissions.run_append;[exact First|].
  eapply ProductAccess.invoke with (rhs:=point+320) (top:=sp) (off:=DecoderBytes.address+504) (width:=5%nat) (rel:=0xa57-509);[exact X|exact RO| |exact stack| | |vm_compute;reflexivity|ring|exact Ma|exact At|exact Arg|exact Top|exact Tail].
  - destruct buffer;unfold fits64;lia.
  - destruct buffer;intros;eapply RegionAccess.span_region with (base:=point+320) (size:=320);[now left|lia|lia|lia|lia].

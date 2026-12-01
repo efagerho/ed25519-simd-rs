@@ -7,9 +7,9 @@ From Machine.core Require Import Bits State Instr Encode Decode Step.
 From Machine.core.theory Require Import Basics Reads Program Memory Policy Images Calls BlockWalk.
 From Machine Require Import sym.cursors.Related sym.cursors.Correspond.
 From Machine Require sym.regions.RegionABI sym.regions.RegionAccess sym.cursors.StateView sym.packing.BlockPipeline sym.packing.PackedSim.
-From Machine.core.theory Require Access BlockAccess.
+From Machine.core.theory Require Permissions BlockAccess.
 Module G := Machine.core.Access.
-Module GA := Machine.core.theory.Access.
+Module GA := Machine.core.theory.Permissions.
 From Curve25519 Require Import SignedRadix16.
 From Ed25519Simd.Scalar Require Import ScalarSpec.
 From Ed25519Simd.Scalar Require Audit ScalarMemory Object ObjectBytes.
@@ -234,10 +234,9 @@ Proof.
    - intros i I.
      change (~(reg up RDI<=a+7+Z.of_nat i<reg up RDI+512));rewrite D.
      apply Nat2Z.inj_lt in I;rewrite length_app,Nat2Z.inj_add in I;change (Z.of_nat(length(encode RET))) with 1 in I;geom. }
- destruct (BlockPipeline.execute_block 8 st false ltac:(discriminate)
-   ltac:(change (fits64 (reg up RDI) 512);rewrite D;apply Place)
-   (BlockPipeline.Pack tail) st up (State.kmasks up) (a+7) packing_checked
-   (BlockPipeline.front _ _ _ _ _ _ Win) eq_refl (StateView.words up) (StateView.unknown_carry up))
+ destruct (BlockPipeline.execute_view 8 false (BlockPipeline.Pack tail) up (a+7) ltac:(discriminate)
+   ltac:(change (fits64 (reg up RDI) 512);rewrite D;apply Place) packing_checked
+   (BlockPipeline.front _ _ _ _ _ _ Win))
    as (k & last & Stores & Guarded & AtLast & WF & RL).
  change (Step.run p k up=Some last) in Stores.
  change (related (P.execute 8 tail st) None (State.kmasks up) last) in RL.
@@ -251,9 +250,10 @@ Proof.
    - intros j J;apply RegionAccess.byte_region with (base:=a) (size:=size code);[now left|].
      cbn [flat_map] in J;rewrite app_nil_r in J;change (j<length bodybytes)%nat in J;geom.
    - split;[|exact I]. intros x InRow;apply existsb_exists in InRow as [op [Present Read]].
-     assert (Rows:forallb (fun op=>match op with P.AddRow _ _ r=>(r<?5)%nat|_=>true end) tail=true) by reflexivity.
-     apply forallb_forall with (x:=op) in Rows;[|exact Present];destruct op;try discriminate.
-     cbn [PackedSim.reads_row] in Read;apply Nat.ltb_lt in Rows;unfold GA.within in Read.
+     assert (Rows:forallb (fun op=>match P.loaded_row op with Some r=>(r<?5)%nat|None=>true end) tail=true) by reflexivity.
+     apply forallb_forall with (x:=op) in Rows;[|exact Present];unfold PackedSim.reads_row in Read.
+     destruct (P.loaded_row op) as [row|];try discriminate.
+     apply Nat.ltb_lt in Rows;unfold GA.within in Read.
      apply andb_true_iff in Read as [Lo Hi];apply Z.leb_le in Lo;apply Z.ltb_lt in Hi.
      change (reg up RDI+64*Z.of_nat row<=x) in Lo;change (x<reg up RDI+64*Z.of_nat row+64) in Hi;
      rewrite D in Lo,Hi;apply RegionAccess.byte_region with (base:=dst) (size:=320);[now right;left|lia]. }

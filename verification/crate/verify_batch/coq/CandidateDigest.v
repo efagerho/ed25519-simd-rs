@@ -29,8 +29,7 @@ Lemma save pol o s c t : regs s 4%nat=t -> 544<=t<2^64 ->
    (forall r,r<>4%nat -> regs u r=regs s r).
 Proof.
  intros SP Fit;do 2 eexists;split.
- - apply (InstructionRoute.checked _ _ _ (proj1(image pol)));cbn [saves follow step cpu_state cf loc option_map app
-   snd caller_stores caller_step apply_stack stack_step result_regs result_mem target_ip with_words push push_words regs mem put Nat.eqb].
+ - apply (InstructionRoute.checked _ _ _ (proj1(image pol)));cbn [saves follow step cpu_state cf loc option_map app snd with_words push push_words regs mem put Nat.eqb].
    rewrite SP;repeat match goal with |-context[word ?x]=>rewrite (word_fits x ltac:(unfold word64 in *;lia)) end.
    replace (t-8-8) with (t-16) by ring;reflexivity.
  - cbn [regs with_zf set set_regs with_words put Nat.eqb];split;[reflexivity|].

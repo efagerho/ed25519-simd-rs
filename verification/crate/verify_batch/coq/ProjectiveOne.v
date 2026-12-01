@@ -11,7 +11,7 @@ From Ed25519Simd.VerifyBatch Require DecoderFrame.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition load : list line := ltac:(InstructionRoute.decoded_lines text 1380%nat 1%nat).
-Definition spills:=[Spill 0 10;Compute(10%nat,Xor 10 10);Spill 10 11;Spill 10 12;Spill 10 13;Spill 10 14].
+Definition spills:=[Spill 0 10;Compute(Xor 10 10 10);Spill 10 11;Spill 10 12;Spill 10 13;Spill 10 14].
 Definition execute bias:=then_run (segment (base bias) text 1) (segment (base bias) text 6).
 Lemma images:linked text load /\ linked text (VectorSpills.route 7 1390 spills) /\
  forallb (admissible 20) spills=true /\ VectorWindow.scan text 7 640 960 1390 6=Some 1431.
@@ -56,11 +56,11 @@ Proof.
        unfold v,vector_dest;cbn [vectors];unfold put;now rewrite (proj2(Nat.eqb_neq 0 r) ltac:(lia)). }
    intros j i J N;set (old:=row v a j).
    destruct(VectorSpills.execute o text 7 a 20 j spills 1390 v (LinkedRun.carry p) _ ws (View (vectors v j) old)
-     (proj1(proj2 images)) (proj1(proj2(proj2 images))) J WM DI Al
+     (proj1(proj2 images)) ltac:(lia) (proj1(proj2(proj2 images))) J WM DI Al
      ltac:(unfold fits64,a,point,point_offset;destruct sig;change (Z.of_nat 20) with 20;lia)
      ltac:(split;reflexivity) Run) as [_ Rows].
    change (row t (a+640) j i=Decode.one i);unfold row;replace (a+640+64*Z.of_nat i+8*Z.of_nat j)
        with (a+64*Z.of_nat(10+i)+8*Z.of_nat j) by lia.
-   cbn [cpu_state] in Rows;rewrite (Rows (10+i)%nat ltac:(lia));destruct i as [|[|[|[|[|i]]]]];try lia;cbn [spills fold_left lane rows registers bits put Nat.eqb Decode.one Radix51Digits.five];
+   cbn [cpu_state] in Rows;rewrite (Rows (10+i)%nat ltac:(lia));destruct i as [|[|[|[|[|i]]]]];try lia;cbn [spills fold_left lane rows registers bits operand_bits Instructions.destination Step.vbin_lane Instructions.Xor put Nat.eqb Decode.one Radix51Digits.five];
     rewrite ?Z.lxor_nilpotent;reflexivity.
 Qed.

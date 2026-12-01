@@ -33,5 +33,5 @@ Theorem resume outer inner s child n back m final :
   run outer (S (n+m)) s = Some final.
 Proof.
   intros Sub Call Body Tail. cbn [run]. rewrite Call.
-  eapply run_app; [exact (run_weaken _ _ Sub _ _ _ Body)|exact Tail].
+  eapply Policy.run_append; [exact (run_weaken _ _ Sub _ _ _ Body)|exact Tail].
 Qed.

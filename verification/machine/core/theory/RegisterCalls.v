@@ -4,7 +4,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits Instr State Step.
 From Machine.core.theory Require Import Basics Reads Memory Images.
-From Machine.core.theory Require BlockWalk BlockAccess Calls Access.
+From Machine.core.theory Require BlockWalk BlockAccess Calls Permissions.
 Import ListNotations. Local Open Scope Z_scope.
 Module G := Machine.core.Access.
 
@@ -39,7 +39,7 @@ Local Lemma registers_read i c next : register_op i=true -> G.operand_reads c i 
 Proof. destruct i;try (destruct b);try (destruct src);simpl;congruence. Qed.
 
 Local Lemma registers_frame i pol next s t : register_op i=true ->
- exec pol i next s=Some t -> rip t=w64 next /\ gprs t=gprs s /\ mem t=mem s.
+ exec pol i next s=Some t -> rip t=w64 next /\ (forall g,reg t g=reg s g) /\ (forall a,byte t a=byte s a).
 Proof.
  destruct i;try (destruct b);try (destruct src);cbn [register_op];try discriminate.
  all: intros _ E;injection E as <-;repeat split;reflexivity.
@@ -52,7 +52,7 @@ Local Lemma argument_step i pol next s t : classify i<>Unsupported ->
  exec pol i next s=Some t -> arguments s t.
 Proof.
  intros Supported E;pose proof (classification i) as Kind;destruct (classify i);try contradiction.
- - destruct (registers_frame _ _ _ _ _ Kind E) as [_ [G _]];intros r _;unfold reg;now rewrite G.
+ - destruct (registers_frame _ _ _ _ _ Kind E) as [_ [G _]];intros r _;apply G.
  - subst i;BlockAccess.successful E;intros r N;rewrite reg_with_pc,reg_set_reg_other by congruence;reflexivity.
  - subst i;injection E as <-;intros r N;rewrite reg_with_pc,reg_set_reg_other by congruence;reflexivity.
 Qed.
@@ -124,7 +124,7 @@ Proof.
    cbn [run] in Run;destruct (step pol s) as [u|] eqn:One;[|discriminate].
    assert (E:exec pol i (slide+next) s=Some u) by (unfold next;rewrite Z.add_assoc;exact (eq_sym Fetch)).
    assert (Im:images_ok slide images u) by (eapply (images_after _ _ pol 1 s u immutable M);cbn [run];now rewrite One).
-   assert (Guard:Access.data_allowed (G.readable perm) s (slide+next) i -> G.step perm pol s=Some u).
+   assert (Guard:Permissions.data_allowed (G.readable perm) s (slide+next) i -> G.step perm pol s=Some u).
    { intros D;rewrite (BlockAccess.fetched _ _ _ _ _ _ _ _ M code PC F);unfold next in *;now rewrite <-Z.add_assoc. }
    assert (Keep:arguments s u) by (eapply argument_step;[intro Bad;rewrite Bad in Route;discriminate|exact E]).
    assert (Continue:G.step perm pol s=Some u ->
@@ -138,7 +138,7 @@ Proof.
    + destruct (registers_frame _ _ _ _ _ Kind E) as [IP [SP' Mem]].
      apply Continue;[apply Guard;intros a m;rewrite (registers_read _ _ _ Kind);intros []|].
      eapply (IH _ _ _ _ _ _ Route Im IP Size);[unfold reg in *;now rewrite SP'| |exact Run].
-     eapply saved_above;[exact Stack|intros;unfold byte;now rewrite Mem].
+     eapply saved_above;[exact Stack|intros;apply Mem].
    + subst i;destruct (Nat.ltb_spec (length stack) depth) as [Fits|];[|discriminate].
      destruct (push_frame _ _ _ _ _ Fits SP Stack E) as [IP [SP' Saved]].
      apply Continue;[apply Guard;intros a m;cbn [G.operand_reads];intros []|].
@@ -146,7 +146,7 @@ Proof.
    + subst i;destruct stack as [|ret tail];[discriminate|].
      destruct (pop_frame _ _ _ _ _ Size SP Stack E) as [IP [SP' Saved]].
      apply Continue.
-     * apply Guard;unfold Access.data_allowed;cbn [G.operand_reads];apply Access.single_span;rewrite SP.
+     * apply Guard;unfold Permissions.data_allowed;cbn [G.operand_reads];apply Permissions.single_span;rewrite SP.
        apply read_stack;unfold pointer;cbn [length] in *;lia.
      * eapply IH;[exact Route|exact Im|exact IP|cbn [length] in Size;lia|exact SP'|exact Saved|exact Run].
 Qed.

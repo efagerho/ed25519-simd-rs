@@ -4,7 +4,7 @@ From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.regions.MemoryGeometry.
 From Machine.core Require Import State.
 From Machine.core Require Bits Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Policy Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess Policy Reads.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes.
 Import ListNotations. Local Open Scope Z_scope.
@@ -14,13 +14,13 @@ Definition base bias:=bias+DecoderBytes.address.
 Definition field bias:=bias+HelperBytes.address+0xde0.
 Definition indices bias:=base bias+0xb00.
 Definition permissions bias ranges:=G.Permissions
- (Access.within (base bias) (Z.of_nat(length DecoderBytes.symbol_bytes))) (RegionAccess.in_regions ranges).
+ (Permissions.within (base bias) (Z.of_nat(length DecoderBytes.symbol_bytes))) (RegionAccess.in_regions ranges).
 Definition entry bias:=permissions bias [(field bias,32)].
 Definition encoding bias src:=permissions bias [(src,256);(indices bias,128)].
 
 Lemma fetch bias ranges j : (j<length DecoderBytes.symbol_bytes)%nat ->
  G.executable (permissions bias ranges) (base bias+Z.of_nat j)=true.
-Proof. intro J;apply Access.within_spec;lia. Qed.
+Proof. intro J;apply Permissions.within_spec;lia. Qed.
 
 Section Decoder.
 Variables (bias:Z) (writes:policy).
@@ -29,7 +29,7 @@ Local Ltac address :=
  unfold indices,field,base,DecoderBytes.address,HelperBytes.address in *;
  cbn [Z.of_nat] in *;lia.
 Local Ltac load_span :=
- unfold Access.data_allowed;apply Access.single_span;unfold Step.ea;
+ unfold Permissions.data_allowed;apply Permissions.single_span;unfold Step.ea;
  cbn [Instr.tuple Step.disp_value];try rewrite Z.mul_1_r;
  try rewrite Z.add_0_r.
 

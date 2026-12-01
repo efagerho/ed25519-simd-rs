@@ -5,7 +5,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Decode Step.
 From Machine.core.theory Require Import Basics BitWords Reads Memory Program.
-From Machine.core.theory Require Access RoundTrip.
+From Machine.core.theory Require Permissions RoundTrip Runs.
 Import ListNotations. Local Open Scope Z_scope.
 Module G := Machine.core.Access.
 
@@ -83,7 +83,7 @@ Qed.
 Local Lemma condition_eq s t c : eqs s t -> holds c s=holds c t.
 Proof. intro H;destruct c;unfold holds;now rewrite ?(zero_eq H),?(carry_eq H). Qed.
 Local Lemma enabled_eq s t k j : eqs s t -> enabled s k j=enabled t k j.
-Proof. intro H;unfold enabled;now rewrite (mask_eq H). Qed.
+Proof. intro H;unfold enabled, Step.selected;now rewrite (mask_eq H). Qed.
 Local Lemma any_eq s t k : eqs s t -> any_qword s k=any_qword t k.
 Proof. intro H;unfold any_qword;f_equal;induction (seq 0 8) as [|j js IH]; cbn [existsb];now rewrite ?(mask_eq H),?IH. Qed.
 Local Lemma word_bytes_ext f g : (forall i,(i<8)%nat -> f i=g i) -> word_of_bytes f=word_of_bytes g.
@@ -135,7 +135,7 @@ Local Lemma vbin_eq op old old' a a' b b' j : (j<8)%nat ->
  (forall k,(k<8)%nat -> old k=old' k) -> (forall k,(k<8)%nat -> a k=a' k) ->
  (forall k,(k<8)%nat -> b k=b' k) -> vbin_lane op old a b j=vbin_lane op old' a' b' j.
 Proof.
- intros J O A B;destruct op; cbn [vbin_lane];try solve [rewrite ?O,?A,?B by exact J; reflexivity].
+ intros J O A B;destruct op; cbn [vbin_lane unpack_source];try solve [rewrite ?O,?A,?B by exact J; reflexivity].
  1,2: assert (j/2<4)%nat by (apply Nat.Div0.div_lt_upper_bound; lia);
    destruct (Nat.even j); [apply A|apply B]; lia.
  rewrite A by exact J;destruct (a' j mod 16<?8); [apply O|apply B];pose proof(Z.mod_pos_bound (a' j mod 16) 8 ltac:(lia)); lia.
@@ -173,7 +173,7 @@ Proof.
  intros H i C j J;apply masked_eq; [exact H|exact J|];unfold vload;rewrite <-(address_eq _ _ _ _ _ H).
  unfold i in C; cbn [G.operand_reads tuple] in C;destruct (k=?0)%nat eqn:K.
  - intros;apply (word _ _ _ _ _ _ C); cbn [Z.of_nat]; lia.
- - unfold enabled;rewrite K;intro On.
+ - unfold enabled, Step.selected;rewrite K;intro On.
    pose proof (list_masked s t 8 (kbit s k) (fun l=>ea s 64 next a+8*Z.of_nat l) 8 j J On C) as R.
    apply (word _ _ _ _ _ _ R); lia.
 Qed.
@@ -325,8 +325,8 @@ Local Lemma checked_step visible p writes s t u : agree visible s u ->
  G.step p writes s=Some t -> exists v,G.step p writes u=Some v /\ agree visible t v.
 Proof.
  intros H Visible One.
- destruct (Access.step_allowed _ _ _ _ One) as [n [i [D [Allowed Raw]]]].
- destruct (Access.step_reads _ _ _ _ One) as [n' [i' [D' [Code Data]]]].
+ destruct (Permissions.step_allowed _ _ _ _ One) as [n [i [D [Allowed Raw]]]].
+ destruct (Permissions.step_reads _ _ _ _ One) as [n' [i' [D' [Code Data]]]].
  rewrite D in D';injection D' as <- <-.
  pose proof (fetch _ _ _ _ _ H D (fun j J=>Visible _ (or_introl (Code j J)))) as Du.
  assert (OK:G.permitted p u n i=true).
@@ -350,4 +350,37 @@ Proof.
  - cbn in Run;injection Run as <-;exists u;auto.
  - cbn [G.run] in Run |- *;destruct (G.step p writes s) as [w|] eqn:One; [|discriminate].
    destruct (checked_step _ _ _ _ _ _ H V One) as [x [Step HX]]. rewrite Step;exact (IH _ _ _ HX V Run).
+Qed.
+
+(* [State.same] is agreement on every byte, so the plain machine cannot tell
+   two such states apart either: they take the same steps, fail together,
+   and stay observably equal. A theorem can therefore describe a state by
+   its canonical reads alone. *)
+Lemma same_agree s t : same s t <-> agree (fun _=>True) s t.
+Proof.
+ split.
+ - intros (PC & R & V & K & Z & C & B);constructor;auto.
+ - intros H;repeat split;try apply H;intros;apply H;auto.
+Qed.
+
+Theorem step_same pol s u t : same s u -> Step.step pol s=Some t ->
+ exists v,Step.step pol u=Some v /\ same t v.
+Proof.
+ intros S One;apply same_agree in S;unfold Step.step in *.
+ destruct (decode (window s)) as [[n i]|] eqn:D; [|discriminate].
+ rewrite (fetch _ _ _ _ _ S D (fun _ _=>I)),<-(pc_eq S).
+ assert (C:covered s u (G.operand_reads s i (rip s+Z.of_nat n))) by (intros a m _ x _;apply (byte_eq S),I).
+ pose proof (exec_agrees_on_operands _ i (rip s+Z.of_nat n) pol s u S C) as E;rewrite One in E.
+ destruct (exec pol i (rip s+Z.of_nat n) u) as [v|]; [exists v;split;[reflexivity|apply same_agree,E]|contradiction].
+Qed.
+
+Theorem run_same pol n s u t : same s u -> Step.run pol n s=Some t ->
+ exists v,Step.run pol n u=Some v /\ same t v.
+Proof. exact (Runs.iterate_simulation same (Step.step pol) (Step.step pol) (step_same pol) n s u t). Qed.
+
+Theorem checked_run_same p pol n s u t : same s u -> G.run p pol n s=Some t ->
+ exists v,G.run p pol n u=Some v /\ same t v.
+Proof.
+ intros S Run;destruct (checked_run (fun _=>True) p pol n s t u (proj1 (same_agree _ _) S) (fun _ _=>I) Run) as [v [R A]].
+ exists v;split;[exact R|apply same_agree,A].
 Qed.

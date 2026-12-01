@@ -9,18 +9,18 @@ pseudocode for each instruction. [Intel Software Developer’s Manual, Vol. 2](h
 ## Vector arithmetic
 
 The square and multiply bodies in `pow2_program` use Intel notation that
-elaborates directly to typed Coq instructions. For each instruction, `encode`
+elaborates directly to core instructions. For each instruction, the core `encode`
 computes its bytes and `bits` defines its effect on one 64-bit lane. The
 certificate binds the encoding of the entire program to the linked symbol's
 bytes and states the result of executing that same program.
-[Generate and inspect Program.v](README.md#check-the-release-executable) · [Intel notation](../../machine/sym/assembly/IntelSyntax.v) · [Interpreter and encoder](../../machine/sym/assembly/Instructions.v) · [Audit contract](coq/Audit.v)
+[Generate and inspect Program.v](README.md#check-the-release-executable) · [Intel notation](../../machine/sym/assembly/IntelSyntax.v) · [Lane interpreter](../../machine/sym/assembly/Instructions.v) · [Audit contract](coq/Audit.v)
 
 Each family defines its lane effects and encodings together. The shared model takes explicit register operands and a memory view. The
 pow2 prologue broadcasts the constants into ZMM28 and ZMM29, and each
 multiply reads its right operand through the address in R8. [Instruction effects](../../machine/core/Step.v) · [Lane arithmetic](../../machine/core/Bits.v) · [EVEX encoding](../../machine/core/Encode.v)
 
 At symbol offset `+0x062d`, the bytes `62 82 d5 40 b4 f4` encode
-`vpmadd52luq zmm22, zmm21, zmm28`. Coq reads this as `(22, Madd false 21 28)`.
+`vpmadd52luq zmm22, zmm21, zmm28`. Coq reads this as `Madd 22 false 21 28`.
 For each lane, `bits` multiplies the low 52 bits of ZMM21 and ZMM28, takes
 the low 52 bits of that product (`false`), and adds them to the old ZMM22
 modulo `2^64`. The `true` case selects product bits 103 through 52 for

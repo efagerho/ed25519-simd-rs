@@ -25,7 +25,7 @@ Proof.
 Qed.
 Lemma placement_separates loc size pad : valid_placement affine loc size pad -> separated loc(allowed_write pad)(mapped affine pad).
 Proof.
- intros [[Pad[OP[OA[SB[SA[CB[CP[NC[OS[OC SC]]]]]]]]]] [Cached[CA[CO[CS CC]]]]] w s W S.
+ intros [[Pad[OP[SB[SA[CB[CP[NC[OS[OC SC]]]]]]]]] [Cached[CO[CS CC]]]] w s W S.
  pose proof(padding_range _ Pad)as PB.
  destruct w as[w|w],s as[s|s];cbn [allowed_write] in W.
  - apply mapped_vector in S;destruct W as[O|A];destruct S as[T|[U|V]];

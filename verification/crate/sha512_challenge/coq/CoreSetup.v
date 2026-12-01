@@ -2,8 +2,9 @@
    Save the 128-bit length and last-block number at their actual stack slots. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
-From Machine.core.theory Require Import Basics Reads Memory Program Access BlockWalk.
-From Machine.core.theory Require FrameEnter VectorSpill Policy.
+From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
+From Machine.core.theory Require Policy.
+From Ed25519Simd.Sha512Challenge Require FrameEnter VectorSpill.
 From Machine.core.theory Require Alignment.
 From Ed25519Simd.Sha512Challenge Require CoreEntry CoreLengths Frame Output.
 From Machine Require sym.cursors.StateView sym.cursors.Related.
@@ -15,7 +16,7 @@ Definition stack s:=bp s-bp s mod 64-704.
 Definition ready s t:=
  reg t RBP=bp s /\ reg t RSP=stack s /\ reg t R9=reg s RCX /\ reg t R11=reg s R8 /\
  (forall g,g<>RBP -> g<>RSP -> g<>R9 -> g<>R11 -> reg t g=reg s g) /\
- kmasks t=kmasks s /\ (forall r j,(r<24 \/ 26<r)%nat -> lane t r j=lane s r j) /\
+ (forall k j,kbit t k j=kbit s k j) /\ (forall r j,(r<24 \/ 26<r)%nat -> lane t r j=lane s r j) /\
  (forall row j,(row<3)%nat -> (j<8)%nat ->
    load 8 t (stack s+512+64*Z.of_nat row+8*Z.of_nat j)=
    Frame.length_word (vload s (reg s R8) j) row) /\
@@ -34,7 +35,7 @@ Proof.
  intros Rows Bounds j J msg.
  pose proof (Frame.length_words _ _ Bounds J) as [_ [Last Trailer]].
  assert (Len:vload s (reg s R8) j=Output.message_length (StateView.cpu s) j).
- { unfold vload;apply (Related.rd_word _ _ _ _ (StateView.words s) (StateView.represents s)). }
+ { unfold vload;apply (StateView.word_view s). }
  rewrite !Rows by lia;rewrite Len;fold (Frame.length_value (StateView.cpu s) 2 j)
    (Frame.length_value (StateView.cpu s) 0 j) (Frame.length_value (StateView.cpu s) 1 j).
  split;[exact Last|rewrite Trailer;apply LengthTrailer.trailer_correct].
@@ -70,17 +71,17 @@ Proof.
  pose proof (run_erases _ _ _ _ _ Enter) as Six.
  destruct F as [Base [Top [Ptrs [LensPtr [Rest [Saved [Vectors Masks]]]]]]].
  rewrite BP in Base,Saved;rewrite Stack in Top.
- assert (Cf:loaded f a code) by (intros i I;unfold byte;rewrite (Policy.run_confined _ _ _ _ Six _
+ assert (Cf:loaded f a code) by (intros i I;rewrite (Policy.run_confined _ _ _ _ Six _
    (Text (a+Z.of_nat i) ltac:(lia)));apply Map,I).
- assert (Rf:loaded f table rom) by (intros i I;unfold byte;rewrite (Policy.run_confined _ _ _ _ Six _
+ assert (Rf:loaded f table rom) by (intros i I;rewrite (Policy.run_confined _ _ _ _ Six _
    (Readonly (table+Z.of_nat i) ltac:(right;lia)));apply ROM,I).
  destruct (CoreLengths.checked pc code ro Lens slide f Cf Lo Hi TL ltac:(lia) ltac:(rewrite LensPtr;exact LEnd) At
    ltac:(exact (eq_trans (load_loaded 8 f table 64 rom Rf ltac:(lia)) A))
    ltac:(exact (eq_trans (load_loaded 8 f table 72 rom Rf ltac:(lia)) B)))
    as (v & Calc & PC & G & M & K & Kept & Values).
 
- assert (Cv:loaded v a code) by (intros i I;unfold byte;rewrite M;apply Cf,I).
- assert (Vtop:reg v RSP=stack s) by (unfold reg;rewrite G;exact Top).
+ assert (Cv:loaded v a code) by (intros i I;rewrite M;apply Cf,I).
+ assert (Vtop:reg v RSP=stack s) by (rewrite G;exact Top).
  assert (Addr:forall i,VectorSpill.address RSP 512 v i=stack s+512+64*Z.of_nat i).
  { intro;unfold VectorSpill.address,VectorSpill.disp;rewrite Vtop;ring. }
  assert (Align:(stack s+512) mod 64=0).
@@ -98,24 +99,19 @@ Proof.
        -- intros x;unfold CoreLengths.reads;rewrite LensPtr;trivial.
      * eapply (run_weaken_reads _ (fun _=>false));[intros x H;discriminate H|exact Store].
  - split;[change (rip t=w64(a+92));rewrite End;change (w64(a+68+24)=w64(a+92));f_equal;ring|].
-   destruct Same as [Gt [Vt [Kt _]]]. assert (Regs:forall g,reg t g=reg f g) by (intros;unfold reg;now rewrite Gt,G).
+   destruct Same as [Gt [Vt [Kt _]]]. assert (Regs:forall g,reg t g=reg f g) by (intros;now rewrite Gt,G).
    unfold ready;rewrite !Regs,Base,Top,Ptrs,LensPtr;do 4 (split;[reflexivity|]).
-   split;[intros;rewrite Regs;apply Rest;assumption|]. rewrite Kt,K,Masks;split;[reflexivity|split].
-   + intros r j J;change (w64(vecs t r j)=lane s r j);rewrite Vt;change (lane v r j=lane s r j).
-     rewrite Kept by exact J;unfold lane;now rewrite Vectors.
+   split;[intros;rewrite Regs;apply Rest;assumption|]. split;[intros;now rewrite Kt,K,Masks|split].
+   + intros r j J;rewrite Vt,Kept by exact J;apply Vectors.
    + assert (Outside:forall x,(x<stack s+512 \/ stack s+704<=x) -> byte t x=byte f x).
-     { intros x X;unfold byte;rewrite Bytes,VectorSpill.written_out,M;[reflexivity|rewrite Addr;lia]. }
+     { intros x X;rewrite Bytes,VectorSpill.written_out,M;[reflexivity|rewrite Addr;lia]. }
      assert (Unpushed:forall x,(x<bp s \/ bp s+8<=x) -> byte f x=byte s x).
-     { intros x X;unfold byte;rewrite Saved;unfold write_mem;destruct (Z.leb_spec0 (bp s) x),(Z.ltb_spec0 x (bp s+8));cbn;try lia;reflexivity. }
+     { intros x X;rewrite Saved;apply write_mem_out,X. }
      split.
-     * intros row j R J;rewrite <-Addr,(VectorSpill.read_row RSP 512 24 v t 3 0 (mem v) row j Bytes ltac:(lia) J),Values by exact R.
+     * intros row j R J;rewrite <-Addr,(VectorSpill.read_row RSP 512 24 v t 3 0 (byte v) row j Bytes ltac:(lia) J),Values by exact R.
        f_equal;unfold CoreLengths.length_at,vload;rewrite LensPtr;apply load_ext;intros i I.
        apply Unpushed;change (i<8)%nat in I;lia.
      * split;[|intros x X Y;rewrite Outside,Unpushed;auto].
-       assert (One:State.store State.open s (bp s) 8 (byte_of(reg s RBP))=
-         Some(with_mem s (write_mem (mem s) (bp s) 8 (byte_of(reg s RBP))))) by reflexivity.
-       pose proof (load_store8 _ _ _ _ _ One) as Load.
-       rewrite w64_small in Load by apply w64_range;rewrite <-Load.
-       apply load_ext;intros i I;rewrite Outside by (right;unfold stack;lia).
-       unfold byte;rewrite Saved;reflexivity.
+       rewrite <-(w64_small _ (reg_range s RBP));apply load8_bytes;intros i I.
+       rewrite Outside by (right;unfold stack;lia). rewrite Saved,write_mem_in by lia;f_equal;ring.
 Qed.

@@ -19,12 +19,12 @@ Qed.
 Theorem returned_words pc n ro slide s ks ip out :
  well_formed s -> Program.run pc n ro slide s ks=(ip,out) -> byte_memory (mem out) -> well_formed out.
 Proof.
- intros W Run B;pose proof(f_equal snd Run) as E;change (returning (body ro slide s ks)=out) in E;subst out;clear Run.
- set (a:=prepared ro slide s ks).
+ intros W Run B;pose proof(f_equal snd Run) as E;change (returning (body pc ro slide s ks)=out) in E;subst out;clear Run.
+ set (a:=prepared pc ro slide s ks).
  set (rows:=Packed.execute 8 Radix16Output.write_digits a).
- set (m:=mask16 (fun j=>MaskedWords.mask (lanes ro slide s ks j) result_mask)).
+ set (m:=mask16 (fun j=>MaskedWords.mask (lanes pc ro slide s ks j) result_mask)).
  assert (MW:word64 m).
- { pose proof (proj1(MaskTransfer.kmov_value (fun j=>MaskedWords.mask (lanes ro slide s ks j) result_mask))).
+ { pose proof (proj1(MaskTransfer.kmov_value (fun j=>MaskedWords.mask (lanes pc ro slide s ks j) result_mask))).
    unfold m,word64;lia. }
  assert (A:well_formed a) by (apply before_pack,W).
  split;[intro r|split;[intros j r J|exact B]].
@@ -35,6 +35,6 @@ Proof.
    change (word64 (Packed.update (regs a) 0 (Packed.value a (Packed.acc Radix16Output.output_state)) r)).
    unfold Packed.update;rewrite Nat.eqb_sym,R;apply A.
  - change (word64 (vectors (Packed.execute 8 [Packed.Upper] (set rows 0 m)) j r)).
-   cbn [Packed.execute Packed.finish fold_left Packed.step Packed.initial Packed.zmm Packed.qword Packed.value vectors].
+   cbn [Packed.execute Packed.finish fold_left Packed.step Packed.Upper Packed.initial Packed.zmm Packed.qword Packed.value vectors].
    destruct (r<?16)%nat;cbn [Packed.qword Packed.value];try destruct (j<?2)%nat;cbn [Packed.value set set_regs vectors];try exact (digit_vectors a A j r J);try (unfold word64;lia).
 Qed.

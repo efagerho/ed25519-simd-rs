@@ -2,7 +2,7 @@
    to read its pointer. Under the public row permissions that step fails. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Program Access.
+From Machine.core.theory Require Import Basics Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import Audit.
 From Ed25519Simd.Sha512Challenge Require RowDispatch CoreTail Image.
 From Mutations Require Code Literals RowFixture.

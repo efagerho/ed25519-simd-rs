@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access BlockAccess BlockWalk.
+From Machine.core.theory Require Permissions BlockAccess BlockWalk.
 From Machine Require Import sym.cursors.Correspond sym.cursors.Related.
 From Machine Require sym.cursors.CursorPath sym.cursors.CursorProgram sym.cursors.StateView.
 From Ed25519Simd.VerifyBatch Require Import Audit.
@@ -76,7 +76,7 @@ Qed.
 (* Follow the caller's argument setup and CALL into the first field pass.
    On a live window the destination already contains eight identity entries
    before any data load from the points or the incoming table bytes. *)
-Definition table_permissions:=Access.join (BlockAccess.text_only (bias+TableEntry.site) PrepareChunk.CommonBytes.symbol_bytes)
+Definition table_permissions:=Permissions.join (BlockAccess.text_only (bias+TableEntry.site) PrepareChunk.CommonBytes.symbol_bytes)
  (IdentityAccess.permissions bias).
 
 Lemma table_call before p ks s : LoadedImage.environment pol bias e -> (bias+DecoderFrame.origin) mod 64=0 ->
@@ -103,7 +103,7 @@ Proof.
    - exact I.
    - exact To. }
  destruct (Builder at_builder At R) as (initialized & Prefix & Centers & n & back & Body & Ret & End).
- exists table,tb;split;[exact Built|split;[exact Data|]]. exists initialized;split;[eapply Access.run_join;eassumption|split].
+ exists table,tb;split;[exact Built|split;[exact Data|]]. exists initialized;split;[eapply Permissions.run_join;eassumption|split].
  - destruct (TableEntry.arguments _ _ _ _ _ Args) as [_ [_ [SI _]]].
    change (NativeTable.center (regs(machine callee) 6%nat) (State.byte initialized)) in Centers;now rewrite SI in Centers.
  - destruct (TableEntry.arguments _ _ _ _ _ Args) as [SP [DI [SI _]]].
@@ -112,9 +112,9 @@ Proof.
    rewrite SP,DI,SI in Body. exists n,back;exact (conj Body (conj Ret (conj (TableUnwind.words _ _ _ _ _ Data) (conj (TableUnwind.writes _ _ _ _ _ Data) End)))).
 Qed.
 
-Definition permissions:=Access.join table_permissions
- (Access.join (KeyTable.NativeBuilder.permissions bias (TableEntry.frame pol e) (TableEntry.point e) (TableEntry.tables e))
- (Access.join (Access.join (PublishAccess.permissions bias (BatchScalar.common_top pol e)) dispatch_permissions)
+Definition permissions:=Permissions.join table_permissions
+ (Permissions.join (KeyTable.NativeBuilder.permissions bias (TableEntry.frame pol e) (TableEntry.point e) (TableEntry.tables e))
+ (Permissions.join (Permissions.join (PublishAccess.permissions bias (BatchScalar.common_top pol e)) dispatch_permissions)
    (@HashCallCore.publication_permissions window pol bias pc text e (fun _=>true)))).
 
 Theorem window_done scalar d t s : Image.matches pc (destination pol) text -> DispatchBounds.bound pc text -> ScoreSetup.bound pol pc text -> (0<BatchWindow.remaining e)%nat -> (bias+DecoderFrame.origin) mod 64=0 ->
@@ -138,7 +138,7 @@ Proof.
    as (prepared & Finish & Cur).
  destruct (send _ _ _ _ _ Shape (proj1 Code) site Done Go (ReadyDispatch.writes _ _ _ _ Reached) Cur)
    as (called & Dispatch & Cursor).
- pose proof (Access.run_join _ _ _ _ _ _ _ _ Finish Dispatch) as FromTable.
+ pose proof (Permissions.run_join _ _ _ _ _ _ _ _ Finish Dispatch) as FromTable.
  unfold permissions,dispatch_permissions in *;destruct pol.
  - destruct (proj1 (EligibleLanes.live_branch _ _ _ _ _ (proj2 Check)) Live) as [j [J On]].
    assert (Active:HashLayout.active Equations.Zip215 e) by (exists j;split;[exact J|now apply HashLayout.candidate]).
@@ -146,9 +146,9 @@ Proof.
    destruct (HashCallCore.after_prefix _ _ _ _ _ adm N _ _ _ p _ _ _ FromTable Shape Code Scorer (ScoreInputs.zip _ _ _ _ Done)
      Active (PreparedReturn.encodings _ _ _ _ _ Done) Flags Child Cursor) as (m & final & Checked & End).
    eexists;exists final;split;[|exact End].
-   eapply Access.run_join;[exact Prefix|];eapply Access.run_join;[exact Body|].
+   eapply Permissions.run_join;[exact Prefix|];eapply Permissions.run_join;[exact Body|].
    specialize (Checked _ Flags).
-   eapply Access.run_weaken_permissions;[| |exact Checked].
+   eapply Permissions.run_weaken_permissions;[| |exact Checked].
    + intros x X;exact X.
    + intros x X;apply Bool.orb_true_iff in X as [X|X];apply Bool.orb_true_iff;[now left|right].
      apply Bool.orb_true_iff in X as [X|X];apply Bool.orb_true_iff;[left;exact (HashAccess.all_messages _ _ _ _ X)|now right].

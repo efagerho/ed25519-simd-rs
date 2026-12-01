@@ -4,7 +4,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Decode Step.
 From Machine.core.theory Require Import Basics Reads Program Images BlockWalk.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 Import ListNotations. Local Open Scope Z_scope.
 Module G := Machine.core.Access.
 
@@ -19,7 +19,7 @@ Proof. intros X a bs [Eq|[]];injection Eq as <- <-;now rewrite Z.add_0_r. Qed.
 Lemma fetched p writes slide images off n i s :
  images_ok slide images s -> executable (G.executable p) slide images ->
  rip s=w64(slide+off) -> fetch images off=Some(n,i) ->
- Access.data_allowed (G.readable p) s (slide+off+Z.of_nat n) i ->
+ Permissions.data_allowed (G.readable p) s (slide+off+Z.of_nat n) i ->
  G.step p writes s=exec writes i (slide+off+Z.of_nat n) s.
 Proof.
  intros Im Text PC F Data. unfold fetch in F.
@@ -42,7 +42,7 @@ Proof.
  { eapply (decode_loaded s (slide+a) bs k);[exact Map|lia|exact D|lia]. }
  unfold G.step;rewrite Live. assert (OK:G.permitted p s n i=true).
  { unfold G.permitted;rewrite At,andb_true_iff;split.
-   - apply Access.span_checked;split;[lia|split;[lia|]];intros j J.
+   - apply Permissions.span_checked;split;[lia|split;[lia|]];intros j J.
      replace (slide+off+Z.of_nat j) with (slide+a+Z.of_nat(k+j)) by (rewrite Nat2Z.inj_add;lia).
      apply Text with (bs:=bs);[exact Member|lia].
    - apply forallb_forall;intros [addr width] Member';apply Data,Member'. }
@@ -52,7 +52,7 @@ Qed.
 (* The caller chooses what must hold at the end of the decoded block. *)
 Fixpoint checks read writes slide off (code:list BlockWalk.instruction) s (post:state->Prop) : Prop :=
  match code with []=>post s | (n,i)::tail=>
- let next:=slide+off+Z.of_nat n in Access.data_allowed read s next i /\
+ let next:=slide+off+Z.of_nat n in Permissions.data_allowed read s next i /\
  forall u,exec writes i next s=Some u -> checks read writes slide (off+Z.of_nat n) tail u post end.
 
 Definition reads read writes slide off code s := checks read writes slide off code s (fun _=>True).
@@ -60,7 +60,7 @@ Definition reads read writes slide off code s := checks read writes slide off co
 (* Transport a register or memory invariant across one successful instruction.
    The remaining instructions need only the chosen postcondition. *)
 Lemma follow read pol o off width instr rest (pre post:state->Prop) s :
- pre s -> (forall c,pre c -> Access.data_allowed read c (o+off+Z.of_nat width) instr) ->
+ pre s -> (forall c,pre c -> Permissions.data_allowed read c (o+off+Z.of_nat width) instr) ->
  (forall c t,pre c -> Step.exec pol instr (o+off+Z.of_nat width) c=Some t -> post t) ->
  (forall t,post t -> reads read pol o (off+Z.of_nat width) rest t) ->
  reads read pol o off ((width,instr)::rest) s.
@@ -69,7 +69,7 @@ Proof. intros P Data Update Tail;split;[now apply Data|intros t E;apply Tail,(Up
 (* Carry only the pointer needed by the next load across a successful
    instruction. The saved words, vectors and flags stay in the live CPU. *)
 Lemma follow_register read pol origin off n i ops c src dst value :
- State.reg c src=value -> Access.data_allowed read c (origin+off+Z.of_nat n) i ->
+ State.reg c src=value -> Permissions.data_allowed read c (origin+off+Z.of_nat n) i ->
  (forall u,Step.exec pol i (origin+off+Z.of_nat n) c=Some u -> State.reg u dst=State.reg c src) ->
  (forall u,State.reg u dst=value -> reads read pol origin (off+Z.of_nat n) ops u) ->
  reads read pol origin off ((n,i)::ops) c.
@@ -95,7 +95,7 @@ Lemma pop_reads read pol slide off width dst ops c sp :
  reads read pol slide off ((width,Instr.POP dst)::ops) c.
 Proof.
  intros D SP Fit Slot Tail;split.
- - unfold Access.data_allowed;cbn [G.operand_reads];apply Access.single_span;now rewrite SP.
+ - unfold Permissions.data_allowed;cbn [G.operand_reads];apply Permissions.single_span;now rewrite SP.
  - intros u E;apply Policy.some_inj in E;subst u;apply Tail.
    rewrite Reads.reg_with_pc,Reads.reg_set_reg_other by congruence.
    now rewrite Reads.reg_set_reg_same,Basics.w64_idem,SP,Basics.w64_small by exact Fit.
@@ -105,7 +105,7 @@ Qed.
    a buffer pointer in scope without expanding preceding vector or stack
    updates into the proof of every subsequent read. *)
 Lemma invariant_cons read writes origin off width i ops (P post:state->Prop) :
- (forall s,P s -> Access.data_allowed read s (origin+off+Z.of_nat width) i) ->
+ (forall s,P s -> Permissions.data_allowed read s (origin+off+Z.of_nat width) i) ->
  (forall s t,P s -> exec writes i (origin+off+Z.of_nat width) s=Some t -> P t) ->
  (forall t,P t -> checks read writes origin (off+Z.of_nat width) ops t post) ->
  forall s,P s -> checks read writes origin off ((width,i)::ops) s post.
@@ -250,7 +250,7 @@ Proof.
  unfold within in First,Last;cbn [fst snd] in First,Last;apply andb_true_iff in First as [Lo _];
    apply andb_true_iff in Last as [_ Hi];apply Z.leb_le in Lo;apply Z.ltb_lt in Hi.
  destruct (Im _ _ Member) as [_ [Start End]];rewrite w64_small by lia.
- apply Access.span_checked;split;[lia|split;[change (slide+off+8<=2^64);lia|]].
+ apply Permissions.span_checked;split;[lia|split;[change (slide+off+8<=2^64);lia|]].
  intros j J;eapply image_member;[exact Member|lia].
 Qed.
 
@@ -267,7 +267,7 @@ Proof.
  intros RO First Last s t Map Start Run;destruct (Policy.run_prefix writes m n s t Run) as (u & Prefix & Tail).
  destruct (First s u Map Start Prefix) as [A M].
  destruct (Last u t (images_after _ _ _ _ _ _ RO Map Prefix) M Tail) as [B Q].
- split;[exact (Access.run_append _ _ _ _ _ _ _ A B)|exact Q].
+ split;[exact (Permissions.run_append _ _ _ _ _ _ _ A B)|exact Q].
 Qed.
 
 Lemma symbol_fragment perm writes slide images a bs off n pre post :
@@ -278,11 +278,11 @@ Proof. intros RO X Mem Block s t Map [PC P];exact (image_block _ _ _ _ _ _ _ _ _
 
 (* A register-and-store block may fetch the symbol and read no data. *)
 Definition text_only origin (bs:list Z) :=
- G.Permissions (Access.within origin (Z.of_nat(length bs))) (fun _=>false).
+ G.Permissions (Permissions.within origin (Z.of_nat(length bs))) (fun _=>false).
 
 Lemma text_executable origin bs j : (j<length bs)%nat ->
  G.executable (text_only origin bs) (origin+Z.of_nat j)=true.
-Proof. intros J;apply Access.within_spec;lia. Qed.
+Proof. intros J;apply Permissions.within_spec;lia. Qed.
 
 (* TEST r,r followed by JE may end a translated block. Both widths and
    both encodings of the jump use the actual fall-through and preserve GPRs. *)

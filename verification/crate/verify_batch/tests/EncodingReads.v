@@ -2,7 +2,7 @@
    Rerun the linked scalar-return-to-decoder path with one byte withheld. *)
 From Coq Require Import List ZArith Bool.
 From Machine.core Require Bits State Access.
-From Machine.core.theory Require Access ImageMemory.
+From Machine.core.theory Require Permissions ImageMemory.
 From Ed25519Simd.VerifyBatch Require DecoderInputAccess DecoderSquareAccess DecoderSetupAccess DecoderFrame EncodingAccess PrepareCopies.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes PowAddress.
@@ -15,7 +15,7 @@ Local Definition destination:=16384.
 Local Definition top:=32768.
 Local Definition ptr j (sig:bool):=65536+(if sig then 2048 else 0)+128*Z.of_nat (Nat.min j 1).
 Local Definition initial_bytes x :=
- if Access.within pointers 128 x then
+ if Permissions.within pointers 128 x then
    let k:=x-pointers in Bits.byte_of (ptr (Z.to_nat(k mod 64/8)) (64<=?k)) (k mod 8)
  else x mod 251.
 Inductive checkpoint:=DecoderEntry|Transposed|Squared|PowerEntry.
@@ -28,17 +28,17 @@ Local Definition execute checkpoint deny_fetch deny_read deny_write :=
    (ImageMemory.contents [(origin,CommonBytes.symbol_bytes);(slide+DecoderBytes.address,DecoderBytes.symbol_bytes);
      (slide+HelperBytes.address,HelperBytes.symbol_bytes)] initial_bytes) in
  let p:=EncodingAccess.permissions slide pointers ptr in
- let input:=Access.join p (Access.join (DecoderInputAccess.entry slide) (DecoderInputAccess.encoding slide destination)) in
+ let input:=Permissions.join p (Permissions.join (DecoderInputAccess.entry slide) (DecoderInputAccess.encoding slide destination)) in
  let p:=match checkpoint with DecoderEntry=>p | Transposed=>input
-   | Squared=>Access.join input (DecoderSquareAccess.permissions slide (destination+1024) square_sp)
-   | PowerEntry=>Access.union (p::DecoderSetupAccess.pair_phases slide destination (destination+256)
+   | Squared=>Permissions.join input (DecoderSquareAccess.permissions slide (destination+1024) square_sp)
+   | PowerEntry=>Permissions.union (p::DecoderSetupAccess.pair_phases slide destination (destination+256)
        (destination+1024) (destination+2304) square_sp) end in
- let point_store:=match checkpoint with PowerEntry=>Access.within (destination+1024) 2560
-   | _=>Access.within (destination+1344) 320 end in
+ let point_store:=match checkpoint with PowerEntry=>Permissions.within (destination+1024) 2560
+   | _=>Permissions.within (destination+1344) 320 end in
  let guard:=G.Permissions (fun x=>G.executable p x && negb(x=?deny_fetch))
      (fun x=>G.readable p x && negb(x=?deny_read)) in
  option_map (fun t=>(State.rip t,State.byte t (destination+255),State.byte t (destination+511)))
-   (G.run guard (State.Policy (fun x=>(Access.within destination 512 x || point_store x || Access.within (top-1024) 1024 x)
+   (G.run guard (State.Policy (fun x=>(Permissions.within destination 512 x || point_store x || Permissions.within (top-1024) 1024 x)
      && negb(x=?deny_write))) (match checkpoint with DecoderEntry=>88 | Transposed=>119 | Squared=>119+DecoderSquareAccess.ticks
        | PowerEntry=>88+DecoderSetupAccess.pair_ticks+5 end)%nat st).
 Local Definition copy:=execute DecoderEntry.

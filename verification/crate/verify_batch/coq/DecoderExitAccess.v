@@ -2,7 +2,7 @@
    a link. Its epilogue reads the five saved registers and the caller's RIP. *)
 From Coq Require Import List ZArith Lia.
 From Machine.core Require Import State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Images Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess Images Reads.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Decode Require DecoderBytes ProductAccess.
 From Ed25519Simd.VerifyBatch Require DecoderSetupAccess.
@@ -10,7 +10,7 @@ Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
 Local Notation code:=DecoderBytes.symbol_bytes.
 Definition permissions bias top:=G.Permissions (BlockAccess.image_byte bias ProductAccess.images)
- (Access.within (top-40) 48).
+ (Permissions.within (top-40) 48).
 
 Section Exit.
 Variables (bias top:Z) (writes:policy).
@@ -23,7 +23,7 @@ Proof.
  intros RO;assert (ro:Images.readonly bias [(DecoderBytes.address,code)] writes).
  { intros a bs [E|[]];apply RO;now left. }
  assert (X:BlockAccess.executable (G.executable (DecoderSetupAccess.glue bias)) bias [(DecoderBytes.address,code)]).
- { intros a bs [Eq|[]] j J;injection Eq as <- <-;apply Access.within_spec;lia. }
+ { intros a bs [Eq|[]] j J;injection Eq as <- <-;apply Permissions.within_spec;lia. }
  change 7%nat with (2+5)%nat.
  eapply BlockAccess.compose with (mid:=fun s=>rip s=Bits.w64(o+196) /\ True);[exact ro| |].
  - apply (BlockAccess.symbol_fragment _ _ _ _ _ _ _ _ _ _ ro X (or_introl eq_refl));BlockAccess.decode_operands.
@@ -46,10 +46,10 @@ Proof.
  { BlockAccess.successful Lea;rewrite Reads.reg_with_pc,Reads.reg_set_reg_same;unfold ea;cbn [disp_value].
    rewrite BP,Basics.w64_idem,Basics.w64_small by lia;lia. }
  assert (slot:forall a,top-40<=a -> a+8<=top+8 -> G.span_ok (G.readable p) a 8=true).
- { intros;apply Access.span_checked;split;[lia|split;[change (a+8<=2^64);lia|]].
-   intros j J;apply Access.within_spec;lia. }
+ { intros;apply Permissions.span_checked;split;[lia|split;[change (a+8<=2^64);lia|]].
+   intros j J;apply Permissions.within_spec;lia. }
  do 5 (eapply BlockAccess.pop_reads;[discriminate|eassumption|lia|apply slot;lia|intros ? ?]).
  split;[intros ? ? []|intros v Zero];BlockAccess.successful Zero.
- split;[unfold Access.data_allowed;apply Access.single_span;rewrite Reads.reg_with_pc;match goal with |- context[State.gprs ?src]=>change (G.span_ok (G.readable p) (reg src RSP) 8=true) end;apply slot;lia|intros;exact I].
+ split;[unfold Permissions.data_allowed;apply Permissions.single_span;rewrite Reads.reg_with_pc;match goal with |- context[State.gprs ?src]=>change (G.span_ok (G.readable p) (reg src RSP) 8=true) end;apply slot;lia|intros;exact I].
 Qed.
 End Exit.

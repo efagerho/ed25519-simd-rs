@@ -15,11 +15,11 @@ Definition difference h i := Bits.vpsubq
 Definition reduced d i := let hi j:=Bits.vpsrlq (d j) 51 in let lo:=Z.land (d i) (radix-1) in
  match i with O=>Bits.madd52 false lo (hi 4%nat) 19 | S j=>Bits.vpaddq lo (hi j) end.
 
-Local Lemma word_exact n : 0<=n<2^64 -> Bits.low64 n=n.
-Proof. intro B;unfold Bits.low64;rewrite Z.land_ones,Z.mod_small by lia;reflexivity. Qed.
-Local Lemma word_low n : Z.land (Bits.low64 n) (radix-1)=n mod radix.
+Local Lemma word_exact n : 0<=n<2^64 -> Bits.w64 n=n.
+Proof. intro B;unfold Bits.w64;rewrite ?Z.land_ones,Z.mod_small by lia;reflexivity. Qed.
+Local Lemma word_low n : Z.land (Bits.w64 n) (radix-1)=n mod radix.
 Proof.
- unfold Bits.low64. change (radix-1) with (Z.ones 51). rewrite !Z.land_ones by lia.
+ unfold Bits.w64. change (radix-1) with (Z.ones 51). rewrite ?Z.land_ones by lia.
  apply eq_sym,Zmod_div_mod;unfold radix;first [lia|exists 8192;reflexivity].
 Qed.
 Local Lemma halves h i : bounded h -> 2<=h 0%nat -> (i<5)%nat ->

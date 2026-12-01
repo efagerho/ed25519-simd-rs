@@ -5,7 +5,7 @@ From Ed25519Simd.VerifyBatch Require Import Policy Image Return LoadedImage Batc
 From Ed25519Simd.VerifyBatch Require RejectDispatch RejectFinish EligibilityFrame.
 Local Open Scope Z_scope.
 
-Definition permissions pol bias pc text e:=Machine.core.theory.Access.join (UnwindAccess.access pol bias e)
+Definition permissions pol bias pc text e:=Machine.core.theory.Permissions.join (UnwindAccess.access pol bias e)
  (RejectExecution.permissions bias pc text e).
 Definition guarded pol bias pc text e p r := forall dst ks c,Image.matches pc dst text ->
  CursorProgram.at_cursor e (writable e) p ks c -> exists n u,
@@ -38,6 +38,6 @@ Proof.
  exists r;split;[|exact Post].
  intros dst ks c Shape Cur;destruct (Checked _ _ Cur) as (n & t & Head & Mid).
  destruct (Scatter _ _ _ Shape Mid) as (m & u & Last & Done).
- exists (n+m)%nat,u;split;[exact (Machine.core.theory.Access.run_join _ _ _ _ _ _ _ _ Head Last)|exact Done].
+ exists (n+m)%nat,u;split;[exact (Machine.core.theory.Permissions.run_join _ _ _ _ _ _ _ _ Head Last)|exact Done].
 Qed.
 End Iteration.

@@ -4,7 +4,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require Import State Instr Step.
-From Machine.core.theory Require Access BlockAccess Images RegisterCalls Reads Policy.
+From Machine.core.theory Require Permissions BlockAccess Images RegisterCalls Reads Policy.
 From Machine Require sym.cursors.CursorProgram.
 From Ed25519Simd.routes Require VectorProcedure.
 From Ed25519Simd.Decode Require NativeProduct DecoderKernel DecoderBytes HelperBytes.
@@ -55,7 +55,7 @@ Local Lemma loads link caller : BlockAccess.block_contract perm writes o code 0x
  (fun t=>rip t=Bits.w64(bias+(DecoderBytes.address+0xa79)) /\ frame link caller t).
 Proof.
  destruct room as [Lo Hi];BlockAccess.decode_operands.
- Local Ltac limb Ptr := unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+ Local Ltac limb Ptr := unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
    rewrite Ptr,Basics.w64_small by lia;apply row;lia.
  do 4 (apply BlockAccess.invariant_cons;[intros s [Ptr _];limb Ptr|intros s t P E;BlockAccess.successful E;exact P|]).
  intros s [Ptr SP];split;[limb Ptr|intros t E;BlockAccess.successful E;split;[rewrite Reads.rip_with_pc;f_equal;cbn [Z.of_nat];ring|exact SP]].
@@ -94,7 +94,7 @@ Proof.
  destruct (BlockAccess.image_block _ _ _ _ _ _ _ _ _ _ _ _ ro text (or_introl eq_refl) Ma (loads _ _) Child Entry Load)
    as (Rows & IP & Stack & Link & GP).
  destruct (returning _ _ _ (Images.images_after _ _ _ _ _ _ ro Ma Load) IP Stack Link Kernel) as (Body & End & Rest & Same).
- split;[eapply Access.run_append;[exact Push|];eapply Access.run_append;eassumption|].
+ split;[eapply Permissions.run_append;[exact Push|];eapply Permissions.run_append;eassumption|].
  split;[exact End|split;[exact Rest|intros r N;rewrite Same,GP by exact N;reflexivity]].
 Qed.
 

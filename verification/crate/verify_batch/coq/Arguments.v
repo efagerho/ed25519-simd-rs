@@ -13,9 +13,9 @@ Inductive operand := Move (dst src:nat) | Lea (dst base:nat) (off:Z)
 (* Each operand is one core instruction; its bytes are the core encoder's. *)
 Definition core_of op : list Instr.instr := let g:=ProgramLayout.gpr_nat in let at_ b n:=IndexedLoad.core_addr 1 (Addr b false n) in
  match op with
- | Move d s=>LinkedCalls.command_instrs 0 (Copy d s)
+ | Move d s=>[Instr.MOVrr Instr.W64 (g d) (g s)]
  | Lea d b n=>[Instr.LEA (g d) (at_ b n)]
- | Qword d b n=>IndexedLoad.core_of (LoadG d (Addr b false n))
+ | Qword d b n=>[LoadG d (Addr b false n)]
  | Octet d b n=>[Instr.MOVZXrm false (g d) (at_ b n)]
  | Store s b n=>[Instr.MOVmr Instr.W64 (at_ b n) (g s)]
  | ClearSlot n=>[Instr.MOVmsi (at_ 4%nat n) 0]

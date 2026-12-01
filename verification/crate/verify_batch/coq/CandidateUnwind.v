@@ -5,8 +5,9 @@ From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sy
 From Ed25519Simd.VerifyBatch Require Import Policy Return.
 From Ed25519Simd.VerifyBatch Require LadderEntry.
 Import ListNotations. Local Open Scope Z_scope.
-Definition path pol:list line:=let n:=LadderEntry.next pol in [(n,7%nat,Add64 4 520);(n+7,2%nat,RestoreG 12);
- (n+9,1%nat,RestoreG 3);(n+10,1%nat,Ret)].
+Definition path pol:list line:=let n:=LadderEntry.next pol in
+ [(n,7%nat,Instr.ALUri Instr.Add Instr.W64 State.RSP 520 Instr.Imm32);(n+7,2%nat,Instr.POP State.R12);
+ (n+9,1%nat,Instr.POP State.RBX);(n+10,1%nat,Instr.RET)].
 Lemma image pol:linked (ScoreStart.candidate_code pol) (path pol).
 Proof. destruct pol;repeat constructor;vm_compute;discriminate || reflexivity. Qed.
 Definition execute pol bias:=segment (CandidateDigest.origin pol bias) (ScoreStart.candidate_code pol) 4.
@@ -31,7 +32,7 @@ Proof.
  assert (F:word top=top) by (apply word_fits;unfold word64;lia).
  set(last:=pop (pop (with_zf (set s 4 (top-16)) false) 12) 3).
  assert (SS:regs last 4%nat=top).
- { unfold last;cbn [pop apply_stack stack_step with_words result_regs regs set set_regs with_zf put Nat.eqb];
+ { unfold last;cbn [pop with_words regs set set_regs with_zf put Nat.eqb];
    unfold advance_rsp;cbn [put Nat.eqb];now rewrite D,E. }
  assert (Address:word(stack_top (regs last) (mem last))=ret).
  { unfold stack_top;rewrite SS,F;change (word(read_word (mem s) top)=ret);now rewrite Back,(word_fits _ Fit). }
@@ -41,7 +42,7 @@ Proof.
    change (word 520) with 520;rewrite A,B,C,CF;
    change (Some(State(Returned (word(stack_top (regs last) (mem last)))) v (Some false),([]:list store))=Some(State(Returned ret) v (Some false),([]:list store)));
    now rewrite Address.
- - unfold v,restored,LinkedCalls.returning,pop,apply_stack;cbn [stack_step with_words result_regs result_mem regs mem set set_regs with_zf put Nat.eqb];
+ - unfold v,restored,LinkedCalls.returning,pop;cbn [with_words regs mem set set_regs with_zf put Nat.eqb];
    unfold advance_rsp,stack_top;cbn [put Nat.eqb];rewrite D,E;
    repeat rewrite word_fits by (unfold word64;lia).
    split;[reflexivity|split;[exact R12|split;[exact BX|]]].

@@ -68,8 +68,8 @@ Definition aligned_report inputs := String.concat "|"%string
  (numbers (image aligned_probe) :: map (fun seed=>numbers (aligned_result seed)) inputs).
 
 Example immediate32_domain :
- valid_op aligned_probe(MovRaxImm32 0)=true /\
- valid_op aligned_probe(MovRaxImm32 2147483647)=true /\
- valid_op aligned_probe(MovRaxImm32 (-1))=false /\
- valid_op aligned_probe(MovRaxImm32 2147483648)=false.
+ valid_instr (MovRaxImm32 0)=true /\
+ valid_instr (MovRaxImm32 2147483647)=true /\
+ valid_instr (MovRaxImm32 (-1))=false /\
+ valid_instr (MovRaxImm32 2147483648)=false.
 Proof. vm_compute;repeat split;reflexivity. Qed.

@@ -2,6 +2,7 @@ From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.ScalarRefinement sym.assembly.Instructions sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.ScalarBytes
  sym.cursors.MappedFetch sym.cursors.FrameInstructions sym.regions.MemoryGeometry.
 From Ed25519Simd.VerifyBatch Require Import Image Rows Return DescriptorStores StageWrites.
+From Machine.core Require State Instr.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition before_add:=inputs++publish++indices.
@@ -10,7 +11,7 @@ Theorem advanced o text delta e s c t ws:bound text delta -> placement e -> regs
  regs(cpu_state t) 3%nat=word(regs s 3%nat+320) /\ regs(cpu_state t) 5%nat=regs s 5%nat.
 Proof.
  intros [Code Call] P SP R;set(a:=offset Stage+FrameInstructions.width before_add).
- change (decoded text (offset Stage) (before_add++[(7%nat,Add64 3 320)]++setup)) in Code.
+ change (decoded text (offset Stage) (before_add++[(7%nat,Instr.ALUri Instr.Add Instr.W64 State.RBX 320 Instr.Imm32)]++setup)) in Code.
  destruct(prefix_decoded _ _ before_add _ Code) as [First [Add Args]];fold a in Add,Args.
  pose proof(stack_ok _ P) as [[Lo Hi] _].
  assert (Fit:fits64 (Rows.frame e) 928) by (unfold fits64,Rows.frame,sp in *;lia).

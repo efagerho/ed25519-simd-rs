@@ -5,7 +5,7 @@ From Machine Require Import sym.regions.Blocks sym.cursors.LinkedCalls sym.curso
  sym.regions.KnownRegisters sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Machine.core Require Bits State Step.
 From Machine.core.theory Require Import Basics Images.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Machine Require Import sym.cursors.Correspond sym.regions.RegionABI sym.cursors.Related.
 From Machine Require sym.cursors.CursorProgram sym.regions.RegionRun sym.regions.Buffers sym.regions.Operations.
 From Ed25519Simd Require Import PointFrame PointCore.
@@ -38,7 +38,7 @@ Proof.
    by (apply (RegionABI.import_cursor loc initial p bank s WF R G);reflexivity).
  assert (Known:known_registers(fst initial)).
  { intros reg Unknown;specialize (G reg);rewrite Unknown in G;discriminate. }
- pose proof (TableAddLayout.valid _ _ _ Site) as [Point [Cache [Aligned _]]];fold loc gap in Point,Cache,Aligned.
+ pose proof (TableAddLayout.valid _ _ _ Site) as [Point [Cache _]];fold loc gap in Point,Cache.
  destruct Site as [P I];pose proof (CallLayout.mapped_now _ _ _ I _ _ _ Paid TableAddLayout.image) as [Map _].
  assert (Im:Images.images_ok (code_base loc) [(0,raw)] s).
  { apply Images.one_image.
@@ -47,25 +47,21 @@ Proof.
  assert (PC:State.rip s=Bits.w64(pc_word loc (Blocks.rip(fst initial)))).
  { rewrite IP,(TableAddCall.address _ _ _ _ _ E).
    change (Bits.w64(bias+TableAddLayout.origin)=Bits.w64(bias+TableAddLayout.origin+0));now rewrite Z.add_0_r. }
- assert (Al:forall off c op,In(off,op)(RegionRun.sites TableAdd.program) -> Operations.alignment loc c op).
- { intros off c op _;destruct op;try exact Logic.I.
-   intros [|[|reg]] d _;pose proof (CallLayout.depth _ P) as [_ [_ D]].
-   - change ((CallLayout.stage e-1344) mod 64=0);rewrite Zminus_mod,D;reflexivity.
-   - exact (point_alignment _ P).
-   - exact D. }
+ assert (Al:forall fuel,RegionRun.aligned_path loc TableAdd.program (abi_layout true) fuel (fst initial))
+   by exact (PointCore.aligned_point _ _ loc _ gap (fst initial) Point CachedAdd.Object.native_stack eq_refl).
  assert (Slots:forall a,return_ok (abi_layout true) a=true -> Bits.w64(address_of loc a)=address_of loc a).
  { apply (point_slots _ loc TableAddLayout.size gap);[intros reg idx;destruct (_ && _)%bool;exact Logic.I|exact Point]. }
  set (local:=PointCore.policy loc gap).
  pose proof (RegionRun.byte_run_with_access TableAdd.program (abi_layout true) loc local (mapped true gap) raw
    CachedAdd.Object.native_sites (readonly_point _ _ _ Point) (CachedAdd.Native.rows _ _ _ _ Point Cache)
-   (fun a H=>H) Slots Al initial (final_state r) (mem(machine p)) (mem(machine(resumed r))) s _
-   Returns Frame (buffers_allow _ _ _ _) Im PC M) as Body.
+   (fun a H=>H) Slots initial (final_state r) (mem(machine p)) (mem(machine(resumed r))) s _
+   Returns Frame Al (buffers_allow _ _ _ _) Im PC M) as Body.
  destruct (RegionABI.resume _ _ _ _ _ _ _ _ _ _ Call Returns Known R Body) as [n [t [Steps [At End]]]].
  exists n,t;split;[|exact (conj At (conj (TableAdd.words _ _ _ _ _ Post) (conj (TableAdd.writes _ _ _ _ _ Post) End)))].
  assert (Checked:Machine.core.Access.run (permissions bias e) local n s=Some t).
  { apply (RegionAccess.checked Steps),PointCore.permitted_reads;[exact Point|reflexivity|].
    exact (CachedAdd.Native.readable_rows loc true gap _ Point Cache). }
- eapply (Access.run_weaken (permissions bias e) (permissions bias e) local pol n);[|auto|auto|exact Checked].
+ eapply (Permissions.run_weaken (permissions bias e) (permissions bias e) local pol n);[|auto|auto|exact Checked].
  intros x OK;apply Allow,(CallLayout.permits _ P).
  change (between (CallLayout.point_ptr e) (CallLayout.point_ptr e+1280) x ||
    between (CallLayout.stage e-1344-16) (entry_rsp loc gap) x=true) in OK.

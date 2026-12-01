@@ -1,7 +1,7 @@
 From Machine.core.theory Require Basics.
 From Machine.core Require State.
-From Machine.core.theory Require Access.
-From Machine Require Export core.theory.RegisterSpill.
+From Machine.core.theory Require Permissions.
+From Machine Require Export sym.cursors.RegisterSpill.
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.WordBounds
  sym.regions.RegionResult sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry.
@@ -16,11 +16,11 @@ Definition writable e x := span (sp e-16384) 16384 x \/ span (scratch e) 25344 x
  span (output e) (Z.of_nat(count e)) x.
 
 Definition store_policy e := State.Policy (fun x =>
-  Access.within (sp e-16384) 16384 x || Access.within (scratch e) 25344 x ||
-  Access.within (output e) (Z.of_nat(count e)) x).
+  Permissions.within (sp e-16384) 16384 x || Permissions.within (scratch e) 25344 x ||
+  Permissions.within (output e) (Z.of_nat(count e)) x).
 Lemma store_policy_spec e x : State.writable (store_policy e) x=true <-> writable e x.
 Proof.
- unfold writable,span,store_policy,Access.within;cbn [State.writable].
+ unfold writable,span,store_policy,Permissions.within;cbn [State.writable].
  rewrite !orb_true_iff,!andb_true_iff,!Z.leb_le,!Z.ltb_lt. tauto.
 Qed.
 
@@ -98,8 +98,8 @@ Lemma empty e : well_formed e -> word64(sp e+8) ->
  regs s 0%nat=1 /\ regs s 4%nat=sp e+8 /\
  (forall r,In r sysv_saved ->regs s r=regs e r) /\ mem s=mem e.
 Proof.
- intros W End;unfold empty_return,caller_step,returning,stack_step,stack_top,advance_rsp,apply_stack,
-   set,set_regs,with_words;cbn [target_ip result_regs result_mem regs mem put Nat.eqb].
+ intros W End;unfold empty_return,caller_step,returning,stack_top,advance_rsp,
+   set,set_regs,with_words;cbn [regs mem put Nat.eqb].
  fold (sp e);rewrite !(word_fits (sp e)) by apply W;rewrite (word_fits _ (read_word_bound _ _ (proj2(proj2 W)))),(word_fits _ End).
  repeat split;intros r [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]];reflexivity.
 Qed.

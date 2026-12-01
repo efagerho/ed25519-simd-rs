@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.regions.MemoryGeometry.
 From Machine.core Require Import State Instr Step.
-From Machine.core.theory Require Access Basics BlockAccess Images Policy Reads RegisterCalls.
+From Machine.core.theory Require Permissions Basics BlockAccess Images Policy Reads RegisterCalls.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.Decode Require DecoderKernel ProductAccess DecoderBytes HelperBytes.
 From Ed25519Simd.VerifyBatch Require DecoderInputAccess.
@@ -32,7 +32,7 @@ Lemma constants : fits64 (DecoderInputAccess.field bias) 32 ->
  (fun s=>rip s=Bits.w64(o+176)).
 Proof.
  intros [L H];BlockAccess.decode_operands.
- Local Ltac literal := unfold Access.data_allowed;apply Access.single_span;unfold ea;
+ Local Ltac literal := unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;
    cbn [tuple disp_value];unfold DecoderInputAccess.field,DecoderBytes.address,HelperBytes.address in *;
    rewrite Basics.w64_small by lia;eapply RegionAccess.span_region with (base:=bias+HelperBytes.address+0xde0) (size:=32);
    [now left|..];unfold HelperBytes.address;lia.
@@ -56,7 +56,7 @@ Proof.
  destruct (block _ _ _ _ s u Map (constants Fit) PC I A) as [First IP].
  assert (Last:BlockAccess.operands literals writes o code 176 4 (fun _=>True)).
  { BlockAccess.decode_operands;intros;apply BlockAccess.without_reads;repeat constructor. }
- eapply (Access.run_append _ _ 5 4);[exact First|].
+ eapply (Permissions.run_append _ _ 5 4);[exact First|].
  exact (proj1 (block _ _ _ _ u t (Images.images_after _ _ _ _ _ _ RO Map A) Last IP I B)).
 Qed.
 End Return.
@@ -76,7 +76,7 @@ Local Lemma power_loads : BlockAccess.block_contract p writes o code 901 5
  (fun s=>reg s RSI=power /\ reg s RSP=sp) (fun t=>rip t=Bits.w64(bias+(DecoderBytes.address+935)) /\ reg t RSP=sp).
 Proof.
  destruct powers as [L H];BlockAccess.decode_operands.
- Local Ltac row Ptr := unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+ Local Ltac row Ptr := unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
   rewrite Ptr,Basics.w64_small by lia;eapply RegionAccess.span_region with (base:=power) (size:=320);[member|lia|lia|lia|lia].
  do 4 (apply BlockAccess.invariant_cons;[intros s [Ptr _];row Ptr|intros s t P E;BlockAccess.successful E;exact P|]).
  intros s [Ptr SP];split;[row Ptr|intros t E;BlockAccess.successful E;split;
@@ -91,7 +91,7 @@ Proof.
  assert (X:BlockAccess.executable (G.executable p) bias images) by apply BlockAccess.mapped_executable.
  destruct (BlockAccess.image_block _ _ _ _ _ _ _ _ _ _ _ _ RO X (or_introl eq_refl) Map power_loads PC (conj SI SP) Load)
    as [First [IP Top]].
- eapply Access.run_append;[exact First|].
+ eapply Permissions.run_append;[exact First|].
  exact (proj1 (RegisterCalls.balanced p writes bias images sp 1 RO X ltac:(destruct stack;cbn [Z.of_nat];lia)
    ltac:(intros;apply slot;cbn [Z.of_nat] in *;lia) _ _ _ u t square_route
    (Images.images_after _ _ _ _ _ _ RO Map Load) IP Top Body)).
@@ -112,7 +112,7 @@ Proof.
    rewrite Basics.w64_idem,Basics.w64_small by lia;lia. }
  destruct (BlockAccess.image_block _ _ _ _ _ _ _ _ _ _ _ _ RO X (or_introl eq_refl) Map Arg PC (conj Ptr SP) Lea)
    as [First [IP [R8 Top]]].
- eapply Access.run_append;[exact First|];eapply (ProductAccess.invoke bias uv sp p writes X RO product stack);
+ eapply Permissions.run_append;[exact First|];eapply (ProductAccess.invoke bias uv sp p writes X RO product stack);
  [apply uv_row|apply slot|exact product_call|ring|exact (Images.images_after _ _ _ _ _ _ RO Map Lea)|exact IP|exact R8|exact Top|exact Body].
 Qed.
 End Roots.
@@ -130,7 +130,7 @@ Proof.
  BlockAccess.decode_operands.
  Local Ltac range a n:=eapply RegionAccess.span_region with (base:=a) (size:=n);[cbn [In];tauto|lia|lia|lia|lia].
  BlockAccess.invariant_operands ltac:(intros s DI;first [solve [intros ? ? []]|
-   unfold Access.data_allowed;apply Access.single_span;unfold ea;cbn [tuple disp_value];
+   unfold Permissions.data_allowed;apply Permissions.single_span;unfold ea;cbn [tuple disp_value];
    first [rewrite DI,Basics.w64_small by lia;range point 320|
      rewrite Basics.w64_small by lia;range (bias+DecoderBytes.address+0xb88) 24]])
    ltac:(intros s t DI E;BlockAccess.successful E;exact DI).

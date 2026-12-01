@@ -77,10 +77,10 @@ Lemma written mask flags o meta out len active j idx s c : args mask meta out le
  confined (fun x=>x=out+idx) ws.
 Proof.
  intros [Ptr [Dst [Len [AX [I Count]]]]] Index J [ML MH] Flag [O U] X.
- set (loaded:=low_byte s 10 (mem s (effective s (Address 7 (Some (8%nat,1)) 0)))).
+ set (loaded:=low_byte s 10 (mem s (effective s 7 (Some (8%nat,1)) 0))).
  set (z:=Z.land (regs loaded 10%nat mod 256) (regs loaded 0%nat mod 256)).
  set (v:=low_byte loaded 10 z).
- assert (Input:effective s (Address 7 (Some (8%nat,1)) 0)=meta+Z.of_nat j).
+ assert (Input:effective s 7 (Some (8%nat,1)) 0=meta+Z.of_nat j).
  { unfold effective;cbn;rewrite Ptr,I,word_fits by (unfold word64;lia);ring. }
  assert (Low:regs v 10%nat mod 256=verdict flags mask j).
  { unfold v;rewrite low_value;unfold z;change (regs loaded 0%nat) with (regs s 0%nat).
@@ -92,10 +92,9 @@ Proof.
  { unfold next;destruct (Z.ltb_spec (Z.of_nat(S j)) (Z.of_nat active)),(Nat.ltb_spec (S j) active);try reflexivity;lia. }
  do 3 eexists;split.
  - apply (checked _ _ _ (proj1(proj2(proj2 bytes_bound)))).
-   cbn [publish follow loc cf cpu_state step option_map eval_condition regs set set_regs with_zf flag byte_step with_words put Nat.eqb low_byte].
+   cbn [publish follow loc cf cpu_state step option_map eval_condition regs set set_regs with_zf flag with_words put Nat.eqb low_byte].
    rewrite I,W,Cur,Count,Limit,<-PC;reflexivity.
- - unfold args;cbn [publish follow loc cf cpu_state step eval_condition option_map with_zf set set_regs flag regs mem
-     with_words byte_step put Nat.eqb].
+ - unfold args;cbn [publish follow loc cf cpu_state step eval_condition option_map with_zf set set_regs flag regs mem with_words put Nat.eqb].
    split;[repeat split;try assumption;try reflexivity;now rewrite AX|].
    split.
    + change (write_bytes (mem s) (word(regs s 6%nat+regs s 9%nat)) 1 (fun _=>regs v 10%nat mod 256)=

@@ -28,8 +28,7 @@ Proof.
  { unfold stack_top,r;rewrite SP,M,(word_fits (top s)) by apply W;apply (LoopSlots.link _ _ _ F). }
  assert (End:run 1 (ScalarBytes.fetch (slide+entry_pc) symbol_bytes) (State(Running 894) v (carry p))=
    Some(State(Returned r) (LinkedCalls.returning v) (carry p),[])).
- { apply (InstructionRoute.checked _ _ _ (proj2 image));cbn [ret_path follow step loc cpu_state cf caller_step stack_step
-    target_ip result_regs result_mem option_map app]. rewrite Pop,(word_fits r) by (apply read_word_bound,W);reflexivity. }
+ { apply (InstructionRoute.checked _ _ _ (proj2 image));cbn [ret_path follow step loc cpu_state cf option_map app]. rewrite Pop,(word_fits r) by (apply read_word_bound,W);reflexivity. }
  pose proof(run_append _ _ _ _ _ Rest _ _ _ End) as R.
  destruct(StoreHistory.segment_checked (fun _=>False) _ _ _ _ _ _ _ PC Code ltac:(tauto) R (Forall_nil _)) as [Fetch Hist].
  eexists;split;[exact Fetch|constructor];try reflexivity.

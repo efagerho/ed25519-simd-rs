@@ -1,7 +1,7 @@
 (* From the shared Rows subroutine entry to its caller's return address. *)
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Step.
-From Machine.core.theory Require Import Basics Reads Program Access.
+From Machine.core.theory Require Import Basics Reads Program Permissions.
 From Ed25519Simd.Sha512Challenge Require Import RowDispatch MixedRows.
 From Ed25519Simd.Sha512Challenge Require Image RowFrame RowReturn FastRows RowSelect CoreTail.
 Import ListNotations. Local Open Scope Z_scope.

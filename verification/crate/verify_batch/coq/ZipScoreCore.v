@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.RegionResult.
 From Machine.core Require State Step.
-From Machine.core.theory Require Access.
+From Machine.core.theory Require Permissions.
 From Machine Require sym.cursors.Related sym.cursors.CursorProgram.
 From Ed25519Simd.VerifyBatch Require Import Policy Audit.
 From Ed25519Simd.VerifyBatch Require LinkedCore LadderCore ScorePublishCore ScoreAccess.
@@ -38,10 +38,10 @@ Proof.
  destruct (LinkedCore.segments _ _ _ site _ _ 4 8 _ _ _ _ _ (ScoreSetup.image Zip215) After
    (ScoreTail.writes _ _ _ _ _ _ Tail) Mask Finish) as (d & Unwind & Scatter).
  exists (i+(3+(k+12)))%nat,d,scat,(State.kmasks c),prior,mask;split.
- - eapply Access.run_append;[exact Ladder|];eapply Access.run_append.
+ - eapply Permissions.run_append;[exact Ladder|];eapply Permissions.run_append.
    + eapply (ScoreAccess.guard _ _ _ _ _ _ _ _ _ site (ScoreAccess.send _ _) Ret);
        [exact (ZipResume.at_return _ _ _ _ _ Resume)|exact I|exact Send].
-   + eapply Access.run_append;[exact Test|].
+   + eapply Permissions.run_append;[exact Test|].
      eapply (ScoreAccess.guard _ _ _ _ _ _ _ _ _ site (ScoreAccess.finish _ _ P) After);
        [exact (ZipTorsion.back _ _ _ _ _ Result)| |exact Unwind].
      rewrite (Related.rd_reg _ _ _ _ (ZipTorsion.words _ _ _ _ _ Result) (proj2(proj2(proj2 After)))).

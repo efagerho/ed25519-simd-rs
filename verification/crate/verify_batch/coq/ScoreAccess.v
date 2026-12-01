@@ -4,7 +4,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
 From Machine.core Require Import Instr.
 From Machine.core Require Bits State Step.
-From Machine.core.theory Require Access Basics BlockAccess BlockWalk ImageMemory Policy Reads.
+From Machine.core.theory Require Permissions Basics BlockAccess BlockWalk ImageMemory Policy Reads.
 From Machine Require sym.regions.RegionAccess sym.cursors.CursorProgram sym.cursors.Related.
 From Machine.sym Require WalkSound.
 From Ed25519Simd.routes Require FramePointer.
@@ -18,12 +18,12 @@ Local Notation helper:=Decode.HelperBytes.address.
 Local Notation literals:=Decode.HelperBytes.symbol_bytes.
 Definition texts:=[(addr,code);(helper,literals)]++CandidateAccess.texts Equations.Zip215.
 Definition permissions bias e:=G.Permissions (BlockAccess.image_byte bias texts)
- (fun x=>Access.within (bias+helper) (Z.of_nat(length literals)) x || RegionAccess.in_regions (CandidateAccess.data e) x).
+ (fun x=>Permissions.within (bias+helper) (Z.of_nat(length literals)) x || RegionAccess.in_regions (CandidateAccess.data e) x).
 
 Lemma candidate bias e : forall n s t,G.run (CandidateAccess.permissions Equations.Zip215 bias e)
  (store_policy e) n s=Some t -> G.run (permissions bias e) (store_policy e) n s=Some t.
 Proof.
- intro n;apply Access.run_weaken_permissions.
+ intro n;apply Permissions.run_weaken_permissions.
  - intros x F;change (BlockAccess.image_byte bias texts x=true);unfold texts,BlockAccess.image_byte;rewrite existsb_app;apply orb_true_iff;right;exact F.
  - intros x H;apply orb_true_iff;right;exact H.
 Qed.
@@ -34,20 +34,20 @@ Variables (bias parent:Z) (e:cpu) (caller p:cursor) (ks:nat->nat->bool) (s:State
 Hypothesis called:ZipTorsionCall.called bias parent e caller p.
 Hypothesis cur:CursorProgram.at_cursor e (writable e) p ks s.
 Local Lemma literal x: BlockAccess.image_byte (bias+helper) [(0,literals)] x=true ->
- Access.within (bias+helper) (Z.of_nat(length literals)) x=true.
+ Permissions.within (bias+helper) (Z.of_nat(length literals)) x=true.
 Proof.
  intro R;apply existsb_exists in R as [[a bs] [[Eq|[]] R]];injection Eq as <- <-.
- apply Access.within_spec;apply ImageMemory.inside in R;lia.
+ apply Permissions.within_spec;apply ImageMemory.inside in R;lia.
 Qed.
 Lemma torsion n t: G.run (ZipTorsion.permissions bias s) (store_policy e) n s=Some t ->
  G.run (permissions bias e) (store_policy e) n s=Some t.
 Proof.
- apply Access.run_weaken_permissions.
- - intros x H;eapply BlockAccess.image_member;[right;left;reflexivity|];now apply Access.within_spec,literal.
+ apply Permissions.run_weaken_permissions.
+ - intros x H;eapply BlockAccess.image_member;[right;left;reflexivity|];now apply Permissions.within_spec,literal.
  - intros x Read;change (WalkSound.readable s (bias+helper) [(0,literals)] (fun _=>20%nat) 1032 x=true) in Read.
    unfold WalkSound.readable in Read;repeat rewrite orb_true_iff in Read;apply orb_true_iff.
    destruct Read as [[[Lit|Stack]|R]|P];[left;apply literal,Lit|right..].
-   all: apply Access.within_spec in Stack || apply Access.within_spec in R || apply Access.within_spec in P.
+   all: apply Permissions.within_spec in Stack || apply Permissions.within_spec in R || apply Permissions.within_spec in P.
    all: pose proof cur as [_ [W [_ Rel]]];unfold WalkSound.top in *;rewrite (Related.rd_reg _ _ _ _ W Rel) in *.
    + change (regs(machine p) 4%nat-1032<=x<regs(machine p) 4%nat-1032+(1032+8)) in Stack.
      rewrite (ZipTorsionCall.stack _ _ _ _ _ called) in Stack;apply RegionAccess.byte_region with (base:=sp e-16384) (size:=16384);
@@ -82,7 +82,7 @@ Lemma send : guards 51 3 (fun _=>True).
 Proof. BlockAccess.decode_operands;intros;apply BlockAccess.without_reads;repeat constructor. Qed.
 Lemma stack_span a n : placement e -> sp e-16384<=a -> a+Z.of_nat n<=sp e -> G.span_ok (G.readable perm) a n=true.
 Proof.
- intros Place Lo Hi;eapply Access.span_weaken;[|exact (CandidateAccess.stack_span Equations.Zip215 bias e _ _ Place Lo Hi)].
+ intros Place Lo Hi;eapply Permissions.span_weaken;[|exact (CandidateAccess.stack_span Equations.Zip215 bias e _ _ Place Lo Hi)].
  intros x H;apply orb_true_iff;right;exact H.
 Qed.
 
@@ -117,7 +117,7 @@ Qed.
 Lemma zip_entry bias e n s t : G.run (entry_permissions Equations.Zip215 bias) (store_policy e) n s=Some t ->
  G.run (permissions bias e) (store_policy e) n s=Some t.
 Proof.
- apply Access.run_weaken_permissions;[|discriminate].
+ apply Permissions.run_weaken_permissions;[|discriminate].
  intros x H;apply existsb_exists in H as [[a bs] [[Eq|[]] X]];injection Eq as <- <-.
  apply ImageMemory.inside in X;eapply BlockAccess.image_member;[left;reflexivity|cbn [ScoreSetup.callee ScoreSetup.code];lia].
 Qed.

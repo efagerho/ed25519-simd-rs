@@ -97,20 +97,20 @@ Lemma linked pc code ro : S.image pc ro=Some code -> forall slide e c carry ks,
  well_formed e -> related e carry ks c -> C.loaded c (slide+pc) code -> rip c=w64(slide+pc) ->
  let result:=S.run pc (Z.of_nat(length code)) ro slide e (fun j k=>ks k j) in
  exists n t,Guard.run (access e (slide+pc) code (slide+ro)) (output_policy e) n c=Some t /\ rip t=fst result /\
- related (snd result) carry (fun k j=>MaskedWords.mask (S.lanes ro slide e (fun j k=>ks k j) j) k) t.
+ related (snd result) carry (fun k j=>MaskedWords.mask (S.lanes pc ro slide e (fun j k=>ks k j) j) k) t.
 Proof.
  intros Image slide e c carry ks Place W Rel Map At result.
  destruct (code_fits _ _ _ _ Place) as [Bounds Apart].
  destruct (entry_checked _ _ _ Image slide e carry ks c W Rel Map Place At)
    as [mid [u [Prefix [Mem [PC [Words [U E]]]]]]].
  set (start:=slide+compare_pc pc+Z.of_nat(length mid)).
- set (prep:=S.prepared ro slide e (fun j k=>ks k j)) in *.
+ set (prep:=S.prepared pc ro slide e (fun j k=>ks k j)) in *.
  set (p:=output_policy e). set (endpc:=start+Z.of_nat(length stores)).
  change (rip u=w64 start) in PC. change (code=S.load_bytes++mid++stores++epilogue) in E.
  assert (Suffix:C.loaded u start (stores++epilogue)).
  { subst code. pose proof (C.loaded_suffix _ _ _ _ (C.loaded_suffix _ _ _ _ Map)) as L.
    replace start with (slide+pc+Z.of_nat(length S.load_bytes)+Z.of_nat(length mid)) by (unfold start,compare_pc;ring).
-   intros i I;unfold State.byte;rewrite Mem;apply L,I. }
+   intros i I;rewrite Mem;apply L,I. }
  assert (Digits:C.loaded u start stores).
  { intros i I;rewrite Suffix by (rewrite length_app;lia);now rewrite app_nth1. }
  destruct Bounds as [Lo Hi]. rewrite E,!length_app,!Nat2Z.inj_add in Hi,Apart.
@@ -144,23 +144,23 @@ Proof.
      unfold endpc,stores;lia.
    - intros x H;change (false=true) in H;discriminate. }
  assert (Tail:C.loaded v endpc epilogue).
- { intros i I;unfold State.byte;rewrite (run_confined _ _ _ _ RawPack).
+ { intros i I;rewrite (run_confined _ _ _ _ RawPack).
    - exact (C.loaded_suffix _ _ _ _ Suffix i I).
    - apply andb_false_iff. change (i<8)%nat in I.
      specialize (NoCode (endpc+Z.of_nat i) ltac:(unfold endpc;lia)).
      change (~(regs e 7%nat<=endpc+Z.of_nat i<regs e 7%nat+512)) in NoCode.
      destruct (Z_lt_ge_dec (endpc+Z.of_nat i) (regs e 7%nat));[left;apply Z.leb_gt|right;apply Z.ltb_ge];lia. }
- set (ms:=fun j=>MaskedWords.mask (S.lanes ro slide e (fun j k=>ks k j) j) S.result_mask).
+ set (ms:=fun j=>MaskedWords.mask (S.lanes pc ro slide e (fun j k=>ks k j) j) S.result_mask).
  destruct (finish rows carry (kbit u) v perm p endpc ms
    (PackedSim.execute_words false 8 Radix16Output.write_digits prep ltac:(vm_compute;reflexivity) WP)
-   V ltac:(intros j J;unfold kbit;rewrite K;exact (MaskedWordsSim.mask_value _ _ Words S.result_mask j ltac:(lia)))
+   V ltac:(intros j J;rewrite K;exact (MaskedWordsSim.mask_value _ _ Words S.result_mask j ltac:(lia)))
    Tail ltac:(change (0<=endpc /\ endpc+8<=2^64);unfold endpc in *;lia) AtV
    ltac:(intros;apply Text;unfold endpc in *;lia)
    ltac:(change (Guard.span_ok (Guard.readable perm) (regs e 4%nat) 8=true);
      eapply (GuardFacts.span_weaken (GuardFacts.within (regs e 4%nat) 8));
      [intros x OK;unfold perm,access;cbn [Guard.readable];now rewrite OK,Bool.orb_true_r|
       destruct (proj1(ret_fits _ _ _ _ Place));apply GuardFacts.span_within;lia])) as [t [End [IP T]]].
- assert (Body:well_formed (S.body ro slide e (fun j k=>ks k j))).
+ assert (Body:well_formed (S.body pc ro slide e (fun j k=>ks k j))).
  { apply (PackedSim.execute_words false);[reflexivity|apply set_wf].
    - exact (PackedSim.execute_words false 8 Radix16Output.write_digits prep ltac:(vm_compute;reflexivity) WP).
    - change (word64 (S.mask16 ms)).
@@ -173,17 +173,17 @@ Proof.
        intros k j;rewrite Masks;destruct (Nat.ltb_spec j 64) as [J|J];[|reflexivity].
        exact (MaskedWordsSim.mask_value _ _ Words k j J). }
    unfold result,S.run.
-   change (rip t=w64(read_word (LinkedCalls.mem (S.body ro slide e (fun j k=>ks k j)))
-     (w64(regs (S.body ro slide e (fun j k=>ks k j)) 4%nat)))).
+   change (rip t=w64(read_word (LinkedCalls.mem (S.body pc ro slide e (fun j k=>ks k j)))
+     (w64(regs (S.body pc ro slide e (fun j k=>ks k j)) 4%nat)))).
    rewrite (w64_small _ (proj1 Body 4%nat));exact IP.
 Qed.
 
 From Curve25519 Require Scalar.
 From Ed25519Simd.SignatureScalar Require Execution Arithmetic.
-Theorem functional pc code ro literal :
+Theorem functional_related pc code ro literal :
  S.image pc ro=Some code -> length literal=32%nat /\ Execution.literal_word literal 0=Arithmetic.l0 /\
  Execution.literal_word literal 8=Arithmetic.l1 /\ Execution.literal_word literal 24=Arithmetic.l3 ->
- core_return_spec pc code ro literal.
+ related_return_spec pc code ro literal.
 Proof.
  intros Image Constants slide e c carry ks Place W Order R Map PC.
  set (incoming:=fun j k=>ks k j).
@@ -206,4 +206,16 @@ Proof.
    specialize (Lanes j J). rewrite (rd_reg _ _ _ _ W R).
    replace (map _ (seq 0 64)) with (digits out (regs e 7%nat) j);[exact Lanes|].
    unfold digits;apply map_ext;intro k;now rewrite Mem.
+Qed.
+
+(* The public form: the symbolic CPU is the view of the caller's core state,
+   which is well formed and related to it by construction. *)
+Theorem functional pc code ro literal :
+ S.image pc ro=Some code -> length literal=32%nat /\ Execution.literal_word literal 0=Arithmetic.l0 /\
+ Execution.literal_word literal 8=Arithmetic.l1 /\ Execution.literal_word literal 24=Arithmetic.l3 ->
+ core_return_spec pc code ro literal.
+Proof.
+ intros Image Constants slide c e Place Order Map PC.
+ exact (functional_related pc code ro literal Image Constants slide e c (State.cf c) (State.kmasks c)
+   Place (StateView.words c) Order (StateView.represents c) Map PC).
 Qed.

@@ -29,7 +29,8 @@ Lemma transfer_events l c next e last es :
  data_effects es = [] /\ fold_left update_slots es (return_memory c) = return_memory last /\
  stack_reads (return_memory c) es.
 Proof.
- destruct e; cbn [transfer_recorded]; repeat match goal with
+ intro T. pose proof (transfer_exit_shape _ _ _ _ _ T) as S. revert T.
+ destruct S; cbn [transfer_recorded]; repeat match goal with
  | |- context [match ?v with _ => _ end] => destruct v eqn:?
  end; intro H; try discriminate; inversion H; subst; cbn; intuition.
 Qed.

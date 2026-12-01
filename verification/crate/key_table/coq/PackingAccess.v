@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require State Bits.
-From Machine.core.theory Require Access BlockAccess Images.
+From Machine.core.theory Require Permissions BlockAccess Images.
 From Machine Require sym.cursors.CursorProgram sym.regions.RegionAccess.
 From Ed25519Simd.routes Require PackedStores.
 From Ed25519Simd.KeyTable Require Import CallLayout.
@@ -33,7 +33,7 @@ Proof.
    destruct (proj1(symbols _ _ _ (site_images Site) _ _ builder_in)) as [L H].
    change (bias+origin+2280<=2^64) in H;BlockAccess.decode_operands.
    Local Ltac bound:=cbv [base origin ObjectBytes.address Z.of_nat] in *;lia.
-   do 3 (apply BlockAccess.invariant_cons;[intros s _;unfold Access.data_allowed;apply Access.single_span;
+   do 3 (apply BlockAccess.invariant_cons;[intros s _;unfold Permissions.data_allowed;apply Permissions.single_span;
      unfold Step.ea;rewrite Basics.w64_small by bound;
      apply RegionAccess.span_region with (base:=o+2048)(size:=232);[do 3 right;now left|bound|bound|bound|bound]|
      intros;exact I|]).

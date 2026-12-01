@@ -3,7 +3,7 @@
 From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
 From Machine.core Require State.
-From Machine.core.theory Require Access Images.
+From Machine.core.theory Require Permissions Images.
 From Machine Require sym.cursors.CursorProgram sym.cursors.Related.
 From Ed25519Simd.routes Require VectorProcedure.
 From Ed25519Simd.Decode Require ProductAccess DecoderBytes HelperBytes.
@@ -94,7 +94,7 @@ Qed.
 
 Theorem finish sig p ks r s : DecoderFinish.entry sig pol bias e p -> FinishTrace.execute bias p ks=Some r ->
  FinishTrace.post sig pol bias e p r -> atc p ks s ->
- exists t,G.run (Access.join (Access.join (DecoderRootCore.permissions pol bias e sig)
+ exists t,G.run (Permissions.join (Permissions.join (DecoderRootCore.permissions pol bias e sig)
   (DecoderRootAccess.comparisons bias (BatchDecode.point e sig))) (permissions sig)) policy
  ((DecoderRootAccess.test_ticks+19)+DecoderCoordinateAccess.ticks) s=Some t /\ atc (FinishTrace.returned r) (FinishTrace.masks r) t.
 Proof.
@@ -105,6 +105,6 @@ Proof.
  pose proof (proj2(FinishTrace.validity_position _ _ _ _ _ _ Facts)) as ValidPaid.
  destruct (DecoderRootCore.decision _ _ _ site sig _ _ _ _ _ Decision ValidPaid PC Ptr TestAt) as (v & Middle & Valid).
  destruct (from_validity sig p ks r v Entry Run Facts Valid) as (t & Last & End).
- exists t;split;[eapply Access.run_join;[eapply Access.run_join;eassumption|exact Last]|exact End].
+ exists t;split;[eapply Permissions.run_join;[eapply Permissions.run_join;eassumption|exact Last]|exact End].
 Qed.
 End Finish.

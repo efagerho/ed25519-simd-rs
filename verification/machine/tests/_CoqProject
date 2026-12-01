@@ -22,3 +22,4 @@ BlockWalk.v
 CoreProbes.v
 Access.v
 ControlFlow.v
+Differential.v

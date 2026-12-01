@@ -29,7 +29,7 @@ Lemma leaf_read slide s pad : 0<=pad<=64 -> forall x,
  RegionAccess.G.readable (LA.permissions slide (base_of s-1344) pad (regs s 7%nat) (base_of s)) x=true ->
  RegionAccess.G.readable (permissions slide s) x=true.
 Proof.
- intros Pad x Read;apply existsb_exists in Read as [[a n] [Member X]];apply Access.within_spec in X.
+ intros Pad x Read;apply existsb_exists in Read as [[a n] [Member X]];apply Permissions.within_spec in X.
  destruct Member as [Eq|[Eq|[Eq|[]]]];injection Eq as <- <-.
  - eapply RegionAccess.byte_region;[right;left;reflexivity|exact X].
  - eapply RegionAccess.byte_region;[left;reflexivity|];unfold base_of,staging,pad_of in X;

@@ -78,11 +78,16 @@ jobs:
           backend=xed
           if grep -qw avx512ifma /proc/cpuinfo && grep -qw avx512dq /proc/cpuinfo && grep -qw avx512bw /proc/cpuinfo && grep -qw avx512f /proc/cpuinfo; then
             backend=all
-          else
-            echo "Native comparison skipped on this runner (requires AVX-512F/BW/DQ/IFMA)."
           fi
           make -f .github/verification.mk -j4 --keep-going --output-sync=target verify \
             RELEASE_ELF="$release_elf" MACHINE_BACKEND="$backend"
+          # The proofs and the XED checks above ran on any runner. The model's
+          # instruction semantics are compared with a CPU only by the native
+          # backend, so a run without it must not pass.
+          if [ "$backend" != all ]; then
+            echo "::error::No hardware comparison ran: this runner lacks AVX-512F/BW/DQ/IFMA. Re-run on a runner that has them."
+            exit 1
+          fi
 
       - name: Retain conformance reports, inputs, and release proof evidence
         if: always()

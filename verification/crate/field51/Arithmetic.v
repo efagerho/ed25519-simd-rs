@@ -1,7 +1,7 @@
 From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia Ring Znumtheory.
 From ProofArithmetic Require Import Interval Polynomial.
-From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace sym.masks.CircuitFacts.
+From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace sym.masks.LowerVector.
 From Curve25519 Require Import Field Radix51 Radix51Zero.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -32,8 +32,8 @@ Proof.
  intros Form R L. pose proof(R 0%nat) as A;pose proof(R 1%nat) as B;pose proof(R 2%nat) as D.
  destruct g; cbn [formula] in Form; try discriminate.
  all: try (injection Form as <-; cbn [shape triple] in A,B,D;
-  cbn [denote val]; unfold Bits.vpaddq,Bits.vpsubq,Bits.vpmullq,Bits.low64;
-  rewrite Z.land_ones by lia; change (2^64) with W;
+  cbn [denote val]; unfold Bits.vpaddq,Bits.vpsubq,Bits.vpmullq,Bits.w64;
+  rewrite ?Z.land_ones by lia; change (2^64) with W;
   rewrite <-A,<-B; first [apply Zplus_mod | apply Zmult_mod |
     replace (r 0%nat + -1*r 1%nat) with (r 0%nat-r 1%nat) by ring; apply Zminus_mod]).
  - destruct b; try discriminate. destruct (n=?radix-1) eqn:E; try discriminate.
@@ -49,7 +49,7 @@ Proof.
    apply Z.mod_small. pose proof (Z.mod_pos_bound (r 0%nat) W ltac:(unfold W;lia)).
    assert (0<2^Z.of_nat n) by (apply Z.pow_pos_nonneg;lia).
    split; [apply Z.div_pos;lia|apply Z.div_lt_upper_bound;nia].
- - injection Form as <-. cbn [shape triple] in A,B,D. cbn [denote]. unfold Bits.madd52,Bits.low64.
+ - injection Form as <-. cbn [shape triple] in A,B,D. cbn [denote]. unfold Bits.madd52,Bits.w64.
    rewrite <-A,<-B,<-D. repeat rewrite Z.land_ones by lia.
    change (2^52) with split. rewrite !split_word.
    destruct high; cbn [val]; try rewrite Z.shiftr_div_pow2 by lia;
