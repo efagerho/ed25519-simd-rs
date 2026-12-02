@@ -2,7 +2,7 @@
 
    The state is inside preparation after the scalar call returned an empty
    mask (offset 65), or after the decoder rejected every remaining lane
-   (offset 258). One checked run unwinds preparation, clears the scatter
+   (offset 254). One checked run unwinds preparation, clears the scatter
    lanes, writes zero at each live output index and continues with the next
    window or returns to Rust. *)
 From Coq Require Import List ZArith Bool Lia.
@@ -30,7 +30,7 @@ Definition readable e x := Permissions.within (Rows.frame e-48) 48 x ||
  Permissions.within (Rows.frame e+856) 80 x || Permissions.within (Rows.frame e+960) 48 x.
 Definition permissions (_:Equations.policy) bias pc text e :=
  G.Permissions (BlockAccess.image_byte bias (texts pc text)) (readable e).
-Definition entry (decoded:bool) := if decoded then 258 else 65.
+Definition entry (decoded:bool) := if decoded then 254 else 65.
 
 Ltac loads := repeat match goal with
  | |- context [ByteRanges.read_word (byte ?s) ?a] => change (ByteRanges.read_word (byte s) a) with (load 8 s a) end.
@@ -164,7 +164,7 @@ Proof.
  { intros j J;pose proof (BatchWindow.total e live);unfold n,BatchWindow.active in J;lia. }
  assert (InRange:forall j,(j<n)%nat -> 0<=BatchWindow.index e j<reg e RSI).
  { intros j J;rewrite Pos by exact J;rewrite <-Count;pose proof (proj1 idx _ (Live j J));lia. }
- assert (ScatterAt:rip t2=w64(bias+ScatterBytes.address)) by (rewrite IP2;f_equal;change (VerifyBatch.Image.offset VerifyBatch.Image.Continue) with 574;ring).
+ assert (ScatterAt:rip t2=w64(bias+ScatterBytes.address)) by (rewrite IP2;f_equal;change (VerifyBatch.Image.offset VerifyBatch.Image.Continue) with 570;ring).
  assert (MetaCount:ScatterNative.count t2 (f+856)=Z.of_nat n).
  { unfold ScatterNative.count;replace (f+856+72) with (f+928) by ring;unfold n;rewrite <-(proj1 Meta);loads;apply load_ext;intros k K.
    rewrite Mem2 by lia;rewrite Mem1;reflexivity. }

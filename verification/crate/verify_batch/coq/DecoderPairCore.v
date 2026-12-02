@@ -1,5 +1,5 @@
 (* The phases of both coordinate finishes and the decoder's return, and the
-   caller's six mask instructions, which read no data. *)
+   caller's five mask instructions, which leave data memory unchanged. *)
 From Coq Require Import List ZArith.
 From Machine.core.theory Require Permissions BlockAccess.
 From Ed25519Simd.Decode Require DecoderBytes ProductAccess.

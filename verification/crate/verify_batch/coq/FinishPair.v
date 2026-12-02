@@ -1,5 +1,5 @@
 (* From the decoder's CALL of the key finish (decoder offset 185): both
-   coordinate finishes, the decoder's epilogue and the caller's six mask
+   coordinate finishes, the decoder's epilogue and the caller's five mask
    instructions (common+142), in one checked run on core states. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
@@ -26,10 +26,10 @@ Definition key_call:=Eval vm_compute in block code 185 1.
 Definition glue_test:=Eval vm_compute in block code 190 2.
 Definition glue_args:=Eval vm_compute in block code 196 5.
 Definition epilogue:=Eval vm_compute in block code 222 10.
-Definition branch:=Eval vm_compute in block CommonBytes.symbol_bytes 142 6.
+Definition branch:=Eval vm_compute in block CommonBytes.symbol_bytes 142 5.
 Lemma blocks : decode_block 1 [(0,code)] 185=Some key_call /\
  (decode_block 2 [(0,code)] 190=Some glue_test /\ decode_block 5 [(0,code)] 196=Some glue_args) /\
- decode_block 10 [(0,code)] 222=Some epilogue /\ decode_block 6 [(0,CommonBytes.symbol_bytes)] 142=Some branch.
+ decode_block 10 [(0,code)] 222=Some epilogue /\ decode_block 5 [(0,CommonBytes.symbol_bytes)] 142=Some branch.
 Proof. vm_compute;repeat split. Qed.
 
 Section Decoder.
@@ -102,14 +102,13 @@ Hypotheses (fit:0<=oc /\ oc+Z.of_nat(length cbs)<=2^64)
 Local Notation next:=EligibleLanes.next.
 Lemma land_byte a b : 0<=b<256 -> 0<=Z.land a b<256.
 Proof. intro B;rewrite <-(Z.mod_small b (2^8) B),<-Z.land_ones,Z.land_assoc,Z.land_ones by lia;apply Z.mod_pos_bound;lia. Qed.
-Lemma branch_masks c f key sig scalar : loaded c oc cbs -> rip c=w64(oc+142) ->
- 0<=f /\ f+80<2^64 -> (forall x,f+72<=x<f+73 -> writable pol x=true) ->
- reg c RAX=256*sig+key -> 0<=key<256 -> 0<=sig<256 -> reg c R13=f -> reg c R14=scalar -> 0<=scalar<2^32 ->
- exists t,G.run perm pol 6 c=Some t /\ rip t=w64(oc+next (Z.land (Z.land scalar key) sig)) /\
- reg t R14=Z.land (Z.land scalar key) sig /\ reg t R15=key /\ reg t RAX=sig /\ byte t (f+72)=sig /\
- (forall x,x<>f+72 -> byte t x=byte c x) /\ (forall r,r<>RAX -> r<>R14 -> r<>R15 -> reg t r=reg c r).
+Lemma branch_masks c key sig scalar : loaded c oc cbs -> rip c=w64(oc+142) ->
+ reg c RAX=256*sig+key -> 0<=key<256 -> 0<=sig<256 -> reg c R14=scalar -> 0<=scalar<2^32 ->
+ exists t,G.run perm pol 5 c=Some t /\ rip t=w64(oc+next (Z.land (Z.land scalar key) sig)) /\
+ reg t R14=Z.land (Z.land scalar key) sig /\ reg t R15=key /\ reg t RAX=sig /\
+ (forall x,byte t x=byte c x) /\ (forall r,r<>RAX -> r<>R14 -> r<>R15 -> reg t r=reg c r).
 Proof.
- intros Map PC Fr Wr AX K S R13 R14 Sc.
+ intros Map PC AX K S R14 Sc.
  assert (Low:(256*sig+key) mod 256=key) by (replace (256*sig+key) with (key+sig*256) by ring;rewrite Z.mod_add,Z.mod_small;lia).
  assert (High:Z.shiftr (256*sig+key) 8 mod 2^32=sig).
  { rewrite Z.shiftr_div_pow2 by lia;change (2^8) with 256;replace (256*sig+key) with (key+sig*256) by ring.
@@ -474,10 +473,10 @@ Proof.
  assert (R13_5':reg s5 R13=Rows.frame e+768).
  { rewrite R13_5;replace (T-8-24) with (T-32) by ring;rewrite LT by lia;rewrite S32;exact (ScalarReturn.prepared _ _ _ _ R). }
  assert (R14_5':reg s5 R14=reg c RAX) by (rewrite R14_5;replace (T-8-32) with (T-40) by ring;rewrite LT by lia;exact S40).
- destruct (branch_masks (DecoderPairCore.branch_permissions bias) policy oc FitC ROC CX s5 (Rows.frame e+768)
-   (reg s2 RAX) (reg s4 RAX) (reg c RAX) MapC5 PC5' ltac:(lia) ltac:(intros x X;apply WS;lia) AX5' AX2 AX4 R13_5' R14_5'
-   ltac:(lia)) as (u & X6 & PC6 & R14_6 & R15_6 & AX6 & By6 & B6 & G6).
- exists (1+(n2+(7+(n4+(10+6)))))%nat,u;split.
+ destruct (branch_masks (DecoderPairCore.branch_permissions bias) policy oc FitC ROC CX s5
+   (reg s2 RAX) (reg s4 RAX) (reg c RAX) MapC5 PC5' AX5' AX2 AX4 R14_5'
+   ltac:(lia)) as (u & X6 & PC6 & R14_6 & R15_6 & AX6 & B6 & G6).
+ exists (1+(n2+(7+(n4+(10+5)))))%nat,u;split.
  { eapply Permissions.run_append;[eapply Permissions.run_member;[|exact X1];cbn [phases In];tauto|].
    eapply Permissions.run_append;[eapply Permissions.run_member;[|exact X2];cbn [phases In];tauto|].
    eapply Permissions.run_append;[eapply Permissions.run_member;[|exact X3];cbn [phases In];tauto|].
@@ -487,8 +486,8 @@ Proof.
  (* bytes *)
  assert (BK:forall x,pk<=x<pk+1280 -> byte u x=byte s2 x) by (intros x X;rewrite B6,B5,B4,B3 by lia;reflexivity).
  assert (BS:forall x,ps<=x<ps+1280 -> byte u x=byte s4 x) by (intros x X;rewrite B6,B5 by lia;reflexivity).
- assert (BU:forall x,~(pk<=x<pk+1280) -> ~(ps<=x<ps+1280) -> ~(F-32<=x<F) -> x<>Rows.frame e+840 -> byte u x=byte s x)
-   by (intros x Y1 Y2 Y3 Y4;rewrite B6,B5,B4,B3,B2,B1 by lia;reflexivity).
+ assert (BU:forall x,~(pk<=x<pk+1280) -> ~(ps<=x<ps+1280) -> ~(F-32<=x<F) -> byte u x=byte s x)
+   by (intros x Y1 Y2 Y3;rewrite B6,B5,B4,B3,B2,B1 by lia;reflexivity).
  assert (SK:forall k j i,(k<4)%nat -> (j<8)%nat -> (i<5)%nat -> FinishNative.slot pk u k j i=FinishNative.slot pk s2 k j i)
    by (intros k j i K J I;unfold FinishNative.slot;apply load_ext;intros m Mm;apply BK;lia).
  assert (SS:forall k j i,(k<4)%nat -> (j<8)%nat -> (i<5)%nat -> FinishNative.slot ps u k j i=FinishNative.slot ps s4 k j i)
@@ -508,15 +507,12 @@ Proof.
  assert (Bit:forall j,(j<8)%nat -> Z.testbit (reg u R14) (Z.of_nat j)=true <-> EligibleLanes.candidate e j).
  { intros j J;rewrite R14_6,!Z.land_spec,!Bool.andb_true_iff,(ScalarReturn.scalar_bits _ _ _ _ R j J),(KB j J),(SB j J).
    unfold EligibleLanes.candidate;tauto. }
- assert (Sig840:Rows.frame e+840=Rows.frame e+768+72) by ring.
  constructor.
  - rewrite R14_6;exact PC6.
  - rewrite R14_6;exact MB.
  - exact Bit.
  - rewrite R14_6 in Bit|-*;rewrite (live_byte _ MB).
    split;intros (j & J & H);exists j;split;try exact J;apply (Bit j J);exact H.
- - rewrite Sig840,By6,AX6;reflexivity.
- - intros j J;rewrite Sig840,By6;exact (SB j J).
  - intros j J;rewrite R15_6;exact (KB j J).
  - rewrite G6 by discriminate;rewrite BP5;rewrite LT by lia;exact S8.
  - rewrite G6 by discriminate;rewrite BX5;replace (T-8-8) with (T-16) by ring;rewrite LT by lia;rewrite S16.

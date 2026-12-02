@@ -85,7 +85,7 @@ Definition table_memory p incoming := KeyTable.Audit.table_view incoming Ed25519
 Definition table_bytes p incoming :=
  write_bytes (table_memory p incoming) (selected p) 64 (vector_byte(selected_ptr p (decoded p))).
 Definition layout p := fits64 (scratch p) 25344 /\ word64(identity_ptr p) /\
- disjoint (selected p) 80 (scratch p) 25344.
+ disjoint (selected p) 72 (scratch p) 25344.
 (* Row [i] of entry [d] in the table that the ladder reads through pointer [j]. *)
 Definition selected_row p incoming j d (i:nat) := let m:=table_bytes p incoming in
  read_word m (read_word m (selected p+8*Z.of_nat j)+160*(8+d)+8*Z.of_nat i).

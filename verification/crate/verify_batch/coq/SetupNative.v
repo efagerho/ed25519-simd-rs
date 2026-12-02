@@ -223,7 +223,7 @@ Proof.
  intros M PC DI C;destruct (decoder c M) as [Map Fit];destruct (M _ _ (or_intror (or_introl eq_refl))) as [Help HFit].
  pose proof (mapped setting eq_refl) as X;pose proof code_length as Len.
  assert (HLen:Z.of_nat(length HelperBytes.symbol_bytes)=3656) by reflexivity.
- assert (Hd:h=d-21024) by reflexivity.
+ let displacement:=eval vm_compute in (d-h) in assert (Hd:h=d-displacement) by reflexivity.
  assert (R1:forall x,bias+h+0xe18<=x<bias+h+0xe20 -> G.readable setting x=true).
  { intros x Hx;apply RegionAccess.byte_region with (base:=bias+h+0xe18) (size:=8);[now left|lia]. }
  assert (R2:forall x,o+0xb80<=x<o+0xb88 -> G.readable setting x=true).
@@ -235,7 +235,8 @@ Proof.
    | |- _ => intros;sym_eval;reflexivity end).
  intros j J i I.
  assert (L1:load 8 c (o+2944)=1) by (rewrite (literal _ _ _ _ Map) by lia;vm_compute;reflexivity).
- assert (L2:load 8 c (o+ -17416)=121666) by (replace (o+ -17416) with (bias+h+0xe18) by (rewrite Hd;ring);
+ let offset:=eval vm_compute in (h+0xe18-d) in
+ assert (L2:load 8 c (o+offset)=121666) by (replace (o+offset) with (bias+h+0xe18) by (rewrite Hd;ring);
    rewrite (literal _ _ _ _ Help) by lia;vm_compute;reflexivity).
  assert (C0:lane c 28 j=19) by exact (C j 0%nat ltac:(lia)).
  assert (C1:lane c 29 j=radix-1) by exact (C j 1%nat ltac:(lia)).

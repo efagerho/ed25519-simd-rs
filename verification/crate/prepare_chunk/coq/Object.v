@@ -31,18 +31,13 @@ Proof.
    set (m:=metadata p tables s).
    split;[intros;apply staged_bytes;assumption|].
    split;[intros;apply Lanes,J|].
-   assert (R:m (selected p+72)=Lanes.octet (decoded p) 1).
-   { unfold m,metadata;rewrite write_outside by (unfold flags_offset;lia).
-     replace (selected p+72) with ((selected p+r_mask_offset)+0) by (unfold r_mask_offset;ring).
-     rewrite write_at by lia;reflexivity. }
-   split;[now rewrite R|].
    assert (F:m (selected p+64+Z.of_nat j)=Z.b2z(final_flag s (decoded p) j)).
    { unfold m,metadata;unfold flags_offset;rewrite write_at by lia;now rewrite Nat2Z.id. }
    rewrite F;split.
    + rewrite <-(Flags _ J);exact (byte_one _).
    + split;[destruct(final_flag _ _ _);auto|].
      transitivity (read_word tables (selected p+8*Z.of_nat j)).
-     * apply Basics.read_le_ext;intros k K;unfold m,metadata;rewrite !write_outside by (unfold flags_offset,r_mask_offset;lia);reflexivity.
+     * apply Basics.read_le_ext;intros k K;unfold m,metadata;rewrite !write_outside by (unfold flags_offset;lia);reflexivity.
      * unfold tables;rewrite pointer_value by assumption;unfold selected_ptr.
        unfold returned_bit,key_mask.
        destruct(bit _ _);[unfold table_offset,table_stride,tables_offset;ring|reflexivity].

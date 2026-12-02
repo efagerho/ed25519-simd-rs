@@ -43,7 +43,7 @@ Hypotheses (fit:0<=o /\ o+Z.of_nat(length text)<=2^64)
  (ptr_ro:forall j sig x,(j<8)%nat -> ptr j sig<=x<ptr j sig+32 -> writable pol x=false)
  (table_apart:table+128<=scratch \/ scratch+512<=table) (slot_apart:scratch+512<=stack-8 \/ stack<=scratch).
 
-Local Lemma text_length : Z.of_nat (length text)=290.
+Local Lemma text_length : Z.of_nat (length text)=286.
 Proof. reflexivity. Qed.
 Local Lemma fetch j : (j<length text)%nat -> G.executable perm (o+Z.of_nat j)=true.
 Proof. intro J;apply Permissions.within_spec;unfold PrepareCopies.common;lia. Qed.

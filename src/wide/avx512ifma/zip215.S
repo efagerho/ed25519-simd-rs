@@ -68,7 +68,7 @@ ed25519_simd_zip215_scatter:
 .popsection
 
 .pushsection .text.ed25519_simd_zip215_decoded,"ax",@progbits
-// (Inputs, decoded affine R, R-valid mask, lane metadata, output, length).
+// (Inputs, decoded affine R, lane metadata with S/A/R eligibility, output, length).
 .p2align 4
 .globl ed25519_simd_zip215_decoded
 .hidden ed25519_simd_zip215_decoded
@@ -77,32 +77,28 @@ ed25519_simd_zip215_decoded:
     push rbp
     mov rbp, rsp
     push rbx
-    push r12
     push r13
     push r14
     push r15
     and rsp, -64
     sub rsp, 1280
     mov rbx, rsi
-    movzx r12d, dl
-    mov r13, rcx
-    mov r14, r8
-    mov r15, r9
+    mov r13, rdx
+    mov r14, rcx
+    mov r15, r8
     mov rsi, rdi
     mov rdi, rsp
     call ed25519_simd_zip215_candidate
     mov rdi, rsp
     mov rsi, rbx
     call ed25519_simd_check_8_torsion_ifma
-    and eax, r12d
     mov rdi, r13
     mov rsi, r14
     mov rdx, r15
-    lea rsp, [rbp - 40]
+    lea rsp, [rbp - 32]
     pop r15
     pop r14
     pop r13
-    pop r12
     pop rbx
     pop rbp
     jmp ed25519_simd_zip215_scatter

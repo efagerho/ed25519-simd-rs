@@ -38,20 +38,20 @@ Local Definition unwind off n missing:=
    (fun r=>match r with State.RBP=>frame | State.RAX=>150
                          | State.R12=>60 | _=>0 end)
    (fun _ _=>0) (fun _ _=>false) None None
-   (ImageMemory.contents image (fun x=>Bits.byte_of (1+(x-frame+40)/8) ((x-frame+40) mod 8))) in
+   (ImageMemory.contents image (fun x=>Bits.byte_of (1+(x-frame+32)/8) ((x-frame+32) mod 8))) in
  let grant:=Access.Permissions (Permissions.within base (Z.of_nat(length Zip215.DecodedBytes.symbol_bytes)))
-   (Permissions.within (frame-40) 48) in
+   (Permissions.within (frame-32) 40) in
  Access.run (Access.Permissions (Access.executable grant)
-   (fun x=>Access.readable grant x && negb (x=?frame-40+missing))) (State.Policy (fun _=>false)) n s.
+   (fun x=>Access.readable grant x && negb (x=?frame-32+missing))) (State.Policy (fun _=>false)) n s.
 
 Local Definition scatter_jump off n mask:=
- (match unwind off n 48 with Some t=>(State.rip t=?Zip215.ScatterBytes.address) &&
+ (match unwind off n 40 with Some t=>(State.rip t=?Zip215.ScatterBytes.address) &&
   (State.reg t State.RAX=?mask) && (State.reg t State.RSP=?frame+8) &&
-  (State.reg t State.R15=?1) && (State.reg t State.RBP=?6) | None=>false end)=true /\
- Forall (fun last=>unwind off n last=None) [7;15;23;31;39;47].
+  (State.reg t State.R15=?1) && (State.reg t State.RBP=?5) | None=>false end)=true /\
+ Forall (fun last=>unwind off n last=None) [7;15;23;31;39].
 
 Local Ltac check_jump :=
  unfold scatter_jump;split;[vm_compute;reflexivity|repeat (constructor;[vm_compute;reflexivity|]);constructor].
 
-Example scorer_publication : scatter_jump 62 12 20.
+Example scorer_publication : scatter_jump 56 10 150.
 Proof. check_jump. Qed.

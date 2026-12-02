@@ -1,6 +1,8 @@
 [package]
 name = "ed25519-simd"
 version = "0.1.0"
+# The assembly entry points share one ELF symbol namespace.
+links = "ed25519_simd"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"

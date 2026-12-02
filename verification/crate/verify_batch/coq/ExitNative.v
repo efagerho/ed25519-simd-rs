@@ -9,12 +9,12 @@ From Ed25519Simd.VerifyBatch Require Image.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition block off n : list instruction := match decode_block n [(0,Image.local_code)] off with Some ops=>ops | None=>[] end.
-Definition jump := Eval vm_compute in block 539 1.
-Definition status := Eval vm_compute in block 574 2.
-Definition more := Eval vm_compute in block 578 2.
-Definition epilogue := Eval vm_compute in block 587 7.
-Definition bound text := decode_block 1 [(0,text)] 539=Some jump /\ decode_block 2 [(0,text)] 574=Some status /\
- decode_block 2 [(0,text)] 578=Some more /\ decode_block 7 [(0,text)] 587=Some epilogue.
+Definition jump := Eval vm_compute in block 535 1.
+Definition status := Eval vm_compute in block 570 2.
+Definition more := Eval vm_compute in block 574 2.
+Definition epilogue := Eval vm_compute in block 583 7.
+Definition bound text := decode_block 1 [(0,text)] 535=Some jump /\ decode_block 2 [(0,text)] 570=Some status /\
+ decode_block 2 [(0,text)] 574=Some more /\ decode_block 7 [(0,text)] 583=Some epilogue.
 Lemma linked pc address text : Image.matches pc address text -> bound text.
 Proof. intros [<- _];repeat split. Qed.
 
@@ -32,7 +32,7 @@ Hypotheses (code:bound text) (fit:0<=o /\ o+Z.of_nat(length text)<=2^64)
  (frame:1000<=top /\ top+8<2^64)
  (slots:forall x,top-40<=x<top+8 -> G.readable perm x=true).
 
-Theorem leave c : loaded c o text -> rip c=w64(o+574) -> reg c RSP=top-1000 ->
+Theorem leave c : loaded c o text -> rip c=w64(o+570) -> reg c RSP=top-1000 ->
  exists n t,G.run perm pol n c=Some t /\ (forall x,byte t x=byte c x) /\ reg t RAX=reg c RAX /\ reg t RBP=reg c RBP /\
  if stopping c then restored c t top else
  rip t=w64(o+56) /\ cf t=Some false /\ forall r,reg t r=reg c r.
@@ -50,7 +50,7 @@ Proof.
 Qed.
 
 (* A scored window returns from scatter to the JMP before the status test. *)
-Theorem scored c : loaded c o text -> rip c=w64(o+539) -> reg c RSP=top-1000 ->
+Theorem scored c : loaded c o text -> rip c=w64(o+535) -> reg c RSP=top-1000 ->
  exists n t,G.run perm pol n c=Some t /\ (forall x,byte t x=byte c x) /\ reg t RAX=reg c RAX /\ reg t RBP=reg c RBP /\
  if stopping c then restored c t top else
  rip t=w64(o+56) /\ cf t=Some false /\ forall r,reg t r=reg c r.

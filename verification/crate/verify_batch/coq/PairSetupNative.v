@@ -158,7 +158,7 @@ Proof.
    by (intros;apply DecoderInputAccess.fetch;assumption).
  pose proof code_length as Len.
  assert (HLen:Z.of_nat(length HelperBytes.symbol_bytes)=3656) by reflexivity.
- assert (Hd:h=d-21024) by reflexivity.
+ let displacement:=eval vm_compute in (d-h) in assert (Hd:h=d-displacement) by reflexivity.
  assert (RF:forall x,bias+h+0xde0<=x<bias+h+0xe00 -> G.readable (DecoderInputAccess.entry bias) x=true).
  { intros x Hx;apply RegionAccess.byte_region with (base:=DecoderInputAccess.field bias) (size:=32);
    [now left|unfold DecoderInputAccess.field;lia]. }
@@ -231,7 +231,7 @@ Proof.
    by (intros;apply DecoderInputAccess.fetch;assumption).
  pose proof code_length as Len;pose proof frame_bounds as [FB FA].
  assert (HLen:Z.of_nat(length HelperBytes.symbol_bytes)=3656) by reflexivity.
- assert (Hd:h=d-21024) by reflexivity.
+ let displacement:=eval vm_compute in (d-h) in assert (Hd:h=d-displacement) by reflexivity.
  assert (RF:forall x,bias+h+0xde0<=x<bias+h+0xe00 -> G.readable (DecoderInputAccess.entry bias) x=true).
  { intros x Hx;apply RegionAccess.byte_region with (base:=DecoderInputAccess.field bias) (size:=32);
    [now left|unfold DecoderInputAccess.field;lia]. }
@@ -265,9 +265,9 @@ Proof.
  destruct (M _ _ pow_in) as [Map Fit].
  destruct (decoder c (linked_images c M)) as [DMap DFit];pose proof code_length as Len.
  pose proof frame_bounds as [FB FA].
- assert (Size:Z.of_nat (length raw)=164445-PowAddress.address) by reflexivity.
- assert (Pa:PowAddress.address=160688) by reflexivity.
- assert (Da:d=178048) by reflexivity.
+ assert (Size:0<Z.of_nat(length raw)) by (vm_compute;reflexivity).
+ assert (Outside:~(PowAddress.address<=d+126<PowAddress.address+Z.of_nat(length raw))) by
+   (vm_compute;intuition discriminate).
  assert (RIP:rip c=bias+PowAddress.address) by (rewrite PC;apply w64_small;lia).
  assert (Code:bias+PowAddress.address+Z.of_nat(length raw)<=stack-4096 \/ stack<=bias+PowAddress.address).
  { replace stack with (stack-4096+4096) at 2 by ring.

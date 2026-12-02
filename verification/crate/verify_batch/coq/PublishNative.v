@@ -10,11 +10,11 @@ Import ListNotations. Local Open Scope Z_scope.
 Local Notation code:=CommonBytes.symbol_bytes.
 
 Definition block off n : list instruction := match decode_block n [(0,code)] off with Some ops=>ops | None=>[] end.
-Definition outputs := Eval vm_compute in block 185 13.
-Definition epilogue := Eval vm_compute in block 260 7.
-Definition reject := Eval vm_compute in block 258 8.
-Lemma blocks : decode_block 13 [(0,code)] 185=Some outputs /\ decode_block 7 [(0,code)] 260=Some epilogue /\
- decode_block 8 [(0,code)] 258=Some reject.
+Definition outputs := Eval vm_compute in block 181 13.
+Definition epilogue := Eval vm_compute in block 256 7.
+Definition reject := Eval vm_compute in block 254 8.
+Lemma blocks : decode_block 13 [(0,code)] 181=Some outputs /\ decode_block 7 [(0,code)] 256=Some epilogue /\
+ decode_block 8 [(0,code)] 254=Some reject.
 Proof. vm_compute;repeat split;reflexivity. Qed.
 
 From Machine.core.theory Require Octets.
@@ -44,19 +44,19 @@ Hypotheses (fit:0<=o /\ o+Z.of_nat(length code)<=2^64)
  (ro:forall j,(j<length code)%nat -> writable pol (o+Z.of_nat j)=false)
  (fetch:forall j,(j<length code)%nat -> G.executable perm (o+Z.of_nat j)=true)
  (frame:104<=top /\ top+8<2^64) (rows:0<=dst /\ dst+72<=2^64)
- (literal:forall x,o+274<=x<o+290 -> G.readable perm x=true)
+ (literal:forall x,o+270<=x<o+286 -> G.readable perm x=true)
  (slots:forall x,top-40<=x<top+8 -> G.readable perm x=true)
  (writes:forall x,dst<=x<dst+72 -> writable pol x=true)
  (apart:dst+72<=top-40 \/ top+8<=dst).
 
-Lemma offsets c j : loaded c o code -> (j<8)%nat -> load 2 c (o+274+2*Z.of_nat j)=Caller.table_offset j.
+Lemma offsets c j : loaded c o code -> (j<8)%nat -> load 2 c (o+270+2*Z.of_nat j)=Caller.table_offset j.
 Proof.
- intros Map J;replace (o+274+2*Z.of_nat j) with (o+Z.of_nat(274+2*j)) by lia.
- rewrite (load_loaded 2 c o _ code Map) by (change (length code) with 290%nat;lia).
+ intros Map J;replace (o+270+2*Z.of_nat j) with (o+Z.of_nat(270+2*j)) by lia.
+ rewrite (load_loaded 2 c o _ code Map) by (change (length code) with 286%nat;lia).
  do 8 (destruct j as [|j];[vm_compute;reflexivity|]);lia.
 Qed.
 
-Theorem published c : loaded c o code -> rip c=w64(o+185) -> reg c RSP=top-104 -> reg c R13=dst ->
+Theorem published c : loaded c o code -> rip c=w64(o+181) -> reg c RSP=top-104 -> reg c R13=dst ->
  exists t,G.run perm pol 20 c=Some t /\ rip t=load 8 c top /\ reg t RSP=top+8 /\ reg t RAX=1 /\
  reg t RBX=load 8 c (top-8) /\ reg t R12=load 8 c (top-16) /\ reg t R13=load 8 c (top-24) /\
  reg t R14=load 8 c (top-32) /\ reg t R15=load 8 c (top-40) /\ reg t RBP=reg c RBP /\
@@ -65,7 +65,7 @@ Theorem published c : loaded c o code -> rip c=w64(o+185) -> reg c RSP=top-104 -
  (forall j,(j<8)%nat -> byte t (dst+64+Z.of_nat j)=Z.b2z (Z.testbit (reg c R14) (Z.of_nat j))) /\
  (forall x,x<dst \/ dst+72<=x -> byte t x=byte c x).
 Proof.
- intros Map PC SP DST;assert (Len:Z.of_nat(length code)=290) by reflexivity.
+ intros Map PC SP DST;assert (Len:Z.of_nat(length code)=286) by reflexivity.
  change 20%nat with (13+7)%nat;symbolic_then Map fit ro fetch (proj1 blocks).
  intros _ M;symbolic M fit ro fetch (proj1(proj2 blocks)).
  - intros j J;sym_eval;unfold masked,enabled,selected,vbin_lane;cbn [Nat.eqb orb];sym_eval.
@@ -93,13 +93,13 @@ Hypotheses (fit:0<=o /\ o+Z.of_nat(length code)<=2^64)
 Definition restored c t := rip t=load 8 c top /\ reg t RSP=top+8 /\
  reg t RBX=load 8 c (top-8) /\ reg t R12=load 8 c (top-16) /\ reg t R13=load 8 c (top-24) /\
  reg t R14=load 8 c (top-32) /\ reg t R15=load 8 c (top-40) /\ reg t RBP=reg c RBP /\ forall x,byte t x=byte c x.
-Theorem unwound c : loaded c o code -> rip c=w64(o+260) -> reg c RSP=top-104 ->
+Theorem unwound c : loaded c o code -> rip c=w64(o+256) -> reg c RSP=top-104 ->
  exists t,G.run perm pol 7 c=Some t /\ restored c t /\ reg t RAX=reg c RAX.
 Proof.
  intros Map PC SP;unfold restored;symbolic Map fit ro fetch (proj1(proj2 blocks)).
 Qed.
 (* A rejected window clears EAX before the same epilogue. *)
-Theorem rejected c : loaded c o code -> rip c=w64(o+258) -> reg c RSP=top-104 ->
+Theorem rejected c : loaded c o code -> rip c=w64(o+254) -> reg c RSP=top-104 ->
  exists t,G.run perm pol 8 c=Some t /\ restored c t /\ reg t RAX=0.
 Proof.
  intros Map PC SP;unfold restored;symbolic Map fit ro fetch (proj2(proj2 blocks)).

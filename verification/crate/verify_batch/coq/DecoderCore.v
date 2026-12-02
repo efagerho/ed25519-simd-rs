@@ -87,7 +87,7 @@ Proof.
  - apply covers_right,covers_refl.
 Qed.
 
-(* From the scalar return through the six caller instructions after the decoder. *)
+(* From the scalar return through the five caller instructions after the decoder. *)
 Theorem screen c : (0<BatchWindow.remaining e)%nat -> ScalarReturn.scalar_return pol bias e c -> State.reg c State.RAX<>0 ->
  exists n u,G.run screen_permissions policy n c=Some u /\ EligibleLanes.post pol bias e c u.
 Proof.

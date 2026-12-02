@@ -67,14 +67,12 @@ Hypothesis ladder:forall c,rip c=w64(bias+FullLadder.LinkedBytes.entry_pc) ->
 Record entered (c:state) : Prop := Entered {
  at_scorer : rip c=w64(bias+Zip215.DecodedBytes.address);
  stack : reg c RSP=f-8;
- link : load 8 c (f-8)=bias+pc+539;
+ link : load 8 c (f-8)=bias+pc+535;
  record : reg c RDI=f+768;
  r_rows : reg c RSI=BatchDecode.point e true;
- valid_byte : 0<=reg c RDX<256;
- valid : forall j,(j<8)%nat -> (Z.testbit (reg c RDX) (Z.of_nat j)=true <-> RootDecision.decodes true e j);
- meta_ptr : reg c RCX=f+856;
- out_ptr : reg c R8=output e;
- out_len : reg c R9=Z.of_nat (Scatter.count e);
+ meta_ptr : reg c RDX=f+856;
+ out_ptr : reg c RCX=output e;
+ out_len : reg c R8=Z.of_nat (Scatter.count e);
  base_ptr : load 8 c (f+832)=reg e R9;
  digit_ptr : load 8 c (f+840)=scratch e+512;
  digest_ptr : load 8 c (f+848)=f;
@@ -198,21 +196,21 @@ Qed.
 
 Theorem scored c : entered c -> exists n t m u,
  G.run perm policy n c=Some t /\ G.run (ScorePublishCore.scatter_permissions bias e) policy m t=Some u /\
- rip u=bias+pc+539 /\ reg u RSP=f /\ reg u RAX=1 /\ (forall g,In g SysV.callee_saved -> reg u g=reg c g) /\
+ rip u=bias+pc+535 /\ reg u RSP=f /\ reg u RAX=1 /\ (forall g,In g SysV.callee_saved -> reg u g=reg c g) /\
  ScoredChunk.outputs Equations.Zip215 e (byte u) /\
  (forall x,~(sp e-16384<=x<f) ->
    (forall j,(j<BatchWindow.active e)%nat -> x<>output e+Z.of_nat(Scatter.position e (BatchWindow.first+j))) -> byte u x=byte c x) /\
  WindowFacts.original e u.
 Proof.
- intro En;pose proof En as [IP SP Link DI SI VB Valid CX R8' R9' Base Sdig Dig Ptrs Flags Meta Digest Sdigits Tables Rrows Keep].
+ intro En;pose proof En as [IP SP Link DI SI DX CX R8' Base Sdig Dig Ptrs Flags Meta Digest Sdigits Tables Rrows Keep].
  destruct (batch_inputs _ _ _ _ _ adm live) as [Place [Borrow [_ [Maps [Idx Hash]]]]].
  pose proof (callee_image _ _ _ _ _ adm live) as Image.
  destruct (stack_ok _ Place) as [[SL SH] SA];destruct (scratch_ok _ Place) as [[DL DH] DA].
  pose proof (scratch_stack _ Place) as Apart.
- pose proof (Z.mod_pos_bound (f-8-48) 64 ltac:(lia)) as Pad.
- assert (Buf:buf=f-8-48-(f-8-48) mod 64-1280) by reflexivity.
- assert (BufA:buf mod 64=0) by (rewrite Buf;replace (f-8-48-(f-8-48) mod 64-1280) with (((f-8-48)/64-20)*64) by
-   (pose proof (Z.div_mod (f-8-48) 64 ltac:(lia));lia);apply Z.mod_mul;lia).
+ pose proof (Z.mod_pos_bound (f-8-40) 64 ltac:(lia)) as Pad.
+ assert (Buf:buf=f-8-40-(f-8-40) mod 64-1280) by reflexivity.
+ assert (BufA:buf mod 64=0) by (rewrite Buf;replace (f-8-40-(f-8-40) mod 64-1280) with (((f-8-40)/64-20)*64) by
+   (pose proof (Z.div_mod (f-8-40) 64 ltac:(lia));lia);apply Z.mod_mul;lia).
  destruct (ScorerNative.entered perm policy bias (f-8)
    (WindowFacts.child_fit _ _ _ _ _ Image scorer_image) (WindowFacts.child_ro _ _ _ _ _ Image scorer_image)
    (fetch_text _ _ ltac:(left;reflexivity))
@@ -225,10 +223,10 @@ Proof.
      assert (0<Z.of_nat(length Decode.HelperBytes.symbol_bytes)) by (vm_compute;reflexivity);
      assert (0<Z.of_nat(length Zip215.ScatterBytes.symbol_bytes)) by (vm_compute;reflexivity);lia)
    c (WindowFacts.child_loaded _ _ _ _ _ _ Image Keep scorer_image) IP SP)
-   as (t1 & Run1 & IP1 & SP1 & Link1 & DI1 & SI1 & BP1 & BX1 & R121 & R131 & R141 & R151 & S8 & S16 & S24 & S32 & S40 & S48 & Bytes1).
+   as (t1 & Run1 & IP1 & SP1 & Link1 & DI1 & SI1 & BP1 & BX1 & R121 & R131 & R141 & R151 & S8 & S16 & S24 & S32 & S40 & Bytes1).
  pose proof (WindowFacts.original_after _ _ _ _ _ Keep Run1) as Keep1.
  assert (Dst:ReducedDigest.dst e=buf-544) by reflexivity.
- assert (TopT:f-8-48-(f-8-48) mod 64-1280=buf) by reflexivity.
+ assert (TopT:f-8-40-(f-8-40) mod 64-1280=buf) by reflexivity.
  assert (Same1:forall x,~(buf-8<=x<f-8) -> byte t1 x=byte c x).
  { intros x X;apply Bytes1;lia. }
  assert (L1:forall a,f-8<=a -> load 8 t1 a=load 8 c a) by (intros a A;apply load_ext;intros k K;cbn in K;apply Same1;lia).
@@ -275,8 +273,8 @@ Proof.
  { intros s S;apply (tables_from c s En);intros x X;rewrite S by (unfold ScorerNative.buffer,Rows.frame,sp in *;lia);apply Same1;unfold ScorerNative.buffer,Rows.frame,sp in *;lia. }
  pose proof (WindowFacts.original_after _ _ _ _ _ Keep1 Run2) as Keep2.
  pose proof (WindowFacts.child_fit _ _ _ _ _ Image scorer_image) as SF.
- assert (Len:Z.of_nat(length Zip215.DecodedBytes.symbol_bytes)=93) by reflexivity.
- assert (IP2':rip t2=w64(bias+Zip215.DecodedBytes.address+51)) by (rewrite IP2,Link1;symmetry;apply w64_small;lia).
+ assert (Len:Z.of_nat(length Zip215.DecodedBytes.symbol_bytes)=82) by reflexivity.
+ assert (IP2':rip t2=w64(bias+Zip215.DecodedBytes.address+45)) by (rewrite IP2,Link1;symmetry;apply w64_small;lia).
  destruct (ScorerNative.torsion_call perm policy bias (f-8)
    (WindowFacts.child_fit _ _ _ _ _ Image scorer_image) (WindowFacts.child_ro _ _ _ _ _ Image scorer_image)
    (fetch_text _ _ ltac:(left;reflexivity))
@@ -349,11 +347,11 @@ Proof.
  assert (B4:forall x,x<buf-8-1032 \/ buf-8<=x -> byte t4 x=byte t3 x).
  { intros x X;apply Bytes4;unfold WalkSound.writable_window,WalkSound.top;rewrite SP3;
    apply Bool.not_true_is_false;rewrite andb_true_iff,Z.leb_le,Z.ltb_lt;lia. }
- assert (IP4':rip t4=w64(bias+Zip215.DecodedBytes.address+62)).
+ assert (IP4':rip t4=w64(bias+Zip215.DecodedBytes.address+56)).
  { rewrite IP4;unfold WalkSound.top;rewrite SP3,Link3;symmetry;apply w64_small;lia. }
  assert (R4:forall g,g<>RAX -> g<>RSP -> g<>RDI -> g<>RSI -> In g SysV.callee_saved -> reg t4 g=reg t1 g).
  { intros g A B C D G;rewrite Regs4,Regs3,Saved2 by assumption;reflexivity. }
- assert (Slots:forall a,f-8-48<=a -> a+8<=f-8 -> load 8 t4 a=load 8 t1 a).
+ assert (Slots:forall a,f-8-40<=a -> a+8<=f-8 -> load 8 t4 a=load 8 t1 a).
  { intros a A B;apply load_ext;intros i I;cbn in I;rewrite B4,Bytes3,Bytes2 by lia;reflexivity. }
  destruct (ScorerNative.tail perm policy bias (f-8)
    (WindowFacts.child_fit _ _ _ _ _ Image scorer_image) (WindowFacts.child_ro _ _ _ _ _ Image scorer_image)
@@ -368,18 +366,18 @@ Proof.
    t4 (WindowFacts.child_loaded _ _ _ _ _ _ Image Keep4 scorer_image) IP4'
    ltac:(rewrite R4 by (try discriminate;cbn;tauto);exact BP1))
    as (t5 & Run5 & IP5 & SP5 & AX5 & DI5 & SI5 & DX5 & BP5 & BX5 & R125 & R135 & R145 & R155 & Bytes5).
- rewrite AX4,(R4 R12) in AX5 by (try discriminate;cbn;tauto);rewrite R121 in AX5.
- rewrite (R4 R13),R131,CX in DI5 by (try discriminate;cbn;tauto).
- rewrite (R4 R14),R141,R8' in SI5 by (try discriminate;cbn;tauto).
- rewrite (R4 R15),R151,R9' in DX5 by (try discriminate;cbn;tauto).
- rewrite Slots,S8 in BP5 by lia;rewrite Slots,S16 in BX5 by lia;rewrite Slots,S24 in R125 by lia.
- rewrite Slots,S32 in R135 by lia;rewrite Slots,S40 in R145 by lia;rewrite Slots,S48 in R155 by lia.
+ rewrite AX4 in AX5.
+ rewrite (R4 R12),R121 in R125 by (try discriminate;cbn;tauto).
+ rewrite (R4 R13),R131,DX in DI5 by (try discriminate;cbn;tauto).
+ rewrite (R4 R14),R141,CX in SI5 by (try discriminate;cbn;tauto).
+ rewrite (R4 R15),R151,R8' in DX5 by (try discriminate;cbn;tauto).
+ rewrite Slots,S8 in BP5 by lia;rewrite Slots,S16 in BX5 by lia.
+ rewrite Slots,S24 in R135 by lia;rewrite Slots,S32 in R145 by lia;rewrite Slots,S40 in R155 by lia.
  pose proof (WindowFacts.original_after _ _ _ _ _ Keep4 Run5) as Keep5.
  assert (C5:forall x,~(buf-5600<=x<f-8) -> byte t5 x=byte c x).
  { intros x X;rewrite Bytes5,B4 by lia;apply C3,X. }
  assert (L5:forall a,f-8<=a -> load 8 t5 a=load 8 c a) by (intros a A;apply load_ext;intros i I;cbn in I;apply C5;lia).
  destruct Meta as [MCount MIdx].
- set (mask':=Z.land mask (reg c RDX mod 256) mod 2^32) in AX5.
  assert (Act:(0<BatchWindow.active e<=8)%nat) by (unfold BatchWindow.active;lia).
  assert (Desc:forall j,(j<8)%nat -> BatchWindow.index e j=Z.of_nat (Scatter.position e (BatchWindow.row e j))).
  { intros j J;unfold BatchWindow.index,Scatter.position,output_index;rewrite Z2Nat.id;[reflexivity|].
@@ -391,7 +389,7 @@ Proof.
  pose proof (WindowFacts.child_fit _ _ _ _ _ Image scatter_image) as XF.
  assert (XL:0<Z.of_nat(length Zip215.ScatterBytes.symbol_bytes)) by (vm_compute;reflexivity).
  destruct (ScatterNative.scattered (ScorePublishCore.scatter_permissions bias e) policy (bias+Zip215.ScatterBytes.address) (f+856) (f-8)
-   (output e) (Z.of_nat (Scatter.count e)) mask'
+   (output e) (Z.of_nat (Scatter.count e)) mask
    XF (WindowFacts.child_ro _ _ _ _ _ Image scatter_image) ltac:(intros j J;apply Permissions.within_spec;lia)
    ltac:(unfold Rows.frame,sp in *;lia) ltac:(unfold Rows.frame,sp in *;lia) OutFit
    ltac:(intros x X;cbn [ScorePublishCore.scatter_permissions G.readable];apply orb_true_iff;left;
@@ -401,7 +399,7 @@ Proof.
    ltac:(intros x X;apply store_policy_spec;right;right;exact X)
    ltac:(unfold ByteRanges.disjoint,MemoryGeometry.fits64,Rows.frame,sp in *;lia)
    ltac:(unfold ByteRanges.disjoint,MemoryGeometry.fits64,Rows.frame,sp in *;lia)
-   ltac:(unfold mask';apply Z.mod_pos_bound;lia)
+   ltac:(lia)
    t5 (BatchWindow.active e) (WindowFacts.child_loaded _ _ _ _ _ _ Image Keep5 scatter_image)
    ltac:(rewrite IP5;symmetry;apply w64_small;lia) DI5 SI5 DX5 SP5 AX5
    ltac:(unfold ScatterNative.count;rewrite L5 by lia;replace (f+856+72) with (f+928) by ring;exact MCount) Act)
@@ -429,9 +427,8 @@ Proof.
      - exfalso;exact (Bad A DecA). }
    rewrite K in V;exact V. }
  assert (Verdict:forall j,(j<8)%nat ->
-   ((byte c (f+856+Z.of_nat j)=?1) && Z.testbit mask' (Z.of_nat j))=true <-> signature_accepts Equations.Zip215 (HashLayout.row e j)).
- { intros j J;unfold mask';rewrite Z.mod_pow2_bits_low,Z.land_spec by lia.
-   change 256 with (2^8);rewrite Z.mod_pow2_bits_low by lia.
+   ((byte c (f+856+Z.of_nat j)=?1) && Z.testbit mask (Z.of_nat j))=true <-> signature_accepts Equations.Zip215 (HashLayout.row e j)).
+ { intros j J.
    rewrite !andb_true_iff,Z.eqb_eq.
    assert (Law:eligible j -> (Z.testbit mask (Z.of_nat j)=true <-> signature_accepts Equations.Zip215 (HashLayout.row e j))).
    { intros On;pose proof On as [S [[R DR] [A DecA]]].
@@ -441,13 +438,11 @@ Proof.
      rewrite (L4 _ R (Product j A J On DecA) Rep Z1).
      exact (Optimized.zip215_decoded _ A R S DecA DR). }
    split.
-   - intros [F [M V]];assert (On:eligible j) by (apply (proj2 (Flags j J)),F);apply (Law On),M.
+   - intros [F M];assert (On:eligible j) by (apply (proj2 (Flags j J)),F);apply (Law On),M.
    - intros Acc;pose proof (Optimized.accepted_eligible _ _ Acc) as On;change (eligible j) in On.
-     split;[apply (proj2 (Flags j J)),On|split;[apply (Law On),Acc|]].
-     apply (proj2 (Valid j J)),(proj2 (RootDecision.signed_encoding true e j)).
-     destruct On as [_ [[R DR] _]];exists R;exact DR. }
+     split;[apply (proj2 (Flags j J)),On|apply (Law On),Acc]. }
  pose proof (WindowFacts.original_after _ _ _ _ _ Keep5 Run6) as Keep6.
- exists (17+(n2+(3+(k4+12))))%nat,t5,k6,t6;split.
+ exists (15+(n2+(3+(k4+10))))%nat,t5,k6,t6;split.
  { eapply Permissions.run_append;[exact Run1|eapply Permissions.run_append;[exact Run2|]].
    eapply Permissions.run_append;[exact Run3|eapply Permissions.run_append;[exact Run4'|exact Run5]]. }
  split;[exact Run6|split].
@@ -457,10 +452,10 @@ Proof.
  split.
  { intros j J;assert (JA:(j<BatchWindow.active e)%nat) by exact J.
    assert (JR:(j<BatchWindow.remaining e)%nat) by (unfold BatchWindow.active in J;lia).
-   exists ((byte c (f+856+Z.of_nat j)=?1) && Z.testbit mask' (Z.of_nat j))%bool;split.
+   exists ((byte c (f+856+Z.of_nat j)=?1) && Z.testbit mask (Z.of_nat j))%bool;split.
    - rewrite <-(BatchWindow.own_row e j JR),<-(Idx5 j ltac:(lia)),Out6 by exact JA.
      unfold ScatterNative.value,ScatterNative.flag;rewrite C5 by (unfold ScorerNative.buffer,Rows.frame,sp in *;lia).
-     apply lane_value;[exact (proj1 (Flags j ltac:(lia)))|unfold mask';apply Z.mod_pos_bound;lia].
+     apply lane_value;[exact (proj1 (Flags j ltac:(lia)))|lia].
    - rewrite (Verdict j ltac:(lia));unfold HashLayout.row;rewrite BatchWindow.own_row by exact JR;reflexivity. }
  split;[|exact Keep6].
  intros x X Y;rewrite Others6.

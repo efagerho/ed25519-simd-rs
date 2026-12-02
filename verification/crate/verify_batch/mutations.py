@@ -18,8 +18,8 @@ RETURN_SLOT = ("spill a table pointer into the caller return slot",
 TRANSPOSE = ("interchange keys and message pointers", "62 f3 dd 48 43 c6 88", "62 f3 dd 48 43 c6 dd")
 HASH_LENGTH = ("load SHA lengths from the message-pointer row",
                "62 f1 fe c9 6f 44 24 0b", "62 f1 fe c9 6f 44 24 0a")
-SCORE_VALIDITY = ("read the first eligibility byte as the decoded R mask",
-                  "0f b6 57 48", "0f b6 57 40")
+SCORE_VALIDITY = ("copy table pointer bytes as the eligibility flags",
+                  "48 8b 47 40", "48 8b 47 38")
 NEXT_DESCRIPTOR = ("advance seven descriptors across the batch back edge",
                    "48 81 c3 40 01 00 00", "48 81 c3 18 01 00 00")
 CASES = (
@@ -89,7 +89,7 @@ def check(elf, audit, work):
     print("The ZIP-215 entry preserved the first eight permuted outputs while the ninth row was published", flush=True)
     print("The decoder preserved the sign mask and noncanonical Y in all eight scratch lanes", flush=True)
     print("All eight table identities matched and the changed 2Z store was detected", flush=True)
-    print("The 15 instructions after SHA passed the physical validity byte and digest pointer to the scorer", flush=True)
+    print("The 14 instructions after SHA passed the eligibility bytes and digest pointer to the scorer", flush=True)
     print("The candidate loaded the three input pointers and stopped when any slot lacked its last byte", flush=True)
     print("The scorer consumed the physical RAX lane mask returned by the point check", flush=True)
     print("Scatter read only its metadata and return slot across successful and malformed inputs", flush=True)

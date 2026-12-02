@@ -111,7 +111,8 @@ Lemma product_column c : images_ok bias images c -> rip c=w64(o+124) -> reg c R1
 Proof.
  intros M PC R12 SP;destruct (builder c M) as [Map Fit];destruct (helper c M) as [Help HFit].
  assert (Len:Z.of_nat(length code)=2280) by reflexivity.
- assert (Helper:HelperBytes.address=ObjectBytes.address-18720) by reflexivity.
+ let delta:=eval vm_compute in (ObjectBytes.address-HelperBytes.address) in
+ assert (Helper:HelperBytes.address=ObjectBytes.address-delta) by reflexivity.
  assert (HLen:Z.of_nat(length HelperBytes.symbol_bytes)=3656) by reflexivity.
  symbolic_on Map Fit code_ro code_x product_setup_at.
  intros Setup _.

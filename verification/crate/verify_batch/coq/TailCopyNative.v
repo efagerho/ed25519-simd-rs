@@ -13,8 +13,8 @@ Import ListNotations. Local Open Scope Z_scope.
 
 (* The ten instructions at the loop head, and where a linked image has them. *)
 Definition body : list instruction := Eval vm_compute in
- match decode_block 10 [(0,Image.local_code)] 639 with Some ops=>ops | None=>[] end.
-Definition bound text := decode_block 10 [(0,text)] 639=Some body.
+ match decode_block 10 [(0,Image.local_code)] 635 with Some ops=>ops | None=>[] end.
+Definition bound text := decode_block 10 [(0,text)] 635=Some body.
 Lemma linked pc address text : Image.matches pc address text -> bound text.
 Proof. intros [<- _];reflexivity. Qed.
 
@@ -46,8 +46,8 @@ Definition held j c := reg c RBX=frame /\ reg c RCX=40*Z.of_nat j /\
  reg c RSI=source base n j /\ reg c RDI=last base n.
 Definition kept (c t:state) := forall r,r<>RAX -> r<>RCX -> r<>RSI -> reg t r=reg c r.
 
-Lemma iteration c j : (j<8)%nat -> loaded c o text -> rip c=w64(o+639) -> held j c ->
- exists t,G.run perm pol 10 c=Some t /\ rip t=w64(o+(if (S j=?8)%nat then 679 else 639)) /\
+Lemma iteration c j : (j<8)%nat -> loaded c o text -> rip c=w64(o+635) -> held j c ->
+ exists t,G.run perm pol 10 c=Some t /\ rip t=w64(o+(if (S j=?8)%nat then 675 else 635)) /\
  held (S j) t /\ kept c t /\
  (forall k,0<=k<40 -> byte t (frame+40*Z.of_nat j+k)=byte c (source base n j+k)) /\
  (forall x,x<frame+40*Z.of_nat j \/ frame+40*Z.of_nat j+40<=x -> byte t x=byte c x).
@@ -71,8 +71,8 @@ Qed.
 (* Rows [j] to 7 are copied by the remaining iterations. Bytes below row
    [j] and above the frame keep their values. *)
 Lemma fill fuel : forall j c,(fuel+j=8)%nat -> loaded c o text ->
- rip c=w64(o+(if (j=?8)%nat then 679 else 639)) -> held j c ->
- exists t,G.run perm pol (10*fuel) c=Some t /\ rip t=w64(o+679) /\ held 8 t /\ kept c t /\
+ rip c=w64(o+(if (j=?8)%nat then 675 else 635)) -> held j c ->
+ exists t,G.run perm pol (10*fuel) c=Some t /\ rip t=w64(o+675) /\ held 8 t /\ kept c t /\
  (forall i k,(j<=i<8)%nat -> 0<=k<40 -> byte t (frame+40*Z.of_nat i+k)=byte c (source base n i+k)) /\
  (forall x,x<frame+40*Z.of_nat j \/ frame+320<=x -> byte t x=byte c x).
 Proof.
@@ -98,8 +98,8 @@ Qed.
    for the source rows only and stores only to the frame rows, which then
    hold the padded copy. A caller with a larger policy or more permissions
    applies [Permissions.run_weaken]. *)
-Theorem copied c : loaded c o text -> rip c=w64(o+639) -> held 0 c ->
- exists t,G.run perm pol 80 c=Some t /\ rip t=w64(o+679) /\ held 8 t /\ kept c t /\
+Theorem copied c : loaded c o text -> rip c=w64(o+635) -> held 0 c ->
+ exists t,G.run perm pol 80 c=Some t /\ rip t=w64(o+675) /\ held 8 t /\ kept c t /\
  (forall i k,(i<8)%nat -> 0<=k<40 -> byte t (frame+40*Z.of_nat i+k)=byte c (source base n i+k)) /\
  (forall x,~(frame<=x<frame+320) -> byte t x=byte c x).
 Proof.

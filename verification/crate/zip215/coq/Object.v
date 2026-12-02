@@ -17,18 +17,14 @@ Qed.
 
 Lemma direct_ok : direct_correct.
 Proof.
- intros q r Q raw valid meta len out pad init P M Bound Inputs.
- destruct(Torsion.Audit.run_correct Torsion.Object.component_checks _ _ _ init P Bound)
- as [m [Run [_ Bits]]]. set (v:=fun j=>Z.testbit (Z.land m valid)(Z.of_nat j)).
- exists m,(place (active meta) 0 meta v out);split;[exact Run|]. split.
- - apply scatter_lanes;auto.
- - exists v;split;[|reflexivity]. intros j J;destruct(Inputs j J) as [Qrep R].
-   unfold v,input_R in *. rewrite Z.land_spec. destruct (Z.testbit valid (Z.of_nat j)).
-   + destruct R as [Pnt [Enc [Rep [Affine Unique]]]]. rewrite Bool.andb_true_r.
-     rewrite (proj2(Bits j J) (Q j) Pnt Qrep Rep Affine). split.
-     * intro H;exists Pnt;auto.
-     * intros [A [E H]];now rewrite (Unique A E) in H.
-   + rewrite Bool.andb_false_r;split;[discriminate|]. intros [A [E _]];contradiction (R A).
+ intros q r Q raw meta len out pad init P M Bound Inputs.
+ destruct (Torsion.Audit.run_correct Torsion.Object.component_checks _ _ _ init P Bound)
+   as [m [Run [_ Bits]]].
+ exists m;split;[exact Run|];split;[apply scatter_lanes;auto|].
+ intros j J On;destruct (Inputs j J On) as [Qrep [R [Enc [Rep Affine]]]].
+ rewrite (proj2 (Bits j J) (Q j) R Qrep Rep Affine);split.
+ - intro H;exists R;auto.
+ - intros [A [E H]];now rewrite (PointEncoding.decodes_unique _ _ _ E Enc) in H.
 Qed.
 
 Theorem assembled_zip215_correct : zip215_contract.

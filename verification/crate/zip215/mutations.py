@@ -11,7 +11,7 @@ from crate.post_hash.check_mutations import compile_module, mutate
 CASES = (
     ("omit candidate T", "candidate", "41 b9 01 00 00 00", "41 b9 00 00 00 00"),
     ("ignore input validity", "scatter", "41 20 c2", "41 08 c2"),
-    ("ignore decoder validity", "decoded", "44 21 e0", "44 09 e0"),
+    ("scatter to the metadata pointer", "decoded", "4c 89 f6", "4c 89 ee"),
 )
 
 

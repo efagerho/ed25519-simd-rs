@@ -10,7 +10,7 @@ Local Definition top:=8192.
 Local Definition origin:=1024.
 
 Local Definition resume (decoded:bool) grant :=
- let '(bs,off,steps,depth,width):=(CommonBytes.symbol_bytes,if decoded then 258 else 65,if decoded then 8%nat else 9%nat,104,48) in
+ let '(bs,off,steps,depth,width):=(CommonBytes.symbol_bytes,if decoded then 254 else 65,if decoded then 8%nat else 9%nat,104,48) in
  let s:=State.State (origin+off) (fun r=>match r with State.RSP=>top-depth|_=>0 end)
    (fun _ _=>0) (fun _ _=>false) None None
    (ImageMemory.contents [(origin,bs)] (fun x=>Bits.byte_of 777 (x-top))) in
@@ -30,7 +30,7 @@ From Ed25519Simd.VerifyBatch Require PublishAccess.
 From Ed25519Simd.PrepareChunk Require Caller.
 Local Definition dest:=16384.
 Local Definition published fetch_hole read_hole :=
- let s:=State.State (origin+185)
+ let s:=State.State (origin+181)
    (fun r=>match r with State.RSP=>top-104 | State.RBX=>32768 | State.R12=>42 | State.R13=>dest
    | State.R14=>17 | State.R15=>170 | _=>0 end)
    (fun _ _=>0) (fun _ _=>false) None None
@@ -47,6 +47,6 @@ Example publishes_on_return :
 Proof. vm_compute;reflexivity. Qed.
 
 Example publication_requires_literal_and_frame :
- published (-1) (origin+289)=None /\ published (-1) (top-33)=None /\
- published (-1) (top+7)=None /\ published (origin+257) (-1)=None.
+ published (-1) (origin+285)=None /\ published (-1) (top-33)=None /\
+ published (-1) (top+7)=None /\ published (origin+253) (-1)=None.
 Proof. vm_compute;repeat split;reflexivity. Qed.

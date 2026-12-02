@@ -28,7 +28,6 @@ struct ScratchFields {
 struct PreparedLanes<'a> {
     tables: [&'a PointTable; LANES],
     valid: [bool; LANES],
-    r_valid: u8,
 }
 
 // Offsets and strides consumed by prepare_chunk.S.
@@ -45,7 +44,7 @@ const _: () = {
     assert!(offset_of!(ScratchFields, r) == 2304 && offset_of!(ScratchFields, tables) == 3584);
     assert!(size_of::<ScratchFields>() == size_of::<ChunkScratch>());
     assert!(offset_of!(PreparedLanes, tables) == 0 && offset_of!(PreparedLanes, valid) == 64);
-    assert!(offset_of!(PreparedLanes, r_valid) == 72 && size_of::<PreparedLanes>() == 80);
+    assert!(size_of::<PreparedLanes>() == 72);
 };
 
 unsafe extern "C" {
@@ -98,7 +97,6 @@ fn check_lanes(inputs: &[VerifyInput<'_>; LANES], scratch: &mut MaybeUninit<Scra
     assert_eq!(chunk.public_keys, keys);
     assert_eq!(chunk.r_bytes, encodings);
     assert_eq!(chunk.s_digits, digits);
-    assert_eq!(lanes.r_valid, r_mask);
     for (actual, expected) in coordinates(&chunk.r).into_iter().zip(coordinates(&r)) {
         assert_eq!(wide_rows(actual), wide_rows(expected));
     }

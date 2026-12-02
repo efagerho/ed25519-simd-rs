@@ -9,4 +9,4 @@ Definition callee pol:=match pol with Zip215=>Zip215.DecodedBytes.address end.
 Definition code pol:=match pol with Zip215=>Zip215.DecodedBytes.symbol_bytes end.
 Lemma image pol: In (callee pol,code pol) (children pol).
 Proof. apply in_or_app;right;destruct pol;cbn [callee code];left;reflexivity. Qed.
-Definition bound (pol:Equations.policy) pc text:=ScoreArgsNative.bound pc text /\ (539<length text)%nat.
+Definition bound (pol:Equations.policy) pc text:=ScoreArgsNative.bound pc text /\ (535<length text)%nat.

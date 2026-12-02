@@ -20,8 +20,8 @@ Module D:=Ed25519Simd.Radix16.Audit.
 Local Notation common:=CommonBytes.symbol_bytes.
 
 Definition block off n : list instruction := match decode_block n [(0,common)] off with Some ops=>ops | None=>[] end.
-Definition table_call := Eval vm_compute in block 161 4.
-Lemma table_block : decode_block 4 [(0,common)] 161=Some table_call.
+Definition table_call := Eval vm_compute in block 157 4.
+Lemma table_block : decode_block 4 [(0,common)] 157=Some table_call.
 Proof. vm_compute;reflexivity. Qed.
 
 (* The LEAs and CALL that enter the table builder. *)
@@ -31,20 +31,20 @@ Hypotheses (fit:0<=o /\ o+Z.of_nat(length common)<=2^64)
  (ro:forall j,(j<length common)%nat -> writable pol (o+Z.of_nat j)=false)
  (fetch:forall j,(j<length common)%nat -> G.executable perm (o+Z.of_nat j)=true)
  (frame:200<=top /\ top<2^64) (slot:forall x,top-112<=x<top-104 -> writable pol x=true)
- (target:0<=o-6553+185<2^64).
-Lemma entered c : loaded c o common -> rip c=w64(o+161) -> reg c RSP=top-104 -> 0<=reg c RBX /\ reg c RBX+3584<2^64 ->
- exists t,G.run perm pol 4 c=Some t /\ rip t=o-6553+185 /\ reg t RSP=top-112 /\ load 8 t (top-112)=o+185 /\
+ (target:0<=o-6549+181<2^64).
+Lemma entered c : loaded c o common -> rip c=w64(o+157) -> reg c RSP=top-104 -> 0<=reg c RBX /\ reg c RBX+3584<2^64 ->
+ exists t,G.run perm pol 4 c=Some t /\ rip t=o-6549+181 /\ reg t RSP=top-112 /\ load 8 t (top-112)=o+181 /\
  reg t RDI=reg c RBX+1024 /\ reg t RSI=reg c RBX+3584 /\ reg t RDX=8 /\
  (forall g,g<>RSP -> g<>RDI -> g<>RSI -> g<>RDX -> reg t g=reg c g) /\
  (forall x,x<top-112 \/ top-104<=x -> byte t x=byte c x).
 Proof using All.
- intros Map PC SP BX;assert (Len:Z.of_nat(length common)=290) by reflexivity.
+ intros Map PC SP BX;assert (Len:Z.of_nat(length common)=286) by reflexivity.
  symbolic Map fit ro fetch table_block.
  all: try solve [intros g A B C D;sym_eval;reflexivity].
  all: try solve [intros x X;sym_eval;reflexivity].
 Qed.
 End TableCall.
-Lemma builder_target : CommonBytes.address-6553+185=KeyTable.ObjectBytes.address.
+Lemma builder_target : CommonBytes.address-6549+181=KeyTable.ObjectBytes.address.
 Proof. reflexivity. Qed.
 Lemma read_same m m' a : (forall k,0<=k<8 -> m (a+k)=m' (a+k)) -> ByteRanges.read_word m a=ByteRanges.read_word m' a.
 Proof. intro Same;apply Basics.read_le_ext;intros k K;apply Same;change (0<=k<8) in K;lia. Qed.
@@ -102,7 +102,7 @@ Proof. pose proof (BatchWindow.total e remaining);lia. Qed.
 
 (* What the common preparation holds at the CALL of the table builder. *)
 Record ready (u:state) : Prop := Ready {
- at_table : rip u=w64(oc+161);
+ at_table : rip u=w64(oc+157);
  stack : reg u RSP=T-104;
  scratch_base : reg u RBX=scratch e;
  identity_address : reg u R12=reg e R8;
@@ -110,7 +110,6 @@ Record ready (u:state) : Prop := Ready {
  mask_byte : 0<=reg u R14<256;
  bit : forall j,(j<8)%nat -> (Z.testbit (reg u R14) (Z.of_nat j)=true <-> EligibleLanes.candidate e j);
  key_bits : forall j,(j<8)%nat -> (Z.testbit (reg u R15) (Z.of_nat j)=true <-> RootDecision.decodes false e j);
- sig_bits : forall j,(j<8)%nat -> (Z.testbit (byte u (f+840)) (Z.of_nat j)=true <-> RootDecision.decodes true e j);
  staged : PrepareCopies.staged (byte e) (byte u) (scratch e) (ScalarInputs.encoding_ptr e) 8;
  key_rows : DecodedRows.geometry false e (ByteRanges.buffer_words (byte u) (BatchDecode.point e false));
  sig_rows : DecodedRows.geometry true e (ByteRanges.buffer_words (byte u) (BatchDecode.point e true));
@@ -127,7 +126,7 @@ Record ready (u:state) : Prop := Ready {
 
 Theorem live_window u : ready u -> exists n v,G.run P policy n u=Some v /\ ended (ScoredChunk.outputs Equations.Zip215 e) o e v.
 Proof.
- intros [IP SP BX R12' R13' R14B R14' R15' Sig Staged Keys Sigs Sdigits Links Outs Meta [Saved BP] Layout Keep].
+ intros [IP SP BX R12' R13' R14B R14' R15' Staged Keys Sigs Sdigits Links Outs Meta [Saved BP] Layout Keep].
  destruct (batch_inputs _ _ _ _ _ adm live) as [Place [Borrow [_ [Maps [Idx Hash]]]]].
  pose proof (callee_image _ _ _ _ _ adm live) as Image.
  destruct (stack_ok _ Place) as [[SL SH] SA];destruct (scratch_ok _ Place) as [[DL DH] DA].
@@ -135,14 +134,14 @@ Proof.
  assert (TT:T=f-8) by (unfold BatchScalar.common_top;ring).
  pose proof (WindowFacts.child_fit _ _ _ _ _ Image (BatchScalar.in_common Equations.Zip215)) as CF.
  change PrepareNative.common with CommonBytes.address in CF.
- assert (CL:Z.of_nat(length common)=290) by reflexivity.
+ assert (CL:Z.of_nat(length common)=286) by reflexivity.
  (* table call *)
  destruct (entered (BlockAccess.text_only (bias+TableEntry.site) common) policy oc T CF
    (WindowFacts.child_ro _ _ _ _ _ Image (BatchScalar.in_common Equations.Zip215))
    ltac:(intros j J;apply Permissions.within_spec;change TableEntry.site with CommonBytes.address;lia)
    ltac:(rewrite TT;unfold Rows.frame,sp in *;lia)
    ltac:(intros x X;apply store_policy_spec;left;rewrite TT in X;unfold span,Rows.frame,sp in *;lia)
-   ltac:(replace (oc-6553+185) with (bias+KeyTable.ObjectBytes.address) by (rewrite <-builder_target;ring);
+   ltac:(replace (oc-6549+181) with (bias+KeyTable.ObjectBytes.address) by (rewrite <-builder_target;ring);
      pose proof (WindowFacts.child_fit _ _ _ _ _ Image (TableEntry.image Equations.Zip215));
      assert (0<Z.of_nat(length KeyTable.ObjectBytes.symbol_bytes)) by (vm_compute;reflexivity);unfold TableEntry.origin in *;lia)
    u (WindowFacts.child_loaded _ _ _ _ _ _ Image Keep (BatchScalar.in_common Equations.Zip215)) IP SP
@@ -155,7 +154,7 @@ Proof.
  pose proof (WindowFacts.child_fit _ _ _ _ _ Image (TableEntry.image Equations.Zip215)) as KF.
  assert (KL:0<Z.of_nat(length KeyTable.ObjectBytes.symbol_bytes)) by (vm_compute;reflexivity).
  destruct (NativeBuilder.call bias s policy
-   ltac:(rewrite IPA;replace (oc-6553+185) with (bias+KeyTable.ObjectBytes.address) by (rewrite <-builder_target;ring);
+   ltac:(rewrite IPA;replace (oc-6549+181) with (bias+KeyTable.ObjectBytes.address) by (rewrite <-builder_target;ring);
      symmetry;apply w64_small;unfold TableEntry.origin in KF;lia)
    DXA ltac:(rewrite SPs,DIs,SIs;exact Place') aligned
    ltac:(intros a bs M;split;[exact (WindowFacts.child_loaded _ _ _ _ _ _ Image KeepA (TableUnwind.images _ _ M))|
@@ -228,7 +227,7 @@ Proof.
    as (q & n & t & RunD1 & RunD2 & IPt & SPt & SavedT & DigestT & BytesT & KeepT).
  (* score arguments *)
  pose proof (WindowFacts.text_fit _ _ _ _ _ adm) as Fit.
- assert (Size':(539<length text)%nat) by (destruct shape as [<- _];apply Nat.ltb_lt;vm_compute;reflexivity).
+ assert (Size':(535<length text)%nat) by (destruct shape as [<- _];apply Nat.ltb_lt;vm_compute;reflexivity).
  pose proof (WindowFacts.child_fit _ _ _ _ _ Image ScoreNative.scorer_image) as SF.
  assert (SL':0<Z.of_nat(length Zip215.DecodedBytes.symbol_bytes)) by (vm_compute;reflexivity).
  destruct (ScoreArgsNative.called (ScoreArgumentAccess.permissions o text f) policy bias pc f text score_code Fit Size'
@@ -237,13 +236,12 @@ Proof.
    ltac:(unfold Rows.frame,sp in *;lia)
    ltac:(unfold ScoreArgsNative.callee;lia)
    ltac:(intros x X;cbn [ScoreArgumentAccess.permissions G.readable];eapply RegionAccess.byte_region;[left;reflexivity|lia])
-   ltac:(cbn [ScoreArgumentAccess.permissions G.readable];eapply RegionAccess.byte_region;[right;left;reflexivity|lia])
-   ltac:(intros x X;cbn [ScoreArgumentAccess.permissions G.readable];eapply RegionAccess.byte_region;[right;right;left;reflexivity|lia])
+   ltac:(intros x X;cbn [ScoreArgumentAccess.permissions G.readable];eapply RegionAccess.byte_region;[right;left;reflexivity|lia])
    ltac:(intros x X;apply store_policy_spec;left;unfold span,Rows.frame,sp in *;lia)
    ltac:(intros x X;apply store_policy_spec;left;unfold span,Rows.frame,sp in *;lia)
    t (WindowFacts.text_loaded _ _ _ _ _ _ adm live KeepT)
    ltac:(rewrite IPt;symmetry;apply w64_small;lia) SPt)
-   as (c0 & RunE & IPE & SPE & LinkE & DIE & SIE & DXE & CXE & R8E & R9E & RegsE & L832 & L840 & L848 & L856 & BytesE).
+   as (c0 & RunE & IPE & SPE & LinkE & DIE & SIE & DXE & CXE & R8E & RegsE & L832 & L840 & L848 & L856 & BytesE).
  pose proof (WindowFacts.original_after _ _ _ _ _ KeepT RunE) as KeepE.
  assert (RT:forall g,In g SysV.callee_saved -> reg c0 g=reg p g).
  { intros g G;rewrite RegsE by (destruct G as [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]];discriminate).
@@ -261,8 +259,6 @@ Proof.
    unfold KeyTable.Frame.keep,KeyTable.Frame.staging,KeyTable.Frame.align64,KeyTable.Frame.allocation;
    change KeyTable.Frame.saved_size with 48.
    unfold TableEntry.point,TableEntry.tables,Rows.frame,sp in *;rewrite TT in *;lia. }
- assert (V840:byte t (f+840)=byte u (f+840)).
- { rewrite BytesT by (unfold Rows.frame,sp in *;lia);apply PU;[lia|left;rewrite TT;unfold Rows.frame,sp in *;lia]. }
  assert (KeysS:DecodedRows.geometry false e (DecodedRows.buffer false e s)).
  { apply (DecodedRows.keep false e u);[|exact Keys].
    intros x X;apply BytesA;destruct Apart;unfold span,BatchDecode.point,BatchDecode.point_offset,ByteRanges.disjoint,Rows.frame,sp in *;
@@ -275,11 +271,9 @@ Proof.
    - exact LinkE.
    - exact DIE.
    - rewrite SIE,SavedT,R15C by (cbn;tauto);unfold BatchDecode.point,BatchDecode.point_offset;apply w64_small;lia.
-   - rewrite DXE;unfold byte;apply Z.mod_pos_bound;lia.
-   - intros j J;rewrite DXE,V840;exact (Sig j J).
-   - exact CXE.
-   - rewrite R8E,SavedT,R14C by (cbn;tauto);reflexivity.
-   - rewrite R9E,SavedT,R13C by (cbn;tauto);unfold Scatter.count;rewrite Z2Nat.id;[reflexivity|].
+   - exact DXE.
+   - rewrite CXE,SavedT,R14C by (cbn;tauto);reflexivity.
+   - rewrite R8E,SavedT,R13C by (cbn;tauto);unfold Scatter.count;rewrite Z2Nat.id;[reflexivity|].
      pose proof (Return.reg_range e RSI);lia.
    - rewrite L832;destruct Layout as [[_ B9] _];rewrite <-B9;change (load 8 t (f+944)=load 8 u (f+944)).
      apply load_ext;intros i I;cbn in I;rewrite BytesT by (unfold Rows.frame,sp in *;lia).
@@ -326,7 +320,7 @@ Proof.
    ltac:(rewrite IP6;symmetry;apply w64_small;lia)
    ltac:(rewrite SP6;unfold Rows.frame;reflexivity))
    as (k & v & RunG & SameG & AXG & BPG & Out).
- exists (4+(IdentityAccess.ticks+(nB+(20+(12+(n+(15+(n6+(m6+k)))))))))%nat,v;split.
+ exists (4+(IdentityAccess.ticks+(nB+(20+(12+(n+(14+(n6+(m6+k)))))))))%nat,v;split.
  { repeat (eapply Permissions.run_append;[widen|]);widen. }
  pose proof (BatchWindow.total e remaining) as Total.
  destruct Idx as [Range Inj].

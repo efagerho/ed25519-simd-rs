@@ -10,10 +10,10 @@ Local Definition top:=8192.
 Local Definition origin:=1024.
 Local Definition text:=ZipBytes.symbol_bytes.
 Local Definition after_scatter status remaining:=
- let bs:=text in State.State (origin+539)
+ let bs:=text in State.State (origin+535)
  (fun r=>match r with State.RSP=>top-1000 | State.RAX=>status | State.R12=>remaining | _=>0 end)
  (fun _ _=>0) (fun _ _=>false) None None
- (ImageMemory.contents [(origin+539,firstn 2 (skipn 539 bs));(origin+574,firstn 30 (skipn 574 bs))]
+ (ImageMemory.contents [(origin+535,firstn 2 (skipn 535 bs));(origin+570,firstn 30 (skipn 570 bs))]
    (fun x=>Bits.byte_of (1+(x-(top-40))/8) ((x-(top-40)) mod 8))).
 Local Definition resume status remaining grants n:=
  let p:=ExitAccess.permissions origin text top in

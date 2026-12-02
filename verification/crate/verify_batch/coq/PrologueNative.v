@@ -14,11 +14,11 @@ Definition block n off : list instruction :=
  match decode_block n [(0,Image.local_code)] off with Some ops=>ops | None=>[] end.
 Definition guard_code := Eval vm_compute in block 2 0.
 Definition setup_code := Eval vm_compute in block 13 9.
-Definition empty_code := Eval vm_compute in block 2 604.
+Definition empty_code := Eval vm_compute in block 2 600.
 Record bound text : Prop := Bound {
  at_guard : decode_block 2 [(0,text)] 0=Some guard_code;
  at_setup : decode_block 13 [(0,text)] 9=Some setup_code;
- at_empty : decode_block 2 [(0,text)] 604=Some empty_code
+ at_empty : decode_block 2 [(0,text)] 600=Some empty_code
 }.
 Lemma linked pc address text : Image.matches pc address text -> bound text.
 Proof. intros [<- _];split;reflexivity. Qed.

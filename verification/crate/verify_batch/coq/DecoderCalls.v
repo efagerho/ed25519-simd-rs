@@ -157,7 +157,7 @@ Local Lemma broadcasts c : images_ok bias images c -> rip c=w64(bias+(d+0xa23)) 
  forall j,(forall z,(z<5 \/ 10<=z)%nat -> lane t z j=lane c z j) /\ (forall i,(i<5)%nat -> lane t (5+i) j=sqrt_limbs i).
 Proof.
  intros M PC Lit;destruct (decoder c M) as [Map Fit];destruct (helper c M) as [Help HFit].
- assert (Helper:h=d-21024) by reflexivity.
+ let displacement:=eval vm_compute in (d-h) in assert (Helper:h=d-displacement) by reflexivity.
  assert (Len:Z.of_nat(length code)=2984) by reflexivity.
  assert (HLen:Z.of_nat(length HelperBytes.symbol_bytes)=3656) by reflexivity.
  symbolic Map Fit code_ro code_x sqrt_at.

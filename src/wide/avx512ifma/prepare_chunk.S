@@ -10,7 +10,6 @@
 .equ .Lpc_tables,  3584
 .equ .Lpc_stride,  2720             // seventeen 160-byte cached points
 .equ .Lpc_valid,     64             // after eight selected table pointers
-.equ .Lpc_r_valid,   72
 
 .pushsection .text.ed25519_simd_prepare_chunk,"ax",@progbits
 .p2align 4
@@ -58,7 +57,6 @@ ed25519_simd_prepare_chunk:
     call ed25519_simd_zip215_decode_r
     movzx r15d, al                  // A decode mask
     shr eax, 8
-    mov [r13 + .Lpc_r_valid], al    // R decode mask used by the post-hash check
     and r14d, r15d                  // canonical S and decodable A
     and r14d, eax                   // R must also decode in the same lane
     jz .Lpc_rejected

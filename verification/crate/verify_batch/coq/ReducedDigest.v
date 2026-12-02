@@ -29,11 +29,11 @@ Lemma frame e : Return.placement e ->
  (d e-8) mod 16=8.
 Proof.
  intro P;unfold dst,ScorerNative.buffer.
- pose proof(Z.mod_pos_bound (Rows.frame e-8-48) 64 ltac:(lia)) as Gap.
- pose proof(Z.div_mod (Rows.frame e-8-48) 64 ltac:(lia)) as Q.
+ pose proof(Z.mod_pos_bound (Rows.frame e-8-40) 64 ltac:(lia)) as Gap.
+ pose proof(Z.div_mod (Rows.frame e-8-40) 64 ltac:(lia)) as Q.
  repeat split;try (unfold Rows.frame,sp in *;lia).
- replace (Rows.frame e-8-48-(Rows.frame e-8-48) mod 64-1280-544-8)
-  with (8+(4*((Rows.frame e-8-48)/64)-115)*16) by lia.
+ replace (Rows.frame e-8-40-(Rows.frame e-8-40) mod 64-1280-544-8)
+  with (8+(4*((Rows.frame e-8-40)/64)-115)*16) by lia.
  rewrite Z.mod_add by lia;reflexivity.
 Qed.
 Lemma layout pol bias e : LoadedImage.environment pol bias e ->

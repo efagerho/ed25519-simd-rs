@@ -12,7 +12,7 @@ README for its contract and release audit.
 | [double4/](double4/README.md) | Four in-place point doublings. |
 | [cached_add/](cached_add/README.md) | Cached point addition with affine or projective inputs and optional T output. |
 | [scalar/](scalar/README.md) | Canonical reduction of eight 512-bit inputs modulo the scalar order. |
-| [prepare_chunk/](prepare_chunk/README.md) | Pre-hash preparation selects eligible lanes and key tables from eight signatures and preserves the R decode mask. |
+| [prepare_chunk/](prepare_chunk/README.md) | Pre-hash preparation selects eligible lanes and key tables from eight signatures. |
 | [signature_scalar/](signature_scalar/README.md) | Before hashing, each mask bit tests the input signature scalar against L. Accepted lanes encode the exact input in 64 signed digits and rejected lanes contain zeros. |
 | [sha512_challenge/](sha512_challenge/README.md) | Eight independent SHA-512 challenges over R, the public key and the message, written in the scalar reducer's word-major layout. |
 | [radix16/](radix16/README.md) | The linked reducer and digest wrapper produce 64 signed digits representing each input modulo the scalar order. |

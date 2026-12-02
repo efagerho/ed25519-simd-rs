@@ -61,9 +61,9 @@ Proof.
  destruct (stack_ok _ Place) as [[SL SH] SA];destruct (scratch_ok _ Place) as [[DL DH] DA].
  pose proof (scratch_stack _ Place) as Apart.
  assert (FrameRange:sp e-2400<=buf /\ buf+1280<=f-8).
- { unfold ScorerNative.buffer;pose proof(Z.mod_pos_bound (f-8-48) 64 ltac:(lia));unfold Rows.frame,sp in *;lia. }
+ { unfold ScorerNative.buffer;pose proof(Z.mod_pos_bound (f-8-40) 64 ltac:(lia));unfold Rows.frame,sp in *;lia. }
  assert (Aligned:exists k,buf=64*k).
- { exists ((f-8-48)/64-20);unfold ScorerNative.buffer;pose proof (Z.div_mod (f-8-48) 64 ltac:(lia));lia. }
+ { exists ((f-8-40)/64-20);unfold ScorerNative.buffer;pose proof (Z.div_mod (f-8-40) 64 ltac:(lia));lia. }
  destruct Aligned as [k Ek].
  assert (Pad:FA.pad_of c=24).
  { unfold FA.pad_of;rewrite SP,Ek;replace (64*k-552) with (24+(k-9)*64) by ring;now rewrite Z.mod_add by lia. }

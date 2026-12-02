@@ -98,7 +98,6 @@ ed25519_simd_zip215_verify_batch:
     lea rdi, [rsp + .Lvb_tables]
     mov rax, [rdi + 64]
     mov [rsp + .Lvb_lanes], rax
-    movzx edx, byte ptr [rdi + 72]    // R-valid mask
     mov rax, [rsp + .Lvb_base]
     mov [rdi + 64], rax
     lea rax, [r15 + 512]              // signed S digits
@@ -106,9 +105,9 @@ ed25519_simd_zip215_verify_batch:
     lea rax, [rsp + .Lvb_digest]
     mov [rdi + 80], rax
     lea rsi, [r15 + 2304]             // decoded affine R
-    lea rcx, [rsp + .Lvb_lanes]
-    mov r8, r14
-    mov r9, r13
+    lea rdx, [rsp + .Lvb_lanes]
+    mov rcx, r14
+    mov r8, r13
     call ed25519_simd_zip215_decoded
     jmp .Lvb_next
 

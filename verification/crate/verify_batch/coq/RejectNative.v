@@ -25,10 +25,10 @@ Proof. vm_compute;reflexivity. Qed.
 Definition block n off : list instruction :=
  match decode_block n [(0,Image.local_code)] off with Some ops=>ops | None=>[] end.
 Definition result_code := Eval vm_compute in block 2 385.
-Definition arguments_code := Eval vm_compute in block 5 541.
+Definition arguments_code := Eval vm_compute in block 5 537.
 Record bound text (call:Z) : Prop := Bound {
  at_result : decode_block 2 [(0,text)] 385=Some result_code;
- at_arguments : decode_block 6 [(0,text)] 541=Some (arguments_code++[(5%nat,CALL call)])
+ at_arguments : decode_block 6 [(0,text)] 537=Some (arguments_code++[(5%nat,CALL call)])
 }.
 
 Section Test.
@@ -39,7 +39,7 @@ Hypotheses (fit:0<=o /\ o+Z.of_nat(length common)<=2^64)
  (fetch_ok:forall j,(j<length common)%nat -> G.executable perm (o+Z.of_nat j)=true).
 
 Theorem tested c : loaded c o common -> rip c=w64(o+65) -> reg c RAX mod 2^32=0 ->
- exists t,G.run perm pol 2 c=Some t /\ rip t=w64(o+260) /\ (forall g,reg t g=reg c g) /\ forall x,byte t x=byte c x.
+ exists t,G.run perm pol 2 c=Some t /\ rip t=w64(o+256) /\ (forall g,reg t g=reg c g) /\ forall x,byte t x=byte c x.
 Proof.
  intros Map PC Zero;symbolic Map fit ro fetch_ok tested_at.
 Qed.
@@ -57,9 +57,9 @@ Hypotheses (code:bound text call) (fit:0<=o /\ o+Z.of_nat(length text)<=2^64)
 Definition kept c t := forall g,g<>RAX -> g<>RDI -> g<>RSI -> g<>RDX -> g<>RSP -> reg t g=reg c g.
 
 Theorem dispatch c : loaded c o text -> rip c=w64(o+385) -> reg c RAX mod 2^32=0 -> reg c RSP=f ->
- exists t,G.run perm pol 8 c=Some t /\ rip t=w64(o+574+call) /\
+ exists t,G.run perm pol 8 c=Some t /\ rip t=w64(o+570+call) /\
  reg t RDI=f+856 /\ reg t RSI=reg c R14 /\ reg t RDX=reg c R13 /\ reg t RAX=0 /\ reg t RSP=f-8 /\ kept c t /\
- load 8 t (f-8)=w64(o+574) /\ (forall k,0<=k<8 -> byte t (f+856+k)=0) /\
+ load 8 t (f-8)=w64(o+570) /\ (forall k,0<=k<8 -> byte t (f+856+k)=0) /\
  (forall x,x<f-8 \/ f<=x<f+856 \/ f+864<=x -> byte t x=byte c x).
 Proof.
  intros Map PC Zero SP.

@@ -13,20 +13,18 @@ Definition torsion_run pad q r init := result (program_tree 1500 1032 20 Ed25519
  (Torsion.Audit.inputs q r) init.
 
 (* The paired decoder supplies R in affine extended coordinates. *)
-Definition input_R raw valid j r :=
- if Z.testbit valid (Z.of_nat j) then exists R,
- PointEncoding.decodes raw R /\ represents_point true r R /\
- residue (Edwards.cz r)=1%fp /\ forall P,PointEncoding.decodes raw P -> P=R
- else forall R,~PointEncoding.decodes raw R.
-
-Definition direct_correct := forall q r Q raw valid meta len out pad init,
+Definition direct_correct := forall q r Q raw meta len out pad init,
  (pad<4)%nat -> positions meta len -> Torsion.Audit.input_bounds q r ->
- (forall j,(j<8)%nat -> represents_point true (Wide51.point_values q j)(Q j) /\
-  input_R (raw j) valid j (Wide51.point_values r j)) ->
- exists m final, torsion_run pad q r init=Some m /\
- scatter meta len (Z.land m valid) out=Some final /\
- exists verdict, (forall j,(j<8)%nat -> (verdict j=true <-> Equations.zip215_R (raw j)(Q j))) /\
- final=place (active meta) 0 meta verdict out.
+ (forall j,(j<8)%nat -> eligible meta j=true ->
+  represents_point true (Wide51.point_values q j)(Q j) /\
+  exists R, PointEncoding.decodes (raw j) R /\
+    represents_point true (Wide51.point_values r j) R /\
+    residue (Edwards.cz (Wide51.point_values r j))=1%fp) ->
+ exists m, torsion_run pad q r init=Some m /\
+   let verdict:=fun j=>Z.testbit m (Z.of_nat j) in
+   scatter meta len m out=Some (place (active meta) 0 meta verdict out) /\
+   forall j,(j<8)%nat -> eligible meta j=true ->
+     (verdict j=true <-> Equations.zip215_R (raw j)(Q j)).
 
 Record zip215_contract : Prop := {
  caller_image : linked_image;

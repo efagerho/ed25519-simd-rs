@@ -64,7 +64,13 @@ fn wycheproof_fixed_length_vectors_match_simd0376() {
             let name = format!("Wycheproof tcId={} flags={:?}", test["tcId"], test["flags"]);
 
             let reference = simd0376_reference(public_key, signature, &message);
-            assert_vector_paths(&name, input, reference, &fillers);
+            let expected = match test["result"].as_str() {
+                Some("valid") => true,
+                Some("invalid") => false,
+                verdict => panic!("{name}, unexpected fixture verdict {verdict:?}"),
+            };
+            assert_eq!(reference, expected, "{name}, SIMD-0376 reference");
+            assert_vector_paths(&name, input, expected, &fillers);
             checked += 1;
         }
     }

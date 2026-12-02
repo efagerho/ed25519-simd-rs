@@ -19,14 +19,14 @@ Definition block n off : list instruction :=
  match decode_block n [(0,Image.local_code)] off with Some ops=>ops | None=>[] end.
 Definition choose_code := Eval vm_compute in block 2 56.
 Definition full_code := Eval vm_compute in block 2 66.
-Definition tail_code := Eval vm_compute in block 7 610.
-Definition done_code := Eval vm_compute in block 1 679.
+Definition tail_code := Eval vm_compute in block 7 606.
+Definition done_code := Eval vm_compute in block 1 675.
 Record bound text : Prop := Bound {
  at_choose : decode_block 2 [(0,text)] 56=Some choose_code;
  at_full : decode_block 2 [(0,text)] 66=Some full_code;
- at_tail : decode_block 7 [(0,text)] 610=Some tail_code;
+ at_tail : decode_block 7 [(0,text)] 606=Some tail_code;
  at_loop : TailCopyNative.bound text;
- at_done : decode_block 1 [(0,text)] 679=Some done_code
+ at_done : decode_block 1 [(0,text)] 675=Some done_code
 }.
 Lemma linked pc address text : Image.matches pc address text -> bound text.
 Proof. intro M;split;try (destruct M as [<- _];reflexivity);exact (TailCopyNative.linked _ _ _ M). Qed.
