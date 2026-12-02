@@ -25,6 +25,7 @@ registers. [Public statement](coq/Audit.v) · [Theorem](coq/Object.v)
    use aligned moves on them, whereas the ladder step's own contract does
    not ask for it. Each staging call
    further restricts its reads to the selected digits and rows. One lemma derives each round’s staging placement from the entry ranges and signed-digit bounds.
+   The round proof checks the linked block offsets and both call targets. The countdown induction takes that one-round theorem as its premise. [Loop layout](coq/LoopLayout.v) · [Round](coq/RoundNative.v) · [Induction](coq/LoopNative.v)
    [Memory contract](coq/Audit.v) · [Round placement](coq/StageCall.v) · [Staging](../stage_round/README.md) ·
    [Shared machine and memory assumptions](../../README.md#shared-audit-surface)
 3. Check the decoded result. All four coordinates satisfy the reduced limb

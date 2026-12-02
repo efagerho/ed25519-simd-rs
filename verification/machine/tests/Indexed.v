@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import sym.assembly.IndexedLoad sym.packing.PackedOps.
+From Machine Require Import sym.assembly.IndexedLoad core.theory.SymbolicRows.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition src disp := Addr 7 true disp.
@@ -11,7 +11,7 @@ Definition loads := [MovZX true (Addr 7 false 1); CopyEaxToR11d; ShrR11d 4;
 Definition route := [UnpackQ false 20 18 17;UnpackQ true 21 18 17;
   StoreAligned 3 20;StoreAligned 4 21;StoreAligned 5 3;StoreAligned 6 19;Upper].
 Definition seeds := [0;1;127;128;255].
-Example encodable : forallb IndexedLoad.valid loads && forallb (PackedOps.valid_with_alignment true 7) route=true.
+Example encodable : forallb IndexedLoad.valid loads && forallb (SymbolicRows.checked true 7) route=true.
 Proof. reflexivity. Qed.
-Example aligned_store_requires_alignment : PackedOps.valid 7 (StoreAligned 3 20)=false.
+Example aligned_store_requires_alignment : SymbolicRows.checked false 7 (StoreAligned 3 20)=false.
 Proof. reflexivity. Qed.

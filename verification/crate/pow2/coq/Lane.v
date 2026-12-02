@@ -5,7 +5,7 @@ From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import FieldPolynomial.
 From Ed25519Simd.Pow2 Require Import Pow2Caller Pow2Spec.
-From Ed25519Simd Require KernelExpressions.
+From ProofArithmetic.x86 Require KernelExpressions.
 Import ListNotations.
 Open Scope Z_scope.
 

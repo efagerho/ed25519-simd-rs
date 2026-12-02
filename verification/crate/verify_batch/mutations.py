@@ -7,10 +7,9 @@ import subprocess
 import tempfile
 
 from audit import ENTRIES, FLAGS, table_inputs
-from crate.post_hash.build import symbol_inputs
+from evidence import sha256, symbol_inputs
 from crate.post_hash.check_mutations import compile_module, mutate
 from elf import load_offset, symbol_bytes, symbol_extent
-from evidence import sha256
 
 NS = "VerifyBatch"
 RETURN_SLOT = ("spill a table pointer into the caller return slot",

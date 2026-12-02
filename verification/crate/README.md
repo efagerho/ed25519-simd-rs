@@ -80,6 +80,7 @@ registers, and the correspondence between original inputs and output bytes.
 | Module | What to check |
 | --- | --- |
 | [Wide51.v](Wide51.v) | `cell` selects qword `8*i + lane`. Trace `field_at`, `point_values`, and `cache_values` to the Rust field order. Check which coordinates each bound covers. |
+| [Radix16Rows.v](Radix16Rows.v) | Four biased qwords in a lane produce 64 signed digit bytes in increasing nibble order. The scalar and digest certificates each check their own stores against this expression. |
 | [PointFrame.v](PointFrame.v) | For double4 and cached addition, check the 1,280-byte scratch area, alignment padding, saved RBP, caller and nested return slots, and the writable byte interval. An overly broad interval weakens caller-memory preservation. |
 | [FieldSymbolic.v](FieldSymbolic.v), [FieldKernel.v](FieldKernel.v) | The shared checker for double4 and cached addition takes the decoded instructions, input intervals, output bounds, and target field expressions. Its soundness theorem requires the mask register, loads, initial values, and refinement hints to satisfy their specifications. Coq checks those obligations at each use. |
 | [post_hash/](post_hash/README.md) | Check the scalar-to-ladder handoff, and output lane mapping used by the ZIP-215 scorer. |

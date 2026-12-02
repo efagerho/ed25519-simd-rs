@@ -1,3 +1,4 @@
+From ProofArithmetic Require Import Radix.
 (* One lane of the comparison and bias block, over arbitrary incoming vector
    and mask registers. Only the four transposed words and three RIP loads
    survive. *)
@@ -41,7 +42,7 @@ Lemma lane_result (r:nat->Z) ks acc rd t j : (j<8)%nat ->
  (forall i,(i<4)%nat -> 0<=r (8+i)%nat<Q) -> rd t=l0 -> rd (t+8)=l1 -> rd (t+24)=l3 ->
  let x:=four_words (r 8%nat) (r 9%nat) (r 10%nat) (r 11%nat) in
  let st:=fold_left (item_step_for_bit (j<?8)%nat (j<?16)%nat rd) (compare_order t++bias_words) (Lane r ks acc) in
- mask st 1%nat=(x<?L) /\ forall i,(i<4)%nat -> zmm st i=chunk ((if x<?L then x else 0)+bias 64) i.
+ mask st 1%nat=(x<?L) /\ forall i,(i<4)%nat -> zmm st i=qword_chunk ((if x<?L then x else 0)+bias 64) i.
 Proof.
  intros J Bound L0 L1 L3 x st.
  assert (Low:(j<?8)%nat=true) by (apply Nat.ltb_lt;exact J).

@@ -8,11 +8,11 @@ From Machine.core.theory Require Import Basics Reads Memory Program BlockWalk Bl
 From Machine.core.theory Require Permissions ByteRanges.
 From Machine Require sym.regions.MemoryGeometry.
 From Curve25519 Require Import Scalar.
-From Ed25519Simd.PrepareChunk Require CommonBytes.
+From Ed25519Simd.PrepareChunk Require CommonBytes Object ScalarEntry Staging.
 From Ed25519Simd.SignatureScalar Require ObjectBytes OrderBytes.
 From Ed25519Simd.VerifyBatch Require Import Policy.
 From Ed25519Simd.VerifyBatch Require Return Rows Image LoadedImage BatchWindow ChunkRows IndexStores CallerSpills
- WrapperInputs ScalarReject ScalarInputs BatchScalar ScalarAccess ChunkStaging ScalarNative ScalarReturn Digest.
+ WrapperInputs ScalarReject ScalarInputs BatchScalar ScalarAccess ChunkStaging ScalarReturn Digest.
 Local Open Scope Z_scope.
 Local Notation writable:=Return.writable.
 Local Notation store_policy:=Return.store_policy.
@@ -67,8 +67,8 @@ Proof.
  destruct (Code _ _ (ScalarInputs.scalar_in pol)) as (SFit & SMap & SRO).
  destruct (Code _ _ (ScalarInputs.order_in pol)) as (OFit & OMap & ORO).
  unfold ScalarInputs.code,PrepareNative.scalar,PrepareNative.common in *.
- assert (Ptr:forall j,(j<8)%nat -> ScalarNative.pointer (f+512) t j=ScalarReject.sig_ptr e (BatchWindow.row e j)+32).
- { intros j J;unfold ScalarNative.pointer;replace (f+512+64+8*Z.of_nat j) with (f+576+8*Z.of_nat j) by ring.
+ assert (Ptr:forall j,(j<8)%nat -> ScalarEntry.pointer (f+512) t j=ScalarReject.sig_ptr e (BatchWindow.row e j)+32).
+ { intros j J;unfold ScalarEntry.pointer;replace (f+512+64+8*Z.of_nat j) with (f+576+8*Z.of_nat j) by ring.
    rewrite (proj1 (proj2 (Matrix j J)));reflexivity. }
  assert (Sig:forall j,(j<8)%nat -> 0<=ScalarReject.sig_ptr e (BatchWindow.row e j) /\
    ScalarReject.sig_ptr e (BatchWindow.row e j)+64<=2^64 /\
@@ -88,11 +88,13 @@ Proof.
  assert (Apart:forall a n,0<n -> (forall x,a<=x<a+n -> ~writable e x) -> scratch e+1024<=a \/ a+n<=scratch e+512).
  { intros a n N R;destruct (Z_le_dec (scratch e+1024) a);[left;lia|];destruct (Z_le_dec (a+n) (scratch e+512));[right;lia|].
    exfalso;apply (R (Z.max a (scratch e+512)));[lia|];right;left;unfold Return.span;lia. }
- destruct (ScalarNative.returns perm pol' bias (f-8) (scratch e) (f+512) t
-   ltac:(exact CMap) SMap OMap CFit SFit ltac:(change (Z.of_nat (length OrderBytes.symbol_bytes)) with 32 in OFit;exact OFit)
-   ltac:(intros j J;apply (RO _ _ CRO);unfold ScalarNative.text in J;lia) ltac:(intros j J;apply (RO _ _ SRO);lia)
+ destruct (ScalarEntry.returns perm pol' CommonBytes.symbol_bytes (Staging.scalar_rel CommonBytes.address)
+   (bias+CommonBytes.address) bias (f-8) (scratch e) (f+512) t
+   PrepareChunk.Object.glue_at (Staging.scalar_target bias CommonBytes.address)
+   CMap SMap OMap CFit SFit ltac:(change (Z.of_nat (length OrderBytes.symbol_bytes)) with 32 in OFit;exact OFit)
+   ltac:(intros j J;apply (RO _ _ CRO);lia) ltac:(intros j J;apply (RO _ _ SRO);lia)
    ltac:(intros j J;apply (RO _ _ ORO);lia)
-   ltac:(intros j J;perms;apply orb_true_iff;left;apply (BlockAccess.image_member _ _ CommonBytes.address CommonBytes.symbol_bytes);[destruct pol;left;reflexivity|unfold ScalarNative.text in *;lia])
+   ltac:(intros j J;perms;apply orb_true_iff;left;apply (BlockAccess.image_member _ _ CommonBytes.address CommonBytes.symbol_bytes);[destruct pol;left;reflexivity|lia])
    ltac:(intros x X;perms;apply orb_true_iff;right;apply Permissions.within_spec;unfold BatchScalar.scalar_size,BatchScalar.scalar_code;exact X)
    ltac:(intros x X;perms;apply orb_true_iff;left;apply Permissions.within_spec;lia)
    ltac:(intros x X;perms;apply orb_true_iff;right;rewrite !orb_true_iff;
@@ -112,14 +114,14 @@ Proof.
    ltac:(intros j J;rewrite Ptr by exact J;destruct (Away j J);destruct (AwayS j J);unfold Rows.frame,Return.sp in *;lia)
    ltac:(split;[unfold ByteRanges.disjoint,Rows.frame,Return.sp in *;lia|split;
            [apply (Apart _ (Z.of_nat (length SignatureScalar.ObjectBytes.symbol_bytes)) ltac:(vm_compute;reflexivity) SRO)|apply (Apart _ 32 ltac:(lia) ORO)]]))
-   as (k & u & Run & [UPC USP UBX U15 U12 U13 U14 UBP [P8 [P16 [P24 [P32 P40]]]] UBytes [Mask Digits]]).
+   as (k & u & Run & [UPC USP _ _ UBX U15 U12 U13 U14 UBP [P8 [P16 [P24 [P32 P40]]]] UBytes [Mask Digits]]).
  exists k,u;split;[exact Run|].
  assert (Same:forall x,~(f-120<=x<f-8) -> ~(scratch e+512<=x<scratch e+1024) -> byte u x=byte t x).
  { intros x X Y;apply UBytes;[replace (f-8-112) with (f-120) by ring;lia|lia]. }
  assert (Frame:forall x,f-8<=x<f+1008 -> byte u x=byte t x).
  { intros x X;apply Same;[lia|unfold Rows.frame,Return.sp in *;unfold ByteRanges.disjoint in SS;lia]. }
  assert (Word:forall a,f-8<=a -> a+8<=f+1008 -> load 8 u a=load 8 t a) by (intros a A1 A2;apply load_ext;intros i Ii;apply Frame;lia).
- assert (Scal:forall j,(j<8)%nat -> load 32 t (ScalarNative.pointer (f+512) t j)=ScalarReject.original_scalar e (BatchWindow.row e j)).
+ assert (Scal:forall j,(j<8)%nat -> load 32 t (ScalarEntry.pointer (f+512) t j)=ScalarReject.original_scalar e (BatchWindow.row e j)).
  { intros j J;rewrite Ptr by exact J;unfold ScalarReject.original_scalar,read_input;cbn [s_bytes].
    rewrite Digest.read_octets by exact Bytes;fold (ScalarReject.sig_ptr e (BatchWindow.row e j)).
    apply read_le_ext;intros i Ii;apply Kept;destruct (Sig j J) as (_ & _ & N);apply N;lia. }

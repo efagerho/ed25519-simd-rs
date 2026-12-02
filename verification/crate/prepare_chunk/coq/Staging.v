@@ -19,6 +19,9 @@ Definition workspace p := stack p-frame.
 Definition pointer_store_offset := 43%nat.
 Definition scalar_call_offset := 60%nat.
 Definition scalar_rel common_pc := ObjectBytes.address-(common_pc+Z.of_nat scalar_call_offset+5).
+Lemma scalar_target slide common_pc :
+ slide+common_pc+65+scalar_rel common_pc=slide+ObjectBytes.address.
+Proof. unfold scalar_rel,scalar_call_offset;change (Z.of_nat 60) with 60;ring. Qed.
 Definition linked_scalar_call common_pc (text:list Z) :=
  firstn 7 (skipn pointer_store_offset text)=Encode.encode (VectorMoves.Output 0 4 0) /\
  firstn 5 (skipn scalar_call_offset text)=Encode.encode (Instr.CALL (scalar_rel common_pc)) /\

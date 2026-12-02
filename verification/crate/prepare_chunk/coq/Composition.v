@@ -25,11 +25,12 @@ Definition accepts p j :=
 (* The checker's mask and digits, read on the core state it returns. *)
 Definition digits (out:State.state) dst j :=
  map (fun k=>signed_byte (State.byte out (dst+64*Z.of_nat j+Z.of_nat k))) (seq 0 64).
-Definition scalar_result p out :=
+Definition recoded (out:State.state) dst (scalar:nat->Z) :=
  0<=State.reg out State.RAX<256 /\ forall j,(j<8)%nat ->
- let s:=signature_scalar p j in let ds:=digits out (scratch p+digits_offset) j in
+ let s:=scalar j in let ds:=digits out dst j in
  (bit (State.reg out State.RAX) j=true <-> s<L) /\
  if s<?L then Forall (fun d=> -8<=d<8) ds /\ number 16 ds=s else ds=repeat 0 64.
+Definition scalar_result p out := recoded out (scratch p+digits_offset) (signature_scalar p).
 
 Definition index (sig:bool) j := if sig then (8+j)%nat else j.
 Definition outputs p := lane_output Ed25519Simd.Decode.Program.code (staged p) (scratch p) true.

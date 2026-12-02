@@ -5,7 +5,7 @@ import shutil
 import tempfile
 
 from audit import ENTRIES, FLAGS
-from crate.post_hash.build import symbol_inputs
+from evidence import symbol_inputs
 from crate.post_hash.check_mutations import compile_module, mutate
 
 CASES = (

@@ -18,9 +18,9 @@ HERE = Path(__file__).resolve().parent
 # The deferred ladder reuses the production chain with its own statement,
 # prologue, top pair and loop offsets.
 FULL_MODULES = ("LinkedBytes", "Seed", "Accumulator", "Operands", "Audit", "Frame", "EntryNative", "StageCall",
-                "SeedNative", "TopNative", "RoundNative", "LoopNative", "NativeLadder", "Object")
+                "SeedNative", "TopNative", "LoopLayout", "RoundNative", "LoopNative", "NativeLadder", "Object")
 FULL_SOURCES = {"Audit": "LadderAudit.v", "EntryNative": "EntryDeferred.v", "TopNative": "TopDeferred.v",
-                "RoundNative": "RoundDeferred.v", "LoopNative": "LoopDeferred.v",
+                "LoopLayout": "LoopLayout.v",
                 "NativeLadder": "LadderDeferred.v", "Object": "ProductObject.v"}
 FLAGS = ["-Q", "Point", "Ed25519Simd.Point", "-Q", "Double4", "Ed25519Simd.Double4",
          "-Q", "CachedAdd", "Ed25519Simd.CachedAdd", *library_flags()]

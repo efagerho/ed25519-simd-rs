@@ -9,17 +9,14 @@ From Machine.core.theory Require Permissions SysV ByteRanges.
 From Machine Require Import sym.regions.MemoryGeometry.
 From Curve25519.group Require Import Affine Representation DoubleScalar.
 From Ed25519Simd Require Import Wide51 PointResults.
-From Ed25519Simd.StageRound Require Audit ObjectBytes.
-From Ed25519Simd.LadderStep Require Audit.
-From Ed25519Simd.FullLadder Require Import LinkedBytes Operands Accumulator Audit RoundNative.
+From Ed25519Simd.FullLadder Require Import LoopLayout LinkedBytes Operands Accumulator Audit RoundNative.
 From Ed25519Simd.FullLadder Require Frame.
 Import ListNotations. Local Open Scope Z_scope.
-Local Notation code:=LinkedBytes.symbol_bytes.
-Module SA := Ed25519Simd.StageRound.Audit.
+Local Notation code:=Ed25519Simd.FullLadder.LinkedBytes.symbol_bytes.
 
-Definition start := Eval vm_compute in block 822 1.
-Definition epilogue := Eval vm_compute in block 880 8.
-Lemma blocks : decode_block 1 [(0,code)] 822=Some start /\ decode_block 8 [(0,code)] 880=Some epilogue.
+Definition start := Eval vm_compute in block loop_init 1.
+Definition epilogue := Eval vm_compute in block loop_exit 8.
+Lemma blocks : decode_block 1 [(0,code)] loop_init=Some start /\ decode_block 8 [(0,code)] loop_exit=Some epilogue.
 Proof. vm_compute;split;reflexivity. Qed.
 
 Section Loop.
@@ -30,10 +27,9 @@ Local Notation pt:=(reg c0 RDI).
 Local Notation base:=(base_of c0).
 Local Notation perm:=(permissions slide c0).
 Local Notation pol:=(store_policy c0).
-Hypotheses (P:placement slide c0) (Mode:reg c0 R9=bits full)
- (Fits:forall a n,In (a,n) (external_ranges c0) -> fits64 a n)
- (Digits:signed_digits c0) (Tables:valid_tables c0 B A)
- (stage:SA.native Ed25519Simd.StageRound.ObjectBytes.symbol_bytes) (step:LA.ladder_contract).
+Hypothesis P : placement slide c0.
+Hypothesis one_round : forall n c,(n<31)%nat -> head slide c0 B A n c ->
+ exists k t,G.run perm pol k c=Some t /\ round_post slide c0 B A full n c t.
 
 Definition kept c t:=forall x,~(pt<=x<pt+1280) -> ~(base-1360<=x<base+3520) -> byte t x=byte c x.
 
@@ -53,13 +49,13 @@ Proof.
  intros K L H;apply load_ext;intros i I;apply K;pose proof (Frame.base_range _ _ P);pose proof (Frame.point _ _ P);lia.
 Qed.
 
-Definition loop_post c t:=rip t=w64(o+880) /\ reg t RSP=base /\ reg t RBP=top-8 /\ kept c t /\
+Definition loop_post c t:=rip t=w64(o+loop_exit) /\ reg t RSP=base /\ reg t RBP=top-8 /\ kept c t /\
  strict (words t pt) /\ extended full (words t pt) (accumulated c0 B A 32) /\ (full=false -> zero_t (words t pt)).
 
 Theorem rounds n : forall c,(n<31)%nat -> head slide c0 B A n c -> exists k t,G.run perm pol k c=Some t /\ loop_post c t.
 Proof.
  induction n as [|n IH];intros c N H;
-   destruct (round slide c0 B A full P Mode Fits Digits Tables stage step _ c N H) as
+   destruct (one_round _ c N H) as
    (k & t & Run & PC & SP & BP & BX & R12' & R13' & R14' & R15' & K & Strict & Value & Zero).
  - exists k,t;split;[exact Run|];rewrite Bool.andb_true_r in Value,Zero.
    split;[exact PC|split;[exact SP|split;[exact BP|split;[exact K|split;[exact Strict|split;[exact Value|exact Zero]]]]]].
@@ -79,7 +75,7 @@ Proof.
 Qed.
 
 (* The epilogue pops the six saved registers from below the return word. *)
-Theorem returned c : loaded c o code -> rip c=w64(o+880) -> reg c RBP=top-8 ->
+Theorem returned c : loaded c o code -> rip c=w64(o+loop_exit) -> reg c RBP=top-8 ->
  exists t,G.run perm pol 8 c=Some t /\ rip t=load 8 c top /\ reg t RSP=w64(top+8) /\
  reg t R15=load 8 c (top-48) /\ reg t R14=load 8 c (top-40) /\ reg t R13=load 8 c (top-32) /\
  reg t R12=load 8 c (top-24) /\ reg t RBX=load 8 c (top-16) /\ reg t RBP=load 8 c (top-8) /\
@@ -91,7 +87,7 @@ Proof.
  pose proof (Frame.text_fit _ _ P _ _ Own) as Fit;pose proof (Frame.text_ro _ _ P _ _ Own) as RO.
  assert (X:forall j,(j<length code)%nat -> G.executable perm (o+Z.of_nat j)=true)
    by (intros j J;apply (Frame.text_exec slide c0 _ _ Own);lia).
- assert (Len:Z.of_nat(length code)=895) by reflexivity.
+ assert (Len:Z.of_nat(length code)=text_size) by reflexivity.
  symbolic Map Fit RO X (proj2 blocks).
  all: try (f_equal;lia).
  all: intros x;sym_eval;reflexivity.

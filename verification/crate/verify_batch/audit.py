@@ -10,9 +10,10 @@ import sys
 HERE = Path(__file__).resolve().parent
 VERIFY = HERE.parents[1]
 sys.path.insert(0, str(VERIFY))
-from crate.post_hash.build import load_callees, proof_roots, symbol_inputs
+from crate.signature_scalar.audit import READONLY_LITERALS as SCALAR_LITERALS
+from crate.sha512_challenge.audit import READONLY_LITERALS as SHA512_LITERALS
+from evidence import load_callees, proof_roots, symbol_inputs, write_evidence
 from elf import symbol_bytes
-from evidence import write_evidence
 from proof_build import ED25519_FLAGS, MASK_PROJECTS, compile_libraries, library_flags, stage_sources, write_project
 
 NS = "Ed25519Simd.VerifyBatch"
@@ -120,7 +121,8 @@ def replay(elf, work, deps, jobs, project_only=False):
     shutil.copytree(HERE / "coq", dest)
     symbols, _ = symbol_inputs(elf, dest, ENTRIES)
     symbols.extend(table_inputs(elf, dest))
-    callees = load_callees(elf, work, deps, DEPENDENCIES, {}, sources_only=True)
+    callees = load_callees(elf, work, deps, DEPENDENCIES, {},
+                          readonly_literals=SCALAR_LITERALS | SHA512_LITERALS, sources_only=True)
     if project_only:
         link_project_sources(work)
     write_project(work, FLAGS, sorted(work.rglob("*.v")))

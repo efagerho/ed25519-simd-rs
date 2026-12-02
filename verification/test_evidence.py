@@ -281,7 +281,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 self.assertEqual((work / "scalar_order.bin").read_bytes(), bytes(32))
             if component == "key_table":
                 for path in ("mask_listing.py", "decompress_r/audit.py", "cached_add/listing.py",
-                             "post_hash/build.py", "key_table/mutations.py"):
+                             "evidence.py", "key_table/mutations.py"):
                     self.assertIn("sources/" + path, manifest["files"])
                 self.assertEqual((work / "cached.bin").read_bytes(), b"c")
             project = (work / "_CoqProject").read_text().splitlines()
@@ -294,6 +294,33 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
 
 class LinkedElfTests(unittest.TestCase):
+    def test_callee_literal_uses_owner_extent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "release.elf"
+            image.write_bytes(b"fixture")
+            audit = root / "child-audit"
+            audit.mkdir()
+            blob = audit / "constant.bin"
+            blob.write_bytes(b"abcd")
+            manifest = {"elf": {"sha256": evidence.sha256(image)}, "symbols": [
+                {"name": "constant", "path": blob.name, "address": 4096, "size": 4}]}
+            (audit / "manifest.json").write_text(json.dumps(manifest))
+
+            def replay():
+                return evidence.load_callees(image, root, root, {"child": ()}, {},
+                                             readonly_literals={"constant": 4})
+
+            with patch.object(evidence, "symbol_bytes", return_value=b"abcd") as read:
+                self.assertEqual(replay(), [("constant", 4096, b"abcd")])
+                read.assert_called_once_with(image, 4096, 4, readonly_data=True)
+                # A truncated bundle must still match the extent certified by the owner.
+                blob.write_bytes(b"ab")
+                manifest["symbols"][0]["size"] = 2
+                (audit / "manifest.json").write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "differs from ELF"):
+                    replay()
+
     def test_release_mapping(self):
         # One text section with an independently supplied program-header mapping.
         ident = b"\x7fELF\x02\x01" + bytes(10)

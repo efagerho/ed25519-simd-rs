@@ -18,7 +18,7 @@ from proof_build import GROUP_PROJECTS, check_object, compile_libraries, write_s
 SYMBOL = "ed25519_simd_mul_s_base_minus_k_public"
 SOURCE = VERIFY.parent / "src/wide/avx512ifma/mul_s_base_minus_k_public.S"
 MODULES = ("LinkedBytes", "Seed", "Operands", "Accumulator", "Audit", "Frame", "EntryNative", "StageCall",
-           "SeedNative", "TopNative", "RoundNative", "LoopNative", "NativeLadder", "Object")
+           "SeedNative", "TopNative", "LoopLayout", "RoundNative", "LoopNative", "NativeLadder", "Object")
 
 
 def compile_full(elf, work, flags, modules=MODULES):

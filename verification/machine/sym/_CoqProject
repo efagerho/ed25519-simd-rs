@@ -32,9 +32,7 @@ regions/MemoryGeometry.v
 regions/MemoryCoverage.v
 regions/ByteExecution.v
 regions/RegionResult.v
-packing/PackedOps.v
 packing/IndexedOps.v
-masks/MaskedWordOps.v
 masks/MaskPrograms.v
 regions/Transfers.v
 regions/Buffers.v

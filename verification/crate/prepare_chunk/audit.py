@@ -8,8 +8,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 VERIFY = HERE.parents[1]
 sys.path.insert(0, str(VERIFY))
-from crate.post_hash.build import load_callees, symbol_inputs
-from evidence import write_evidence
+from crate.signature_scalar.audit import READONLY_LITERALS as SCALAR_LITERALS
+from evidence import load_callees, symbol_inputs, write_evidence
 from proof_build import ED25519_FLAGS, check_object, compile_signature_equations, component_flags
 
 ENTRIES = {"Common": "ed25519_simd_prepare_chunk"}
@@ -31,7 +31,7 @@ def replay(elf, work, dependencies):
     dest = work / "PrepareChunk"
     dest.mkdir()
     symbols, inputs = symbol_inputs(elf, dest, ENTRIES)
-    callees = load_callees(elf, work, dependencies, DEPENDENCIES, {})
+    callees = load_callees(elf, work, dependencies, DEPENDENCIES, {}, readonly_literals=SCALAR_LITERALS)
     for name in (*inputs, *MODULES):
         if name in MODULES:
             shutil.copyfile(HERE / "coq" / (name + ".v"), dest / (name + ".v"))

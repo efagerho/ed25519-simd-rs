@@ -262,7 +262,7 @@ Proof.
    cbn [Nat.add] in L0,L1,L2,L3;rewrite L0,L1,L2,L3;unfold pointer.
    change (8*Z.of_nat 0) with 0;change (8*Z.of_nat 1) with 8;change (8*Z.of_nat 2) with 16;change (8*Z.of_nat 3) with 24.
    now rewrite Z.add_0_r. }
- assert (LaneV:forall j,(j<8)%nat -> kbit v 1 j=accepted j /\ forall i,(i<4)%nat -> lane v i j=chunk (selected j+bias 64) i).
+ assert (LaneV:forall j,(j<8)%nat -> kbit v 1 j=accepted j /\ forall i,(i<4)%nat -> lane v i j=qword_chunk (selected j+bias 64) i).
  { intros j J;destruct Lanes as [V K _].
    destruct (lane_result (fun r=>lane u r j) (fun k=>kbit u k j) (reg u RAX) rd ro j J
      ltac:(intros i I;apply w64_range) R0 R1 R3) as [Mk Zm].

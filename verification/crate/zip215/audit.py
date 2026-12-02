@@ -8,8 +8,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 VERIFY = HERE.parents[1]
 sys.path.insert(0, str(VERIFY))
-from evidence import write_evidence
-from crate.post_hash.build import SHARED_FLAGS, compile_shared, load_callees, symbol_inputs
+from evidence import load_callees, symbol_inputs, write_evidence
+from crate.post_hash.build import SHARED_FLAGS, compile_shared
 from proof_build import ED25519_FLAGS, check_object, compile_signature_equations, component_flags
 
 DEPENDENCIES = {

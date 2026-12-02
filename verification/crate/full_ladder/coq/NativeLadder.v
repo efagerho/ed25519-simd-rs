@@ -207,7 +207,8 @@ Proof.
    - intros cc j Cc J i Ii;unfold cell;rewrite W7 by lia;exact (QB cc j Cc J i Ii).
    - intros j J;rewrite (point_values_ext _ _ _ W7 J);specialize (QQ j J);apply proj1 in QQ.
      unfold operand_point,affine,weight in QQ;cbn iota in QQ;exact QQ. }
- destruct (LoopNative.rounds slide c B A full P Mode Fits Digits Tables stage step 30 t7 ltac:(lia) Head)
+ destruct (LoopNative.rounds slide c B A full P
+   (RoundNative.round slide c B A full P Mode Fits Digits Tables stage step) 30 t7 ltac:(lia) Head)
    as (k8 & t8 & Run8 & P8 & SP8 & BP8 & K8 & Strict8 & Value8 & Zero8).
  apply (chain _ _ _ _ _ _ Run8).
  destruct (LoopNative.returned slide c P t8 (still_loaded _ _ _ Run8 T7 _ _ Own) P8 BP8)

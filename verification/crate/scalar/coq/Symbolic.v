@@ -3,7 +3,7 @@ From Coq Require Import List ZArith Bool Lia Ring.
 From Machine Require Import sym.assembly.Instructions.
 From Machine.core Require State Instr.
 From Ed25519Simd.Scalar Require Import ScalarSpec.
-From Ed25519Simd Require KernelExpressions.
+From ProofArithmetic.x86 Require KernelExpressions.
 Import ListNotations. Open Scope Z_scope.
 
 (* This checker reuses the existing proved interval and polynomial engines.

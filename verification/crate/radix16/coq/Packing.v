@@ -1,3 +1,4 @@
+From ProofArithmetic Require Import Radix.
 (* Biasing the five 52-bit limbs of each lane and carrying them into four
    qwords produces the 64-bit chunks of the biased reduced scalar. *)
 From Machine.core Require Bits.
@@ -9,7 +10,6 @@ From Machine Require sym.regions.RegionCore.
 From Ed25519Simd.Scalar Require Import ScalarSpec.
 Local Open Scope Z_scope.
 
-Definition chunk x i := (x/2^(64*Z.of_nat i)) mod 2^64.
 Definition biased i j := Add (Lit 0x8888888888888) (Load i j).
 Fixpoint carried i j := match i with O=>biased 0 j | S k=> Add (biased i j) (RightQ (carried k j) 52) end.
 Definition packed i j :=
@@ -38,9 +38,9 @@ Proof.
  now rewrite Z.mod_add by lia.
 Qed.
 Local Lemma drop_bias x i : (i<4)%nat ->
- chunk (x + bias 65) i = chunk (x + bias 64) i.
+ qword_chunk (x + bias 65) i = qword_chunk (x + bias 64) i.
 Proof.
- intro I; unfold chunk; four i;
+ intro I; unfold qword_chunk; four i;
  match goal with |- ((_ / ?d) mod _) = _ =>
  let m:=eval vm_compute in (2^256/d) in
  replace (x + bias 65) with (x+bias 64+(8*m)*d) by
@@ -60,7 +60,7 @@ Proof. intros;split;[apply Z.div_pos|apply Z.div_lt_upper_bound];lia. Qed.
 
 Lemma packed_word e j i : (i<4)%nat ->
  (forall k,(k<5)%nat -> 0<=limb_words e (8*k+j)%nat<B) ->
- value e (packed i j)=chunk (lane_output (limb_words e) j+bias 64) i.
+ value e (packed i j)=qword_chunk (lane_output (limb_words e) j+bias 64) i.
 Proof.
  intros I Bound.
  set (b:=fun k=>0x8888888888888+limb_words e (8*k+j)%nat).
@@ -87,7 +87,7 @@ Proof.
    (radix (b 0%nat) (radix (b 1%nat) (radix (b 2%nat) (radix (b 3%nat) (radix (b 4%nat) 0))))).
  2:{ unfold b,radix. change (bias 65) with 0x88888888888888888888888888888888888888888888888888888888888888888.
      unfold lane_output. cbn [Radix.number List.map seq];unfold B;ring. }
- four i; unfold packed,chunk; rewrite pack_expr; cbn [Nat.eqb]; try rewrite right_value.
+ four i; unfold packed,qword_chunk; rewrite pack_expr; cbn [Nat.eqb]; try rewrite right_value.
  1: change (2^(64*Z.of_nat 0)) with (2^0);
    rewrite (window _ _ _ (2^0) (2^52) (2^40)) by (first [reflexivity|lia]);
    rewrite Z.div_1_r.

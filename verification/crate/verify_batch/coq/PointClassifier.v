@@ -3,7 +3,8 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Basics Memory Program Images BranchTree.
 From Machine.core.theory Require Permissions BlockAccess Octets.
-From Ed25519Simd.VerifyBatch Require PointBytes PointWords Digest Policy.
+From Curve25519.group Require PointWords.
+From Ed25519Simd.VerifyBatch Require PointBytes Digest Policy.
 From Ed25519 Require Simd0376.
 From Curve25519.group Require Import PointAdmission.
 Import ListNotations. Local Open Scope Z_scope.

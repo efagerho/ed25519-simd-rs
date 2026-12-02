@@ -12,8 +12,9 @@ sys.path.insert(0, str(VERIFY))
 from elf import symbol_bytes, symbol_extent
 from evidence import write_evidence
 from proof_build import SHARED_ENV, check_object, compile_libraries, stage_sources, write_project, write_symbol_bytes
-from probes import check_hardware
+from crate.sha512_challenge.probes import check_hardware
 
+READONLY_LITERALS = {"sha512_literals": 832}
 SYMBOL = "ed25519_simd_sha512_challenge"
 COMPONENT = "sha512_challenge"
 NAMESPACE = "Ed25519Simd.Sha512Challenge"
@@ -38,7 +39,7 @@ def extract(binary):
         raise ValueError("expected exactly one RIP-relative prefix-length broadcast")
     disp = raw.index(prefix) + len(prefix)
     ro = pc + disp + 4 + int.from_bytes(raw[disp:disp+4], "little", signed=True) - 64
-    return [(SYMBOL, pc, raw), ("sha512_literals", ro, symbol_bytes(binary, ro, 832, readonly_data=True))]
+    return [(SYMBOL, pc, raw), ("sha512_literals", ro, symbol_bytes(binary, ro, READONLY_LITERALS["sha512_literals"], readonly_data=True))]
 
 
 def write_input(path, address, data):

@@ -15,7 +15,8 @@ programs and can be built using only the Coq standard library.
 | [AdditionChain.v](AdditionChain.v) | Multiplication and squaring chains preserve any relation respected by both operations, including across saved slots. |
 
 [Core qword expressions](x86/WordExpressions.v) describe unmasked register operations.
-Its soundness theorem requires a successful translation and proves equality
+[KernelExpressions.v](x86/KernelExpressions.v) translates register-only kernel instructions at a given mask width.
+The expression soundness theorem requires a successful translation and proves equality
 with the machine result without exceptions. Routine interpreters handle loads
 and memory IFMA explicitly; their checks reject unsupported translations.
 

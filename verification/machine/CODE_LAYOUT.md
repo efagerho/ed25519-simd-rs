@@ -59,8 +59,6 @@ proof resumes on the returned core state at the saved address.
 | File | Contents |
 | --- | --- |
 | [IndexedLoad.v](sym/assembly/IndexedLoad.v) and [IndexedOps.v](sym/packing/IndexedOps.v) | Name the core instructions of scalar and indexed vector loads and evaluate register-only/load blocks to terms over the incoming registers and byte memory (`IndexedOps`). The access log records each full operand width. |
-| [MaskedWordOps.v](sym/masks/MaskedWordOps.v) | Encode and execute qword arithmetic and per-lane opmask operations with register or RIP-relative broadcast sources. |
-| [PackedOps.v](sym/packing/PackedOps.v) | Name the core instructions for unmasked qword and byte operations on registers and RDI-relative rows, and execute them on delayed expressions. |
 | [ProgramLayout.v](sym/assembly/ProgramLayout.v) | Names the core instructions of block bodies and terminators. Defines blocks, shared vector fragments, and padding. `image` emits the core encoding of each instruction. `valid_program` checks encodability, contiguous layout, and static control-flow targets. |
 | [Assembly.v](sym/assembly/Assembly.v) | Assembles addressed source blocks into a program. Collects vector fragments and computes call and jump displacements relative to the end of the instruction. |
 | [IntelSyntax.v](sym/assembly/IntelSyntax.v) | Coq notation for register names, memory operands, scalar and vector instructions, and named branch targets. Exposes `assemble` to listings that import the notation. |

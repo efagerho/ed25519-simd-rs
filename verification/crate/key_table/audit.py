@@ -10,8 +10,7 @@ VERIFY = HERE.parents[1]
 sys.path.insert(0, str(VERIFY))
 from crate.cached_add import certificate, listing
 from crate.decompress_r import audit as decoder
-from crate.post_hash.build import load_callees, symbol_inputs
-from evidence import write_evidence
+from evidence import load_callees, symbol_inputs, write_evidence
 from proof_build import MASK_PROJECTS, check_object, compile_libraries, compile_object, component_flags, write_project
 
 ENTRY = "ed25519_simd_build_key_tables"

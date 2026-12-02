@@ -44,4 +44,4 @@ different scales. If the determinant vanishes in every lane, each lane
 therefore satisfies the ZIP-215 equation. The linked assembly certificate
 connects both branch outcomes to the returned mask. [Shortcut theorem](group/Cofactor.v) · [Assembly theorem](../crate/torsion/README.md)
 
-[PointAdmission.v](group/PointAdmission.v) proves that screening the unsigned encoded y coordinate gives exactly canonical compression and non-small order for every decodable point.
+[PointAdmission.v](group/PointAdmission.v) proves that screening the unsigned encoded y coordinate gives exactly canonical compression and non-small order for every decodable point. [PointWords.v](group/PointWords.v) proves the equivalent screen on four little-endian qwords.

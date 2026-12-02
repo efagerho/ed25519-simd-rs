@@ -1,3 +1,4 @@
+From ProofArithmetic Require Import Radix.
 From Coq Require Import List ZArith.
 From Machine.core Require Instr State.
 From Machine.core.theory Require SymbolicRows SymbolicMasks.
@@ -24,7 +25,7 @@ Proof. vm_compute;reflexivity. Qed.
 Definition literal_word bs off := State.read_le 8 (fun i=>nth (Z.to_nat i) bs 0) off.
 Definition input := if Nat.eqb mutation 1 then 0x7777777777777778 else L.
 Definition state := M.run 0%nat (fun a=>literal_word MutantOrder.symbol_bytes (a-ro)) (compare_pc pc) damaged
- (M.Lane (fun r=>chunk input (r-8)%nat) (fun _=>false) 0).
+ (M.Lane (fun r=>qword_chunk input (r-8)%nat) (fun _=>false) 0).
 Definition reference := State.State 0 (fun _=>0) (fun r _=>M.zmm state r) (fun _ _=>false) None None (fun _=>0).
 Definition row_byte k := match R.stores output_state 0 with
  | Some v=>R.value reference (R.octet v k) | None=>0 end.

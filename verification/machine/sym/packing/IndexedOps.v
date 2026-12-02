@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool.
 From Machine Require Import sym.assembly.IndexedLoad.
-From Machine Require sym.packing.PackedOps.
+From Machine Require core.theory.SymbolicRows.
 From Machine.core Require Instr.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -22,9 +22,9 @@ Record symbolic := State {
 Definition initial := State G V Incoming [].
 Definition effective g a := W64 (Plus (if indexed a then Plus (g (base a)) (g 0%nat)
                                       else g (base a)) (K (displacement a))).
-Definition setg s d t flag := State (PackedOps.update (gp s) d t) (vec s) flag (loads s).
+Definition setg s d t flag := State (SymbolicRows.update (gp s) d t) (vec s) flag (loads s).
 Definition set32 s d t := let w := W32 t in setg s d w (IsZero w).
-Definition setv s d row := State (gp s) (PackedOps.update (vec s) d row) (zf s) (loads s).
+Definition setv s d row := State (gp s) (SymbolicRows.update (vec s) d row) (zf s) (loads s).
 (* Construct the symbolic result and the access log from the same effective
    address. A half-vector read contributes one 32-byte operand even if a
    later permutation discards some qwords. *)
@@ -37,7 +37,7 @@ Definition at_lane addr j := Read 8 (Plus addr (K (8*Z.of_nat j))).
    Every other instruction leaves the state as it is. *)
 Definition step s (op : Instr.instr) :=
   let g := gp s in let v := vec s in let f := zf s in let n := gpr_index in
-  let unpack h d a b := setv s d (fun j=>let '(r,l):=PackedOps.unpack_source h a b j in v r l) in
+  let unpack h d a b := setv s d (fun j=>let '(r,l):=Bits.unpack_source h a b j in v r l) in
   match op with
   | Instr.LEA d (Instr.Mem b (Some (i, Instr.S2)) Instr.NoDisp) =>
       setg s (n d) (W64 (Plus (g (n b)) (Times (K 2) (g (n i))))) f
@@ -45,7 +45,7 @@ Definition step s (op : Instr.instr) :=
   | Instr.VBIN Instr.VPUNPCKLQDQ d _ _ a (Instr.VReg b) => unpack false d a b
   | Instr.VBIN Instr.VPUNPCKHQDQ d _ _ a (Instr.VReg b) => unpack true d a b
   | Instr.VSHUFI64X2 d a b i =>
-      setv s d (fun j=>let '(r,l):=PackedOps.shuffle_source a b (Z.to_nat i) j in v r l)
+      setv s d (fun j=>let '(r,l):=Bits.shuffle_source a b (Z.to_nat i) j in v r l)
   | Instr.MOVZXrm two d a =>
       let w := if two then 2%nat else 1%nat in
       read_operand s (of_core 1 a) w (fun addr => setg s (n d) (Read w addr) f)
@@ -79,10 +79,10 @@ Lemma step_LoadG s d a : (d < 16)%nat -> (base a < 16)%nat ->
   step s (LoadG d a) = read_operand s a 8 (fun addr => setg s d (Read 8 addr) (zf s)).
 Proof. intros D B. unfold LoadG. now form. Qed.
 Lemma step_UnpackWords s h d a b : step s (UnpackWords h d a b) =
-  setv s d (fun j => let '(r,l) := PackedOps.unpack_source h a b j in vec s r l).
+  setv s d (fun j => let '(r,l) := Bits.unpack_source h a b j in vec s r l).
 Proof. now destruct h. Qed.
 Lemma step_ShuffleWords s d a b i : step s (ShuffleWords d a b i) =
-  setv s d (fun j => let '(r,l) := PackedOps.shuffle_source a b i j in vec s r l).
+  setv s d (fun j => let '(r,l) := Bits.shuffle_source a b i j in vec s r l).
 Proof. unfold ShuffleWords. now form. Qed.
 Lemma step_MovZX s two a : (base a < 16)%nat -> step s (MovZX two a) =
   let n := if two then 2%nat else 1%nat in read_operand s a n (fun addr => setg s 0%nat (Read n addr) (zf s)).

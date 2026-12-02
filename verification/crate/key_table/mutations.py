@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from audit import ENTRY, FLAGS, build_project, decoder
-from crate.post_hash.build import symbol_inputs
+from evidence import symbol_inputs
 from crate.post_hash.check_mutations import compile_module, mutate
 from elf import executable_offset, symbol_extent
 

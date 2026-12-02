@@ -56,14 +56,27 @@ Hypotheses
  (digits_apart:(dst+1024<=sp-112 \/ sp<=dst+512) /\
     (dst+1024<=callee \/ callee+Z.of_nat(length code)<=dst+512) /\ (dst+1024<=order \/ order+32<=dst+512)).
 
-Theorem returns : exists k t,G.run perm pol k c=Some t /\
- rip t=w64(wrapper+65) /\ reg t RSP=sp-104 /\ load 8 t (sp-112)=w64(wrapper+65) /\
- (forall j,(j<8)%nat -> load 8 t (sp-104+8*Z.of_nat j)=pointer j) /\ 0<=reg t RAX<256 /\
- (forall x,~(sp-112<=x<sp) -> ~(dst+512<=x<dst+1024) -> byte t x=byte c x) /\
- forall j,(j<8)%nat -> let x:=load 32 c (pointer j) in
- let ds:=map (fun k=>signed_byte (byte t (dst+512+64*Z.of_nat j+Z.of_nat k))) (seq 0 64) in
- (Z.testbit (reg t RAX) (Z.of_nat j)=true <-> x<L) /\
- (if x <? L then Forall (fun d=> -8<=d<8) ds /\ number 16 ds=x else ds=repeat 0 64).
+(* At the return address: the registers the wrapper set and saved, the five
+   pushed words, the result mask and the recoded rows. Other bytes keep
+   their values outside the private frame and the digit rows. *)
+Record returned (t:state) : Prop := Returned {
+ ret_pc : rip t=w64(wrapper+65);
+ ret_sp : reg t RSP=sp-104;
+ ret_link : load 8 t (sp-112)=w64(wrapper+65);
+ ret_pointers : forall j,(j<8)%nat -> load 8 t (sp-104+8*Z.of_nat j)=pointer j;
+ ret_rows : reg t RBX=dst;
+ ret_table : reg t R15=src;
+ ret_r12 : reg t R12=reg c RDX;
+ ret_r13 : reg t R13=reg c RCX;
+ ret_r14 : reg t R14=reg c R14;
+ ret_rbp : reg t RBP=reg c RBP;
+ ret_pushed : load 8 t (sp-8)=reg c RBX /\ load 8 t (sp-16)=reg c R12 /\ load 8 t (sp-24)=reg c R13 /\
+   load 8 t (sp-32)=reg c R14 /\ load 8 t (sp-40)=reg c R15;
+ ret_bytes : forall x,~(sp-112<=x<sp) -> ~(dst+512<=x<dst+1024) -> byte t x=byte c x;
+ ret_digits : recoded t (dst+512) (fun j=>load 32 c (pointer j))
+}.
+
+Theorem returns : exists k t,G.run perm pol k c=Some t /\ returned t.
 Proof.
  symbolic_on text_at fit text_ro text_ok glue_at.
  intros Glue Text.
@@ -98,24 +111,25 @@ Proof.
    (* Back in the wrapper: the return address, stack and memory. *)
    assert (Kept:forall x,~(dst+512<=x<dst+1024) -> byte t x=byte entry x).
    { intros x Out;apply Rest;unfold SignatureScalar.Audit.output;sym_eval;lia. }
-   exists 0%nat,t;split;[reflexivity|].
-   split;[rewrite Back;sym_eval;reflexivity|].
-   split;[rewrite Top;sym_eval;lia|].
-   split.
-   { rewrite (load_ext 8 t entry) by (intros i I;apply Kept;destruct digits_apart as [D _];lia).
-     sym_eval;reflexivity. }
-   split.
-   { intros j J;rewrite (load_ext 8 t entry) by (intros i I;apply Kept;destruct digits_apart as [D _];lia).
-     rewrite <-(Ptr j J);unfold SignatureScalar.Audit.ptr;sym_eval;reflexivity. }
-   split;[exact Mask|].
-   split.
-   { intros x Frame Out;rewrite Kept by exact Out;sym_eval;reflexivity. }
-   intros j J;pose proof(scalars_apart j J) as Apart;pose proof(Digits j J) as D;cbv zeta in D.
-   assert (Value:SignatureScalar.Audit.scalar entry j=load 32 c (pointer j)).
-   { unfold SignatureScalar.Audit.scalar;rewrite Ptr by exact J;
-     change (read_le 32 (byte entry) (pointer j)) with (load 32 entry (pointer j));sym_eval;reflexivity. }
-   assert (Out:reg entry RDI=dst+512) by (sym_eval;reflexivity).
-   rewrite Value,Out in D;exact D.
+   assert (Slot:forall a,sp-40<=a -> a+8<=sp -> load 8 t a=load 8 entry a).
+   { intros a A B;apply load_ext;intros i I;apply Kept;destruct digits_apart as [D _];lia. }
+   exists 0%nat,t;split;[reflexivity|];constructor;
+     try solve [rewrite Saved by (cbn;tauto);sym_eval;reflexivity].
+   + rewrite Back;sym_eval;reflexivity.
+   + rewrite Top;sym_eval;lia.
+   + rewrite (load_ext 8 t entry) by (intros i I;apply Kept;destruct digits_apart as [D _];lia).
+     sym_eval;reflexivity.
+   + intros j J;rewrite (load_ext 8 t entry) by (intros i I;apply Kept;destruct digits_apart as [D _];lia).
+     rewrite <-(Ptr j J);unfold SignatureScalar.Audit.ptr;sym_eval;reflexivity.
+   + repeat split;rewrite Slot by lia;sym_eval;reflexivity.
+   + intros x Frame Out;rewrite Kept by exact Out;sym_eval;reflexivity.
+   + split;[exact Mask|].
+     intros j J;pose proof(scalars_apart j J) as Apart;pose proof(Digits j J) as D;cbv zeta in D.
+     assert (Value:SignatureScalar.Audit.scalar entry j=load 32 c (pointer j)).
+     { unfold SignatureScalar.Audit.scalar;rewrite Ptr by exact J;
+       change (read_le 32 (byte entry) (pointer j)) with (load 32 entry (pointer j));sym_eval;reflexivity. }
+     assert (Out:reg entry RDI=dst+512) by (sym_eval;reflexivity).
+     rewrite Value,Out in D;exact D.
 Qed.
 End Call.
 
@@ -193,7 +207,7 @@ Proof.
  unfold MemoryGeometry.fits64,ByteRanges.disjoint,scalar_frame,digit_area,workspace,frame,allocation,digits_offset,signature_row in *.
  cbn [length saves] in *.
  edestruct (returns perm pol text (scalar_rel common_pc) (slide+common_pc) slide (stack p) (scratch p) (pointers p) c)
-   as (k & t & Run & Back & Top & Ret & Spill & Mask & Mem & Out).
+   as (k & t & Run & [Back Top Ret Spill _ _ _ _ _ _ _ Mem [Mask Out]]).
  all:cycle 1.
  all:try assumption.
  all:try (intros;apply Reads;lia).
@@ -201,7 +215,7 @@ Proof.
  all:try (intros;first [apply TextRO;lia|apply CodeRO;lia|apply OrderRO;lia|apply TextX;lia|apply CodeX;lia]).
  all:try (intros;rewrite ?Ptr in *;pose proof (Scalars _ H);lia).
  all:try (rewrite ?Ptr in *;lia).
- - unfold scalar_rel,scalar_call_offset;change (Z.of_nat 60) with 60;ring.
+ - apply scalar_target.
  - intros j x J X;rewrite Ptr in X;apply Reads;right;right;right;exists j;split;assumption.
  - rewrite Z.add_0_r;exact PC.
  - assert (Code:0<Z.of_nat(length SignatureScalar.ObjectBytes.symbol_bytes)) by (vm_compute;reflexivity).

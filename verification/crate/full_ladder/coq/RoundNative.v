@@ -12,24 +12,24 @@ From Ed25519Simd Require Import Wide51 PointResults.
 From Ed25519Simd.CachedAdd Require CachedAddABI.
 From Ed25519Simd.StageRound Require Audit ObjectBytes.
 From Ed25519Simd.LadderStep Require Audit LinkedBytes Callees.
-From Ed25519Simd.FullLadder Require Import LinkedBytes Operands Accumulator Audit.
+From Ed25519Simd.FullLadder Require Import LoopLayout LinkedBytes Operands Accumulator Audit.
 From Ed25519Simd.FullLadder Require StageCall Frame.
 Import ListNotations. Local Open Scope Z_scope.
 Module SA := Ed25519Simd.StageRound.Audit.
-Local Notation code:=LinkedBytes.symbol_bytes.
+Local Notation code:=Ed25519Simd.FullLadder.LinkedBytes.symbol_bytes.
 Local Notation stage_bytes:=Ed25519Simd.StageRound.ObjectBytes.symbol_bytes.
 
 Definition block off n : list instruction := match decode_block n [(0,code)] off with Some ops=>ops | None=>[] end.
-Definition stage_args := Eval vm_compute in block 828 7.
-Definition step_args := Eval vm_compute in block 853 5.
-Definition flag_load := Eval vm_compute in block 867 2.
-Definition step_jump := Eval vm_compute in block 870 1.
-Definition count := Eval vm_compute in block 875 2.
-Lemma blocks : decode_block 7 [(0,code)] 828=Some stage_args /\ decode_block 5 [(0,code)] 853=Some step_args /\
- decode_block 2 [(0,code)] 867=Some flag_load /\ decode_block 1 [(0,code)] 870=Some step_jump /\
- decode_block 2 [(0,code)] 875=Some count.
+Definition stage_args := Eval vm_compute in block round_entry 7.
+Definition step_args := Eval vm_compute in block stage_return 5.
+Definition flag_load := Eval vm_compute in block flag_offset 2.
+Definition step_jump := Eval vm_compute in block step_call 1.
+Definition count := Eval vm_compute in block step_return 2.
+Lemma blocks : decode_block 7 [(0,code)] round_entry=Some stage_args /\ decode_block 5 [(0,code)] stage_return=Some step_args /\
+ decode_block 2 [(0,code)] flag_offset=Some flag_load /\ decode_block 1 [(0,code)] step_call=Some step_jump /\
+ decode_block 2 [(0,code)] step_return=Some count.
 Proof. vm_compute;repeat split. Qed.
-Lemma targets : entry_pc+853-3637=stage_pc /\ entry_pc+875-987=L.wrapper_pc.
+Lemma targets : entry_pc+stage_return-stage_distance=stage_pc /\ entry_pc+step_return-step_distance=L.wrapper_pc.
 Proof. vm_compute;split;reflexivity. Qed.
 
 Definition words c a:=ByteRanges.buffer_words (byte c) a.
@@ -63,7 +63,7 @@ Hypotheses (P:placement slide c0) (Mode:reg c0 R9=bits full)
  (stage:SA.native stage_bytes) (step:LA.ladder_contract).
 
 Record head n c : Prop := {
- at_body : rip c=w64(o+828);
+ at_body : rip c=w64(o+round_entry);
  sp : reg c RSP=base; bp : reg c RBP=top-8; bx : reg c RBX=pt;
  keys : reg c R12=reg c0 RSI; affine_table : reg c R13=reg c0 RDX; scalar : reg c R14=reg c0 RCX;
  counter : reg c R15=Z.of_nat n+1;
@@ -75,7 +75,7 @@ Record head n c : Prop := {
 }.
 
 Definition round_post n c t:=
- rip t=w64(o+if Nat.eqb n 0 then 880 else 828) /\
+ rip t=w64(o+if Nat.eqb n 0 then loop_exit else round_entry) /\
  reg t RSP=base /\ reg t RBP=top-8 /\ reg t RBX=pt /\
  reg t R12=reg c0 RSI /\ reg t R13=reg c0 RDX /\ reg t R14=reg c0 RCX /\ reg t R15=Z.of_nat n /\
  (forall x,~(pt<=x<pt+1280) -> ~(base-1360<=x<base+3520) -> byte t x=byte c x) /\
@@ -93,7 +93,7 @@ Proof.
  pose proof (Frame.text_fit _ _ P _ _ Own) as Fit;pose proof (Frame.text_ro _ _ P _ _ Own) as RO.
  assert (X:forall j,(j<length code)%nat -> G.executable perm (o+Z.of_nat j)=true)
    by (intros j J;apply (Frame.text_exec slide c0 _ _ Own);lia).
- assert (Len:Z.of_nat(length code)=895) by reflexivity.
+ assert (Len:Z.of_nat(length code)=text_size) by reflexivity.
  pose proof (Code _ _ Own) as Map.
  symbolic_on Map Fit RO X (proj1 blocks).
  intros First M1.
@@ -109,7 +109,7 @@ Proof.
  assert (K1:forall g,In g SysV.callee_saved -> reg e1 g=reg c g)
    by (intros g G;cbn [SysV.callee_saved In] in G;repeat destruct G as [<-|G];try contradiction;sym_eval;reflexivity).
  assert (P1:rip e1=w64(slide+stage_pc)) by (sym_eval;f_equal;lia).
- assert (L1:load 8 e1 (base-8)=o+853) by (sym_eval;fin).
+ assert (L1:load 8 e1 (base-8)=o+stage_return) by (sym_eval;fin).
  assert (B1:forall x,~(base-8<=x<base) -> byte e1 x=byte c x) by (intros x Y;sym_eval;reflexivity).
  assert (T1:forall a bs,In (a,bs) texts -> loaded e1 (slide+a) bs)
    by (intros a bs I;exact (run_loaded _ _ _ _ _ _ _ First (Code _ _ I) (Frame.text_ro _ _ P _ _ I))).
@@ -125,7 +125,7 @@ Proof.
    ltac:(intros a m x I Y;rewrite B1 by (destruct (Ext a m I);lia);apply (Src a m x I Y))
    (T1 _ _ StageText) P1) as (k1 & t1 & Run1 & Back1 & SP1 & Saved1 & Out1 & Rows1).
  apply (chain _ _ _ _ _ _ Run1).
- assert (P2:rip t1=w64(o+853)) by (rewrite Back1,L1;fin).
+ assert (P2:rip t1=w64(o+stage_return)) by (rewrite Back1,L1;fin).
  assert (S2:reg t1 RSP=base) by exact SP1.
  assert (K2:forall g,In g SysV.callee_saved -> reg t1 g=reg c g) by (intros g G;rewrite Saved1,K1 by exact G;reflexivity).
  assert (BX2:reg t1 RBX=pt) by (rewrite K2 by (cbn;tauto);exact BX).
@@ -142,7 +142,7 @@ Proof.
  pose proof (T2 _ _ Own) as M2;clear First Run1.
  assert (Entry:exists k e2,G.run perm pol k t1=Some e2 /\ rip e2=w64(slide+L.wrapper_pc) /\
    reg e2 RSP=base-8 /\ reg e2 RDI=pt /\ reg e2 RSI=base /\ reg e2 RDX=bits (full && Nat.eqb n 0) /\
-   load 8 e2 (base-8)=o+875 /\ (forall g,In g SysV.callee_saved -> reg e2 g=reg c g) /\
+   load 8 e2 (base-8)=o+step_return /\ (forall g,In g SysV.callee_saved -> reg e2 g=reg c g) /\
    (forall x,~(base-8<=x<base) -> byte e2 x=byte t1 x)).
  { destruct (Nat.eq_dec n 0) as [->|NZ].
    - symbolic_on M2 Fit RO X (proj1 (proj2 blocks));intros _ M3.
@@ -201,7 +201,7 @@ Proof.
  apply (chain _ _ _ _ _ _ Run3').
  pose proof (run_outside _ _ _ _ _ Run3) as Out3.
  destruct Ret3 as (Link3 & Top3 & Saved3).
- assert (P4:rip t2=w64(o+875)) by (rewrite Link3,S3,L3;fin).
+ assert (P4:rip t2=w64(o+step_return)) by (rewrite Link3,S3,L3;fin).
  assert (S4:reg t2 RSP=base) by (rewrite Top3,S3;fin).
  assert (K4:forall g,In g SysV.callee_saved -> reg t2 g=reg c g) by (intros g G;rewrite Saved3,K3 by (apply SysV.saved_number,G || exact G);reflexivity).
  assert (B4:forall x,~(pt<=x<pt+1280) -> ~(base-1360<=x<base+3520) -> byte t2 x=byte c x).
@@ -209,7 +209,7 @@ Proof.
      apply orb_false_iff;rewrite <-!Bool.not_true_iff_false,!RegionCore.between_spec;lia));reflexivity. }
  assert (M5:loaded t2 o code) by exact (run_loaded _ _ _ _ _ _ _ Run3' (T3 _ _ Own) (Frame.text_ro _ _ P _ _ Own)).
  assert (R15_4:reg t2 R15=Z.of_nat n+1) by (rewrite K4 by (cbn;tauto);exact R15').
- assert (Count:exists t,G.run perm pol 2 t2=Some t /\ rip t=w64(o+if Nat.eqb n 0 then 880 else 828) /\
+ assert (Count:exists t,G.run perm pol 2 t2=Some t /\ rip t=w64(o+if Nat.eqb n 0 then loop_exit else round_entry) /\
    reg t R15=Z.of_nat n /\ (forall g,g<>R15 -> reg t g=reg t2 g) /\ (forall x,byte t x=byte t2 x)).
  { destruct (Nat.eq_dec n 0) as [->|NZ];symbolic M5 Fit RO X (proj2 (proj2 (proj2 (proj2 blocks)))).
    all: try (intros g G;sym_eval;reflexivity).

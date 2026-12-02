@@ -60,14 +60,13 @@ computation and prove the checked run they describe. A callee enters its
 caller's run through its own `core_return` contract and `Symbolic.run_call`.
 [Tactic](../core/theory/Symbolic.v) · [Kernel link](assembly/Kernel.v) · [Calls](assembly/KernelCalls.v)
 
-The evaluators in `packing/` and `masks/` name the instructions of their
-blocks as core instructions. `PackedOps` and `IndexedOps` evaluate packed-row
-and indexed-load blocks to delayed expressions; `MaskedWordOps` evaluates one
+`SymbolicRows` and `IndexedOps` evaluate packed-row and indexed-load blocks
+to delayed expressions. `SymbolicMasks` evaluates one
 lane of a masked qword block, and the `masked_words` probe compares it with
 the core and with hardware. `MaskTrace` and `MaskPrograms` write mask
 routines as core instructions and lay them out for the walker, and
 `LowerVector` proves that each circuit gate computes the lane evaluator's value.
-[Packed rows](packing/PackedOps.v) · [Indexed loads](packing/IndexedOps.v) · [Masked words](masks/MaskedWordOps.v) · [Mask listings](masks/MaskTrace.v) · [Gate lowering](masks/LowerVector.v)
+[Packed rows](../core/theory/SymbolicRows.v) · [Indexed loads](packing/IndexedOps.v) · [Masked words](../core/theory/SymbolicMasks.v) · [Mask listings](masks/MaskTrace.v) · [Gate lowering](masks/LowerVector.v)
 
 The row and mask interpreters assemble their blocks with `Encode.encode` and
 compare the result with the loaded bytes, after which `RoundTrip.decode_encode`

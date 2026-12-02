@@ -5,7 +5,7 @@ From Machine.core Require State Instr Step.
 From Machine Require Import sym.assembly.Instructions.
 From Curve25519 Require Import Radix51.
 From Curve25519 Require Import FieldPolynomial.
-From Ed25519Simd Require KernelExpressions.
+From ProofArithmetic.x86 Require KernelExpressions.
 Import ListNotations.
 Open Scope Z_scope.
 
