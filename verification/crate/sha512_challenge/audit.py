@@ -12,13 +12,15 @@ sys.path.insert(0, str(VERIFY))
 from elf import symbol_bytes, symbol_extent
 from evidence import write_evidence
 from proof_build import SHARED_ENV, check_object, compile_libraries, stage_sources, write_project, write_symbol_bytes
-from probes import check_hardware
+from crate.sha512_challenge.probes import check_hardware
 
+READONLY_LITERALS = {"sha512_literals": 832}
 SYMBOL = "ed25519_simd_sha512_challenge"
 COMPONENT = "sha512_challenge"
 NAMESPACE = "Ed25519Simd.Sha512Challenge"
-MODULES = ("Output", "Rounds", "Block", "Transpose", "Loader",
-           "Probe", "Lanes", "Image", "Control", "Frame", "Rows", "Execution", "Refinement", "Writes", "Audit", "Object")
+MODULES = ("FrameEnter", "FrameReturn", "MaskBranch", "VectorRows", "VectorSpill",
+           "Output", "Rounds", "Block", "Transpose", "Loader",
+           "Probe", "Lanes", "Image", "CoreEntry", "CoreLengths", "CoreSetup", "CoreInitial", "CoreRounds", "CoreTranspose", "CoreCompression", "CoreFeed", "RowFrame", "CoreTail", "CoreRows", "RowDispatch", "MixedRows", "RowReturn", "FastRows", "RowSelect", "RowLoader", "RowCall", "CallFrame", "FirstBlock", "Padding", "BlockInput", "CompressionEntry", "CompressBlock", "Stream", "Published", "NextBlock", "Returned", "Full", "LoopControl", "CorePublish", "Frame", "Rows", "Audit", "Object")
 
 
 def flags(root):
@@ -37,7 +39,7 @@ def extract(binary):
         raise ValueError("expected exactly one RIP-relative prefix-length broadcast")
     disp = raw.index(prefix) + len(prefix)
     ro = pc + disp + 4 + int.from_bytes(raw[disp:disp+4], "little", signed=True) - 64
-    return [(SYMBOL, pc, raw), ("sha512_literals", ro, symbol_bytes(binary, ro, 832, readonly_data=True))]
+    return [(SYMBOL, pc, raw), ("sha512_literals", ro, symbol_bytes(binary, ro, READONLY_LITERALS["sha512_literals"], readonly_data=True))]
 
 
 def write_input(path, address, data):
@@ -50,9 +52,9 @@ def audit(binary, work, native):
     work.mkdir(parents=True, exist_ok=False)
     symbols = extract(binary)
     if os.environ.get(SHARED_ENV):
-        compile_libraries(work, projects=("machine",))
+        compile_libraries(work, projects=("machine/core", "machine/sym"))
     else:
-        stage_sources(VERIFY, work, ("machine",))
+        stage_sources(VERIFY, work, ("machine/core", "machine/sym"))
     stage_sources(VERIFY, work, ("sha512",))
     dest = work / "Sha512Challenge"
     dest.mkdir()

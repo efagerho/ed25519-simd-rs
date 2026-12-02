@@ -9,7 +9,7 @@ from proof_build import certify_modules
 PROOF_MODULES = (
     "Double4ABI", "Double4Memory", "Kernels",
     "KernelInterface", "Round", "Double4Spec", "RoundArithmetic", "Preparation", "Finish",
-    "Execution", "Logical", "FrameProof", "Double4Bytes", "ReadFootprint", "Audit",
+    "Execution", "Logical", "FrameProof", "Double4Bytes", "ReadFootprint", "Audit", "Native",
     "EntryTests",
 )
 

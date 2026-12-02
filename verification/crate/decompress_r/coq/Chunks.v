@@ -1,5 +1,7 @@
 From Coq Require Import List ZArith Lia Bool.
-From Machine Require Import memory.ByteMemory execution.CircuitFacts execution.MaskTrace.
+From Machine Require Import sym.regions.ByteMemory.
+From Machine.core Require Bits.
+From Machine.core.theory Require BitWords.
 From Curve25519 Require Import Radix51 Field.
 From Curve25519.group Require Import PrimeField Affine Decompression.
 From Ed25519Simd Require Import Wide51.
@@ -24,7 +26,7 @@ Definition lane_output k flat ptr pair j :=
         else single k (slots(prepared k y (sign flat (base ptr second) lane)) 3%nat) in
  scheduled k y (sign flat (base ptr second) lane) t.
 Definition returned k flat ptr pair :=
- mask_word (count pair) (fun j=>if valid(lane_output k flat ptr pair j) then 1 else 0).
+ Bits.bits_value (count pair) (fun j=>valid(lane_output k flat ptr pair j)).
 
 Lemma power_input_cell k flat ptr second i j : verified k Multiply=true -> byte_memory flat -> (j<8)%nat ->
  cell (power_input k flat ptr second) i j=uv k (unpack flat (base ptr second) j) i.
@@ -75,8 +77,7 @@ Theorem decode_chunks k : verified k Multiply=true -> verified k ChainMultiply=t
  forall j,(j<count pair)%nat -> lane_claim k flat ptr pair j.
 Proof.
  intros M C S flat ptr pair B.
- destruct (mask_word_bits (count pair) (fun j=>if valid(lane_output k flat ptr pair j) then 1 else 0)
-  ltac:(intros i I;cbv beta;destruct(valid(lane_output k flat ptr pair i));auto)) as [Range Bits].
+ destruct (BitWords.bits_value_spec (count pair) (fun j=>valid(lane_output k flat ptr pair j))) as [Range Bits].
  split;[exact Range|]. intros j J. set (second:=Nat.leb 8 j). set (lane:=(j mod 8)%nat).
  assert (L:(lane<8)%nat) by (unfold lane;apply Nat.mod_upper_bound;lia).
  set (ptr':=base ptr second). set (y:=unpack flat ptr' lane).
@@ -97,11 +98,7 @@ Proof.
  unfold output_spec in F. change (residue (pack y)) with (value y) in F.
  assert (Vy:value y=residue (read_le 32 flat (ptr+32*Z.of_nat j) mod 2^255)) by (unfold value;now rewrite Val).
  rewrite Vy,Sign in F. unfold lane_claim. fold (returned k flat ptr pair) in Bits.
- specialize (Bits j J). cbv beta in Bits.
- assert (Eq:Z.testbit (returned k flat ptr pair) (Z.of_nat j)=valid(lane_output k flat ptr pair j)).
- { destruct (valid(lane_output k flat ptr pair j)),
-   (Z.testbit (returned k flat ptr pair) (Z.of_nat j)); try reflexivity; exfalso; first [pose proof (proj1 Bits eq_refl);discriminate | pose proof (proj2 Bits eq_refl);discriminate]. }
- rewrite Eq.
+ rewrite (Bits j J).
  assert (Raw: field_bound (fun _=>radix-1) y /\ pack y = read_le 32 flat (ptr+32*Z.of_nat j) mod 2^255).
  { split;[apply unpack_strict|exact Val]. }
  split;[exact Raw|]. destruct F as [X [Yb [Zb [Tb [Ey [Ez [Et Meaning]]]]]]].
@@ -113,32 +110,11 @@ Proof.
 Qed.
 
 Definition chunk_mask k flat ptr pair offset :=
- mask_word 8 (fun j=>if valid(lane_output k flat ptr pair ((if Z.eqb offset 0 then 0 else 8)+j)%nat) then 1 else 0).
-Lemma combine_masks hi lo : 0<=lo<256 -> Z.lor (Z.shiftl hi 8) lo=256*hi+lo.
-Proof.
- intro L. assert (No:Z.land (Z.shiftl hi 8) lo=0).
- { apply Z.bits_inj;intro i; destruct(Z_lt_ge_dec i 0);[rewrite !Z.testbit_neg_r by lia;reflexivity|]. rewrite Z.land_spec,Z.bits_0,Z.shiftl_spec by lia.
-   destruct (Z_lt_ge_dec i 8).
-   - rewrite Z.testbit_neg_r by lia;reflexivity.
-   - replace lo with (lo mod 2^8) by (apply Z.mod_small;exact L).
-     rewrite Z.mod_pow2_bits_high,Bool.andb_false_r by lia;reflexivity. }
- pose proof(Z.add_lor_land (Z.shiftl hi 8) lo) as E. rewrite No,Z.add_0_r in E.
- rewrite E,Z.shiftl_mul_pow2 by lia;ring.
-Qed.
-Local Lemma mask_halves (f:nat->Z) :
- 256*mask_word 8 (fun i=>f (8+i)%nat)+mask_word 8 f=mask_word 16 f.
-Proof. cbn [mask_word Nat.add Z.of_nat];ring. Qed.
-Local Lemma packed_halves (f:nat->bool) :
- let bits j:=if f j then 1 else 0 in
- Z.lor (Z.shiftl (mask_word 8 (fun i=>bits (8+i)%nat)) 8) (mask_word 8 bits)=mask_word 16 bits.
-Proof.
- intro bits;rewrite combine_masks;[apply mask_halves|].
- destruct(mask_word_bits 8 bits ltac:(intros i I;unfold bits;destruct(f i);auto)) as [R _];exact R.
-Qed.
+ Bits.bits_value 8 (fun j=>valid(lane_output k flat ptr pair ((if Z.eqb offset 0 then 0 else 8)+j)%nat)).
 Local Opaque lane_output.
 Lemma returned_by_caller h p k flat ptr pair pad : Caller.caller_result h p pair pad ->
  Caller.return_value h p pair pad (chunk_mask k flat ptr pair)=returned k flat ptr pair.
 Proof.
  intro C;rewrite Caller.return_value_ok by exact C. destruct pair;[|reflexivity].
- exact (packed_halves (fun j=>valid(lane_output k flat ptr true j))).
+ exact (BitWords.join_packed 8 8 (fun j=>valid(lane_output k flat ptr true j))).
 Qed.

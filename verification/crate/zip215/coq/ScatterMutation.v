@@ -1,28 +1,51 @@
 From Coq Require Import List ZArith Lia Bool.
-From Machine Require Import execution.LinkedCalls execution.ScalarBytes memory.WriteTrace.
-From Ed25519Simd.Zip215 Require Import ScatterTrace.
+From Machine.core Require Import Bits State.
+From Machine.core.theory Require Import Basics Program.
+From Machine.core.theory Require Permissions.
+From Ed25519Simd.Zip215 Require Import ScatterCore.
 Import ListNotations. Local Open Scope Z_scope.
+Module G := Machine.core.Access.
 
-(* Reverse the actual JAE to JB. The indexed byte is just beyond the output.
-   Both the old byte and the rejected verdict are zero. *)
+(* Reverse the actual JAE to JB. The record's only index is the output
+   length, so the mutant stores just beyond the one-byte output at 100. Under
+   a policy allowing only that byte the run stops at the store, before RET. *)
 Local Definition mutant := firstn 26 code ++ [0x72] ++ skipn 27 code.
-Local Definition entry := CPU (fun r=>match r with 6%nat=>100 | 2%nat=>1 | _=>0 end)
-  (fun _ _=>0) None (fun a=>if (a=?72)||(a=?8) then 1 else 0).
-Local Definition start := State (Running 0) entry None.
-Example reversed_guard : ~confined_prefix mutant.
+Local Definition origin := 4096.
+Local Definition entry := State origin
+ (fun g=>match g with RSI=>100 | RDX=>1 | RSP=>200 | _=>0 end) (fun _ _=>0) (fun _ _=>false) None None
+ (fun a=>if (origin<=?a) && (a<?origin+58) then nth (Z.to_nat (a-origin)) mutant 0
+         else if (a=?72)||(a=?8) then 1 else 0).
+Local Definition perm := G.Permissions (Permissions.within origin 58) (fun _=>true).
+Local Definition pol := Policy (fun x=>x=?100).
+
+Local Lemma stack_kept n : (n<=11)%nat -> option_map (fun t=>reg t RSP) (G.run perm pol n entry)=Some 200.
+Proof. intro N;do 12 (destruct n as [|n];[vm_compute;reflexivity|]);lia. Qed.
+Local Lemma stops : G.run perm pol 12 entry=None.
+Proof. vm_compute;reflexivity. Qed.
+
+Example reversed_guard : ~returns mutant.
 Proof.
  intro Safe.
- pose proof (observe_steps 12 4096 mutant start) as R.
- destruct (observe 12 4096 mutant start) as [t writes] eqn:E.
- assert (N:WordBounds.word64 (length64 entry)) by (change (0<=1<2^64);lia).
- assert (P:MemoryGeometry.fits64 (destination entry) (length64 entry)) by
-   (change (0<=100 /\ 100+1<=2^64);lia).
- specialize (Safe 4096 entry None writes t N P R).
- destruct Safe as [S _].
- assert (map (fun w=>(pc w,address w,size w)) writes=[(4131,101,1%nat)]).
- { change (map (fun w=>(pc w,address w,size w)) (snd(t,writes))=[(4131,101,1%nat)]).
-   rewrite <-E;vm_compute;reflexivity. }
- destruct writes as [|w rest];[discriminate|]. injection H as PC A W _.
- inversion S as [|? ? Allowed _];subst. assert (X:touches w 101) by (unfold touches;rewrite A,W;lia). pose proof (Allowed 101 X) as Outside.
- change (100<=101<101) in Outside;lia.
+ assert (Len:length mutant=58%nat) by reflexivity.
+ destruct (Safe perm pol origin entry) as (n & t & Run & SP & _).
+ - intros i I;rewrite Len in I;unfold byte,entry;cbn [mem].
+   replace (origin<=?origin+Z.of_nat i) with true by (symmetry;apply Z.leb_le;lia).
+   replace (origin+Z.of_nat i<?origin+58) with true by (symmetry;apply Z.ltb_lt;lia).
+   replace (origin+Z.of_nat i-origin) with (Z.of_nat i) by ring;rewrite Nat2Z.id.
+   apply Z.mod_small;do 58 (destruct i as [|i];[vm_compute;split;[intro H;discriminate H|reflexivity]|]);lia.
+ - rewrite Len;unfold origin;lia.
+ - reflexivity.
+ - intros j J;rewrite Len in J;split;[cbn [pol writable];apply Z.eqb_neq;unfold origin;lia|].
+   cbn [perm G.executable];apply Permissions.within_spec;unfold origin;lia.
+ - vm_compute;intro H;discriminate H.
+ - vm_compute;intro H;discriminate H.
+ - vm_compute;intro H;discriminate H.
+ - intros;reflexivity.
+ - intros;reflexivity.
+ - intros x X;cbn [pol writable];apply Z.eqb_eq;change (100<=x<100+1) in X;lia.
+ - destruct (Nat.le_gt_cases n 11) as [Short|Long].
+   + pose proof (stack_kept n Short) as K;rewrite Run in K;injection K as K.
+     rewrite K in SP;vm_compute in SP;discriminate.
+   + replace n with (12+(n-12))%nat in Run by lia.
+     destruct (Permissions.run_prefix _ _ _ _ _ _ Run) as (u & First & _);rewrite stops in First;discriminate.
 Qed.

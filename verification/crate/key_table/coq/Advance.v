@@ -1,5 +1,5 @@
 From Coq Require Import ZArith Bool Lia.
-From Machine Require Import execution.Blocks execution.WordBounds memory.VectorBuffer.
+From Machine Require Import sym.regions.Blocks sym.regions.WordBounds sym.regions.VectorBuffer.
 From Curve25519 Require Import Radix51 Edwards.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.

@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from audit import component_flags, read_symbol, write_symbol_bytes
+from audit import NATIVE_MODULES, component_flags, read_symbol, write_symbol_bytes
 
 
 def replace_once(value, old, new):
@@ -22,9 +22,10 @@ def run_case(directory, audit, name, raw, edit, expect):
              "-Q", "CachedAdd", "Ed25519Simd.CachedAdd"]
     for dep in ["machine", "arithmetic", "curve25519", "crate", "Double4", "CachedAdd"]:
         (work / dep).symlink_to(audit / dep)
-    for dep in ["PointMode.vo", "Modes.vo", "Callees.vo", "Schedule.vo"]:
+    for dep in ["Callees.vo", "Schedule.vo"]:
         (ladder / dep).symlink_to(audit / "LadderStep" / dep)
-    for mod in ["Audit", "Calls", "Execution", "Object"]:
+    modules = ["LinkedBytes", *NATIVE_MODULES[NATIVE_MODULES.index("Audit"):], "Object"]
+    for mod in modules[1:]:
         source = (audit / "LadderStep" / (mod + ".v")).read_text()
         if mod == "Audit" and edit:
             source = replace_once(source, *edit)
@@ -36,14 +37,6 @@ def run_case(directory, audit, name, raw, edit, expect):
             if "_pc : Z :=" in line:
                 dest.write(line + "\n")
 
-    modules = ["LinkedBytes", "Audit", "Calls", "Execution", "Object"]
-    if edit:
-        # A wrong semantic result must be rejected even when the byte binding succeeds.
-        (ladder / "Binding.v").write_text(
-            "From Machine Require Import execution.LinkedCalls. From Ed25519Simd.LadderStep Require Import Audit LinkedBytes.\n"
-            "Example binds : assemble wrapper_pc program=Some symbol_bytes.\n"
-            "Proof. vm_compute. reflexivity. Qed.\n")
-        modules.insert(2, "Binding")
     for mod in modules:
         check = subprocess.run(["coqc", *flags, "LadderStep/" + mod + ".v"], cwd=work,
                                capture_output=True, text=True)
@@ -70,13 +63,11 @@ def test(elf, audit):
         ("original", raw, None, None),
         ("swap-odd-and-base-in-group-result", raw,
          ("ladder_sum P Odd Base Even", "ladder_sum P Base Odd Even"), "Object"),
-        ("redirect-first-call", raw[:14] + call(add_pc) + raw[19:], None, "Object"),
+        ("redirect-first-call", raw[:14] + call(add_pc) + raw[19:], None, "Wrapper"),
         ("omit-base-t", replace_once(raw, bytes.fromhex("ba01000000b901000000"),
-                                     bytes.fromhex("ba00000000b901000000")),
-         ("++ affine_setup ++", "++ [Immediate RDX 0; Immediate RCX 1] ++"), "Execution"),
+                                     bytes.fromhex("ba00000000b901000000")), None, "Wrapper"),
         ("restore-wrong-register", replace_once(raw, bytes.fromhex("415d415c5bc3"),
-                                                bytes.fromhex("415c415c5bc3")),
-         ("Restore R13; Restore R12", "Restore R12; Restore R12"), "Execution"),
+                                                bytes.fromhex("415c415c5bc3")), None, "Wrapper"),
     ]
     with tempfile.TemporaryDirectory() as temp:
         for case in cases:

@@ -1,41 +1,43 @@
+From Machine.core Require Bits State Instr Step.
 From ProofArithmetic Require Import Ranges.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import FieldPolynomial.
 From Ed25519Simd Require Import FieldSymbolic.
-From Machine Require Import execution.Lane.
+From Machine Require Import sym.regions.Lane.
 Import ListNotations. Open Scope Z_scope.
-Definition bexec (loads:nat->Z->bounds) s dst op := match op with
- | Load b d=>loads b d
- | MaddMem high a b d=>range_eval(madd_inputs(s dst)(s a)(loads b d))
-     (madd_expr high (V 0)(V 1)(V 2))
- | _=>match rhs dst op with Some e=>range_eval s e | None=>s dst end end.
-Fixpoint brun loads code s := match code with []=>s | (d,op)::tail=>
- brun loads tail(put s d(bexec loads s d op)) end.
+Definition bexec (loads:nat->Z->bounds) s (i:instruction) := match i,reads i with
+ | Instr.VMOV _ _ _ _ _,[(b,d)]=>loads b d
+ | Instr.VBIN op dst _ _ a _,[(b,d)]=>range_eval(madd_inputs(s dst)(s a)(loads b d))
+     (madd_expr (high_half op) (V 0)(V 1)(V 2))
+ | _,_=>match rhs i with Some e=>range_eval s e | None=>s (destination i) end end.
+Fixpoint brun loads code s := match code with []=>s | i::tail=>
+ brun loads tail(put s (destination i)(bexec loads s i)) end.
 Lemma brun_bounds loads load code s r :
  (forall b d,In(b,d)(loads_of code)->bounded(loads b d)(load b d)) ->
  (forall i,bounded(s i)(r i)) ->r 29%nat=radix-1 ->
  forallb legal_instruction code=true ->
  forall i,bounded(brun loads code s i)(run load code r i).
 Proof.
- revert s r;induction code as[|[d op]tail IH];intros s r M R Mask Legal;[exact R|].
+ revert s r;induction code as[|ins tail IH];intros s r M R Mask Legal;[exact R|].
  apply andb_true_iff in Legal as[Head Tail];unfold legal_instruction in Head.
  repeat rewrite andb_true_iff in Head;destruct Head as[[[Enc Dest]Form]Leg].
  apply negb_true_iff in Dest;cbn [brun run];apply IH;auto.
- - intros b off H;apply M;unfold loads_of in *;cbn [flat_map snd];apply in_or_app;now right.
- - intro i;unfold put;destruct(Nat.eqb d i);[|apply R].
-   change(bounded(bexec loads s d op)(bits load r d op)).
-   destruct op;cbn [bexec rhs Machine.symbolic.Expressions.rhs legal_rhs] in *;
+ - intros b off H;apply M;unfold loads_of in *;cbn [load_operands flat_map];apply in_or_app;now right.
+ - intro i;unfold put;destruct(Nat.eqb _ i);[|apply R].
+   assert(Here:forall b d,reads ins=[(b,d)]->bounded(loads b d)(load b d))
+     by(intros b d E;apply M;unfold loads_of;cbn [load_operands flat_map];rewrite E;now left).
+   destruct(encodable_shape ins Enc)as[d a|d g disp|d a b|d a b|d a b|d a b|d a n|d a n|d a b|d high a b|d high a g disp];
+   cbn [bexec reads rhs KernelExpressions.rhs legal_rhs destination] in *;
      try(erewrite rhs_ok by (eassumption || reflexivity);apply range_eval_sound;assumption).
-   + apply M;now left.
-   + change (bounded
-       (range_eval (madd_inputs (s d) (s a) (loads base disp)) (madd_expr high (V 0) (V 1) (V 2)))
-       (IFMA.madd52 high (r d) (r a) (load base disp))).
+   + exact(Here _ _ eq_refl).
+   + destruct high;(erewrite rhs_ok by (eassumption || reflexivity);apply range_eval_sound;assumption).
+   + rewrite bits_madd;cbn [operand_bits].
+     replace(high_half (madd high))with high by now destruct high.
      rewrite madd_value;apply range_eval_sound;[|destruct high;reflexivity].
-     intro k;unfold madd_inputs;destruct(Nat.eqb k 0),(Nat.eqb k 1);auto.
-     apply M;now left.
+     intro k;unfold madd_inputs;destruct(Nat.eqb k 0),(Nat.eqb k 1);auto;exact(Here _ _ eq_refl).
  - unfold put;rewrite Dest;exact Mask.
 Qed.
 Definition bstate := ((nat->bounds)*(pointer->bounds))%type.

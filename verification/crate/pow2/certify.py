@@ -8,7 +8,7 @@ from proof_build import certify_modules
 
 PROOF_MODULES = (
     "Pow2Spec", "Pow2Caller", "Lane", "Chain", "Buffers", "Pow2ABI",
-    "Pow2Memory", "Pow2Bytes", "Audit", "ByteEntryTests", "Linked", "Execution", "FrameProof",
+    "Pow2Memory", "Pow2Bytes", "Linked", "Execution", "FrameProof", "Audit", "Native", "ByteEntryTests",
 )
 
 

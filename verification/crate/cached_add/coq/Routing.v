@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia Ring.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.CachedAdd Require Import Program CachedAddABI Kernels Lane Control Bounds.

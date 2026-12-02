@@ -107,7 +107,7 @@ def run_case(name, old, new, passes, output, native):
     address, size = symbol_extent(binary, SYMBOL)
     raw = symbol_bytes(binary, address, size)
     (audit / "MutationBinding.v").write_text(
-        "From Coq Require Import List ZArith.\nFrom Machine Require Import execution.Blocks.\n"
+        "From Coq Require Import List ZArith.\nFrom Machine Require Import sym.regions.Blocks.\n"
         "From Ed25519Simd.Scalar Require Import Program.\nImport ListNotations. Open Scope Z_scope.\n"
         "Example exact_bytes : image scalar_program = [" + ";".join(map(str, raw)) +
         "].\nProof. vm_compute;reflexivity. Qed.\n"

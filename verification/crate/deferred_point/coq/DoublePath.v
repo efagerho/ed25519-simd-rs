@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith.
-From Machine Require Import execution.Blocks.
+From Machine Require Import sym.regions.Blocks.
 From Ed25519Simd.Double4 Require Import Double4ABI.
 From Ed25519Simd.Point Require Import Double DoubleBytes.
 Import ListNotations. Local Open Scope Z_scope.

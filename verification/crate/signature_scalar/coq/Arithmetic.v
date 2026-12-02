@@ -1,10 +1,12 @@
+From Machine.core Require Bits.
 From ProofArithmetic Require Import Radix.
 From Coq Require Import ZArith List Lia.
-From Machine Require Import isa.X86 isa.Arithmetic.
 From Curve25519 Require Import Scalar SignedRadix16.
-From Ed25519Simd Require Import Radix16Output.
-From Ed25519Simd.SignatureScalar Require Import Inputs.
 Local Open Scope Z_scope.
+
+(* A scalar as four little-endian qwords, and qword [i] of a wider value. *)
+Definition Q := 2^64.
+Definition four_words a b c d := a+Q*(b+Q*(c+Q*d)).
 
 Definition l0 := 0x5812631a5cf5d3ed.
 Definition l1 := 0x14def9dea2f79cd6.
@@ -25,9 +27,9 @@ Proof.
 Qed.
 
 Definition B := 0x8888888888888888.
-Definition biased a := vpaddq a B.
+Definition biased a := Bits.vpaddq a B.
 Definition adjust a previous input :=
- if previous <? input then vpaddq (biased a) 1 else biased a.
+ if previous <? input then Bits.vpaddq (biased a) 1 else biased a.
 Definition carry out a := Z.b2z (out <? a).
 Lemma add_word a k : 0<=a<Q -> 0<=k<=1 ->
  let w:=(a+B+k) mod Q in 0<=w<Q /\ a+B+k=w+Q*carry w a.
@@ -41,11 +43,11 @@ Proof.
    rewrite (proj2 (Z.ltb_lt _ _)) by (unfold B,Q in *;lia);cbn [Z.b2z];ring.
 Qed.
 Lemma biased_mod a : biased a=(a+B+0) mod Q.
-Proof. unfold biased,vpaddq,low64,Q;rewrite Z.land_ones,Z.add_0_r by lia;reflexivity. Qed.
+Proof. unfold biased,Bits.vpaddq,Bits.w64,Q;rewrite ?Z.land_ones,Z.add_0_r by lia;reflexivity. Qed.
 Lemma adjust_mod a p x : adjust a p x=(a+B+carry p x) mod Q.
 Proof.
  unfold adjust,carry;rewrite biased_mod;destruct (p<?x);[|reflexivity].
- unfold vpaddq,low64,Q;rewrite Z.land_ones,Z.add_mod_idemp_l,Z.add_0_r by lia;reflexivity.
+ unfold Bits.vpaddq,Bits.w64,Q;rewrite ?Z.land_ones,Z.add_mod_idemp_l,Z.add_0_r by lia;reflexivity.
 Qed.
 Definition output_word a b c d i :=
  let w:=biased a in let x:=adjust b w a in let y:=adjust c x b in
@@ -53,7 +55,7 @@ Definition output_word a b c d i :=
 
 Lemma biased_chunk a b c d i : (i<4)%nat ->
  0<=a<Q -> 0<=b<Q -> 0<=c<Q -> 0<=d<Q ->
- output_word a b c d i=chunk (four_words a b c d+bias 64) i.
+ output_word a b c d i=qword_chunk (four_words a b c d+bias 64) i.
 Proof.
  intros I A E C D. set (w:=biased a);set (x:=adjust b w a);
  set (y:=adjust c x b);set (z:=adjust d y c).
@@ -71,8 +73,8 @@ Proof.
    unfold four_words,Q in *;lia. }
  rewrite Total;unfold output_word;fold w x y z.
  assert (Get:forall n v low high i, 0<=low<2^(64*Z.of_nat i) -> 0<=v<Q ->
-   n=low+(v+high*Q)*2^(64*Z.of_nat i) -> v=chunk n i).
- { intros n v low high idx Lo V ->;unfold chunk;rewrite Z.div_add by (apply Z.pow_nonzero;lia).
+   n=low+(v+high*Q)*2^(64*Z.of_nat i) -> v=qword_chunk n i).
+ { intros n v low high idx Lo V ->;unfold qword_chunk;rewrite Z.div_add by (apply Z.pow_nonzero;lia).
    rewrite Z.div_small by exact Lo;rewrite Z.add_0_l;fold Q;rewrite Z.mod_add by (unfold Q;lia).
    now rewrite Z.mod_small. }
  destruct i as [|[|[|[|i]]]];try lia.
@@ -81,7 +83,7 @@ Proof.
  - apply (Get _ _ (w+Q*x) (z+Q*carry z d));unfold four_words,Q in *;lia.
  - apply (Get _ _ (w+Q*(x+Q*y)) (carry z d));unfold four_words,Q in *;lia.
 Qed.
-Lemma rejected_chunk i : (i<4)%nat -> B=chunk (0+bias 64) i.
+Lemma rejected_chunk i : (i<4)%nat -> B=qword_chunk (0+bias 64) i.
 Proof. intros I;destruct i as [|[|[|[|i]]]];try lia;reflexivity. Qed.
 Lemma zero_digit k : (k<64)%nat -> digit 0 k=0.
 Proof.

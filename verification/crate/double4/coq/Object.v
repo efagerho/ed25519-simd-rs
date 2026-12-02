@@ -1,23 +1,20 @@
-From Coq Require Import List ZArith.
-From Machine Require Import execution.Blocks execution.LayoutProofs execution.ScalarRefinement.
-From Ed25519Simd.Double4 Require Import Program Double4ABI Double4Memory Double4Bytes Double4Spec.
-From Ed25519Simd.Double4 Require Audit Logical FrameProof ReadFootprint ObjectBytes Round.
+From Coq Require Import ZArith List.
+From Machine Require sym.regions.RegionRun.
+From Ed25519Simd.Double4 Require Import Program.
+From Ed25519Simd.Double4 Require Audit Native ObjectBytes.
+
 Definition object_bytes := ObjectBytes.symbol_bytes.
-Lemma logical_execution size initial pad : valid_double4_entry initial pad ->exists final,
- returns double4_program abi_layout initial final /\stack_restored initial final /\
- registers_preserved initial final /\memory_safe double4_program size pad initial final /\
- output_initialized double4_program initial final /\
- double4_spec(words_at(memory(snd initial))point)(words_at(memory(snd final))point).
-Proof.
- intro Entry;destruct(Logical.double4_returns_correct _ _ Entry)as[final[R[SP Spec]]].
- destruct(FrameProof.double4_frame_correct size _ _ _ Entry R)as[Regs[Mem Init]].
- exists final;split;[exact R|];split;[exact SP|];split;[exact Regs|];split;[exact Mem|];split;assumption.
-Qed.
+
+Lemma native_sites : RegionRun.certificate double4_program object_bytes.
+Proof. split;vm_compute;reflexivity. Qed.
+
+Lemma native_stack : List.forallb RegionRun.keeps_stack (RegionRun.sites double4_program)=true.
+Proof. vm_compute;reflexivity. Qed.
+
 Theorem assembled_double4_correct : Audit.double4_contract object_bytes.
 Proof.
  constructor.
  - vm_compute; reflexivity.
- - exact Round.block_layout_checked.
- - apply concrete_contract_from_logical; [apply logical_execution|apply ReadFootprint.input_t_unread_correct].
+ - apply (Native.certified double4_program); [exact native_sites|exact native_stack|apply Native.region_result].
 Qed.
 Print Assumptions assembled_double4_correct.

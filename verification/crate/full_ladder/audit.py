@@ -17,11 +17,11 @@ from proof_build import GROUP_PROJECTS, check_object, compile_libraries, write_s
 
 SYMBOL = "ed25519_simd_mul_s_base_minus_k_public"
 SOURCE = VERIFY.parent / "src/wide/avx512ifma/mul_s_base_minus_k_public.S"
-MODULES = ("LinkedBytes", "StageEntry", "TopCall", "Seed", "SeedPath", "SeedProjection", "NativeSeed", "Program", "Operands", "RoundOperands", "Execution",
-           "SeedPoint", "Native", "Composition", "Progress", "Audit", "TopPoint", "TopPair", "FirstStage", "LoopFrame", "LoopSlots", "LoopStageCall", "LoopStage", "LoopStepCall", "LoopReady", "LoopStep", "LoopControl", "LoopRounds", "LoopReturn", "LoopProduct", "Object", "NegativeControls")
+MODULES = ("LinkedBytes", "Seed", "Operands", "Accumulator", "Audit", "Frame", "EntryNative", "StageCall",
+           "SeedNative", "TopNative", "LoopLayout", "RoundNative", "LoopNative", "NativeLadder", "Object")
 
 
-def compile_full(elf, work, flags):
+def compile_full(elf, work, flags, modules=MODULES):
     _, stage = compile_stage(elf, work)
     flags.extend(["-Q", "StageRound", "Ed25519Simd.StageRound", "-Q", "FullLadder", "Ed25519Simd.FullLadder"])
     dest = work / "FullLadder"
@@ -32,7 +32,7 @@ def compile_full(elf, work, flags):
     write_symbol_bytes(linked, raw)
     with linked.open("a") as f:
         f.write(f"Definition entry_pc := {pc}%Z.\nDefinition stage_pc := {stage[1]}%Z.\n")
-    for name in MODULES:
+    for name in modules:
         path = dest / (name + ".v")
         if name != "LinkedBytes":
             shutil.copyfile(HERE / "coq" / path.name, path)

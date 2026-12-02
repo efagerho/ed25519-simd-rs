@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Blocks execution.Lane execution.LaneTrace execution.TraceEquivalence.
+From Machine Require Import sym.regions.Blocks sym.regions.Lane sym.regions.LaneTrace sym.regions.TraceEquivalence.
 From Ed25519Simd Require Import PointFrame.
 From Ed25519Simd.Double4 Require Program Round.
 From Ed25519Simd.CachedAdd Require Program Control Kernels.

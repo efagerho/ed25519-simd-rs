@@ -1,0 +1,4 @@
+-Q .. ProofArithmetic
+-Q ../../machine Machine
+WordExpressions.v
+KernelExpressions.v

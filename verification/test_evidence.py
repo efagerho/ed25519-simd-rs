@@ -20,6 +20,7 @@ sys.path[:0] = [str(HERE / "machine/tests"), str(HERE / "crate/pow2"), str(HERE 
 import audit as double4_audit
 import case_data
 import coq_proof
+import differential
 import evidence
 import elf
 import proof_build
@@ -56,7 +57,7 @@ class ReportTests(unittest.TestCase):
 
     def args(self, **overrides):
         values = dict(backend="model", cases=[], case=None, replay=None, probe=None, record={},
-                      random=0, seed=1, xed_kit=None, report=self.work / "report.json",
+                      random=0, seed=1, differential=0, xed_kit=None, report=self.work / "report.json",
                       failure=self.work / "failure.json")
         return argparse.Namespace(**{**values, **overrides})
 
@@ -132,6 +133,23 @@ class ReportTests(unittest.TestCase):
             self.assertEqual([call.args[0] for call in probe.call_args_list], ["control", "mixed", "aligned"])
 
 
+class DifferentialTests(unittest.TestCase):
+    def test_every_constructor_has_a_generator(self):
+        import re
+        source = (HERE / "machine/core/Instr.v").read_text()
+        body = source[source.index("Inductive instr :="):source.index("(* Which instructions a value may be built from. *)")]
+        constructors = set(re.findall(r"^\| (\w+)", body, re.M))
+        self.assertEqual(constructors, set(differential.FORMS) | differential.TRANSFERS)
+
+    def test_cases_are_reproducible_and_stay_in_the_data_page(self):
+        cases = differential.generate(5, 3)
+        self.assertEqual(cases, differential.generate(5, 3))
+        self.assertEqual(len(cases), 3 * len(differential.FORMS))
+        for case in cases:
+            self.assertEqual(case["gprs"][4], differential.DATA_AT + 256)
+            self.assertEqual(len(differential.initial(case)), len(differential.entry_names()))
+
+
 class ReleaseEvidenceTests(unittest.TestCase):
     def test_proofs_reject_changed_linked_bytes_before_certification(self):
         for module in (double4_audit, cached_add_audit, scalar_audit):
@@ -193,9 +211,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
                                             (evidence, "prepare_chunk", "PrepareChunk", "sources/prepare_chunk/audit.py"),
                                             (evidence, "prepare_signature_scalars", "SignatureScalar", "sources/signature_scalar/audit.py"),
                                             (evidence, "digest_to_radix16", "Radix16", "sources/radix16/audit.py"),
-                                            (evidence, "key_table", "KeyTable", "sources/key_table/audit.py"),
-                                            (evidence, "dalek_recompress", "Dalek", "sources/dalek_recompress/audit.py"),
-                                            (evidence, "dalek_post_hash", "DalekPostHash", "sources/dalek_post_hash/audit.py")):
+                                            (evidence, "key_table", "KeyTable", "sources/key_table/audit.py")):
             with self.subTest(routine=routine):
                 self.check_manifest(module, routine, namespace, generator)
 
@@ -205,8 +221,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
             artifacts = {f"{namespace}/Program.v": "Definition program := 0.\n",
                          f"{namespace}/Audit.v": "Definition contract := True.\n",
                          "curve25519/Field.v": "Definition prime := 31.\n",
-                         "crate/Wide51.v": "Definition lanes := 8.\n", "machine/isa/X86.v": "Definition bits := 64.\n",
-                         "machine/_CoqProject": "-Q . Machine\nisa/X86.v\n",
+                         "crate/Wide51.v": "Definition lanes := 8.\n", "machine/core/Bits.v": "Definition bits := 64.\n",
+                         "machine/core/_CoqProject": "-Q . Machine.core\nBits.v\n",
                          "arithmetic/_CoqProject": "-Q . ProofArithmetic\nExpressions.v\n",
                          "arithmetic/Expressions.v": "Definition atom := 0.\n", f"{routine}.expanded.S": "ret\n",
                          "assumptions.txt": "Closed under the global context\n", "coqchk.log": "",
@@ -225,10 +241,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 symbols.extend([("double4", 8192, b"a"), ("add_cached", 12288, b"b")])
             elif component == "key_table":
                 symbols.extend([("decoder", 8192, b"d"), ("helper", 12288, b"h"), ("cached", 16384, b"c")])
-            elif component in ("dalek_post_hash", "dalek_recompress"):
-                symbols.extend([("decoder", 8192, b"d"), ("helper", 12288, b"h"), ("small", 16384, b"s")])
             elif component == "prepare_chunk":
-                symbols.extend([("dalek_prepare_chunk", 8192, b"d"), ("scalar_order", 12288, bytes(32))])
+                symbols.extend([("signature_scalar", 8192, b"d"), ("scalar_order", 12288, bytes(32))])
             elif component == "signature_scalar":
                 symbols.append(("scalar_order", 8192, bytes(32)))
             elif component == "radix16":
@@ -247,7 +261,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
             self.assertIn("curve25519/Field.v", manifest["files"])
             self.assertIn("crate/Wide51.v", manifest["files"])
             self.assertIn("-Q crate Ed25519Simd\n", (work / "_CoqProject").read_text())
-            self.assertIn("machine/isa/X86.v", manifest["files"])
+            self.assertIn("machine/core/Bits.v", manifest["files"])
+            self.assertIn("machine/core/_CoqProject", manifest["files"])
             self.assertIn("arithmetic/Expressions.v", manifest["files"])
             self.assertIn("arithmetic/_CoqProject", manifest["files"])
             self.assertIn("sources/proof_build.py", manifest["files"])
@@ -260,23 +275,15 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 self.assertIn("sources/scalar/listing.py", manifest["files"])
                 self.assertEqual((work / "scalar_reduce.bin").read_bytes(), b"a")
             if component == "prepare_chunk":
-                for dependency in ("prepare_chunk", "signature_scalar", "key_table", "dalek_post_hash"):
+                for dependency in ("prepare_chunk", "signature_scalar", "key_table", "zip215"):
                     self.assertIn(f"sources/{dependency}/audit.py", manifest["files"])
-                self.assertEqual((work / "dalek_prepare_chunk.bin").read_bytes(), b"d")
+                self.assertEqual((work / "signature_scalar.bin").read_bytes(), b"d")
                 self.assertEqual((work / "scalar_order.bin").read_bytes(), bytes(32))
             if component == "key_table":
                 for path in ("mask_listing.py", "decompress_r/audit.py", "cached_add/listing.py",
-                             "post_hash/build.py", "key_table/mutations.py"):
+                             "evidence.py", "key_table/mutations.py"):
                     self.assertIn("sources/" + path, manifest["files"])
                 self.assertEqual((work / "cached.bin").read_bytes(), b"c")
-            if component == "dalek_recompress":
-                for dependency in ("decompress_r", "small_order"):
-                    self.assertIn(f"sources/{dependency}/audit.py", manifest["files"])
-                self.assertIn("sources/mask_listing.py", manifest["files"])
-            if component == "dalek_post_hash":
-                for dependency in ("radix16", "full_ladder", "decompress_r", "dalek_recompress"):
-                    self.assertIn(f"sources/{dependency}/audit.py", manifest["files"])
-                self.assertIn("sources/post_hash/build.py", manifest["files"])
             project = (work / "_CoqProject").read_text().splitlines()
             self.assertIn(f"-Q {namespace} Ed25519Simd.{namespace}", project)
             self.assertIn(f"{namespace}/Program.v", project)
@@ -287,6 +294,33 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
 
 class LinkedElfTests(unittest.TestCase):
+    def test_callee_literal_uses_owner_extent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "release.elf"
+            image.write_bytes(b"fixture")
+            audit = root / "child-audit"
+            audit.mkdir()
+            blob = audit / "constant.bin"
+            blob.write_bytes(b"abcd")
+            manifest = {"elf": {"sha256": evidence.sha256(image)}, "symbols": [
+                {"name": "constant", "path": blob.name, "address": 4096, "size": 4}]}
+            (audit / "manifest.json").write_text(json.dumps(manifest))
+
+            def replay():
+                return evidence.load_callees(image, root, root, {"child": ()}, {},
+                                             readonly_literals={"constant": 4})
+
+            with patch.object(evidence, "symbol_bytes", return_value=b"abcd") as read:
+                self.assertEqual(replay(), [("constant", 4096, b"abcd")])
+                read.assert_called_once_with(image, 4096, 4, readonly_data=True)
+                # A truncated bundle must still match the extent certified by the owner.
+                blob.write_bytes(b"ab")
+                manifest["symbols"][0]["size"] = 2
+                (audit / "manifest.json").write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "differs from ELF"):
+                    replay()
+
     def test_release_mapping(self):
         # One text section with an independently supplied program-header mapping.
         ident = b"\x7fELF\x02\x01" + bytes(10)
@@ -318,6 +352,22 @@ class LinkedElfTests(unittest.TestCase):
 
 
 class SharedLibraryTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("coqdep"), "requires Coq")
+    def test_machine_projects_resolve_without_crate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for project in ("machine/core", "machine/sym"):
+                with self.subTest(project=project):
+                    # Stage the core first. The symbolic library may then import it.
+                    proof_build.stage_sources(HERE, work, (project,))
+                    sources = {p.relative_to(HERE / project) for p in (HERE / project).rglob("*.v")}
+                    staged = {p.relative_to(work / project) for p in (work / project).rglob("*.v")}
+                    self.assertEqual(staged, sources)
+                    scan = subprocess.run(["coqdep", "-f", "_CoqProject"], cwd=work / project,
+                                          capture_output=True, text=True, check=True)
+                    # coqdep can report an unresolved Require and still exit successfully.
+                    self.assertEqual(scan.stderr.strip(), "")
+
     @unittest.skipUnless(shutil.which("coqc"), "requires Coq")
     def test_closed_but_weakened_theorem_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -341,8 +391,8 @@ class SharedLibraryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             checkout, prepared, audit = (root / name for name in ("checkout", "prepared", "audit"))
-            files = {"machine/_CoqProject": b"-Q . Machine\nProbe.v\n",
-                     "machine/Probe.v": b"Definition probe := 1.\n", "machine/Probe.vo": b"compiled"}
+            files = {"machine/core/_CoqProject": b"-Q . Machine.core\nProbe.v\n",
+                     "machine/core/Probe.v": b"Definition probe := 1.\n", "machine/core/Probe.vo": b"compiled"}
             for path, data in files.items():
                 dest = (prepared if path.endswith(".vo") else checkout) / path
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -352,7 +402,7 @@ class SharedLibraryTests(unittest.TestCase):
             with patch.dict(os.environ, {proof_build.SHARED_ENV: str(prepared)}), \
                     patch.object(proof_build, "compiler_version", return_value="test") as version:
                 def reuse():
-                    proof_build.compile_libraries(audit, ("machine",), checkout)
+                    proof_build.compile_libraries(audit, ("machine/core",), checkout)
 
                 reuse()
                 self.assertEqual({p: (audit / p).read_bytes() for p in files}, files)
@@ -362,7 +412,7 @@ class SharedLibraryTests(unittest.TestCase):
                         dest.write_bytes(data + b" ")
                         with self.assertRaisesRegex(ValueError, path):
                             reuse()
-                        self.assertEqual((audit / "machine/Probe.vo").read_bytes(), files["machine/Probe.vo"])
+                        self.assertEqual((audit / "machine/core/Probe.vo").read_bytes(), files["machine/core/Probe.vo"])
                         dest.write_bytes(data)
                 version.return_value = "other"
                 with self.assertRaisesRegex(ValueError, "coqc"):

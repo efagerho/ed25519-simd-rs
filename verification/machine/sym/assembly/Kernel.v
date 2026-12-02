@@ -1,0 +1,77 @@
+(* Lane arithmetic for a straight-line fragment of decoded core instructions.
+   Base registers and memory come from the incoming core state. This bridge
+   lets existing per-lane arithmetic proofs describe that very run. *)
+From Coq Require Import List ZArith Lia.
+From Machine Require Import sym.assembly.Instructions.
+From Machine Require sym.assembly.ProgramLayout.
+From Machine.core Require Import Bits State Instr Step.
+From Machine.core.theory Require Import Basics BitWords Reads Memory Images BlockWalk.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition operand s j b d :=
+  vload s (w64 (reg s (ProgramLayout.gpr_nat b) + d)) j.
+
+Definition nonvector (s t : state) :=
+  (forall g, reg t g = reg s g) /\ (forall k j, kbit t k j = kbit s k j) /\ zf t = zf s /\ cf t = cf s /\
+  forall a, byte t a = byte s a.
+
+Lemma same_operand s t : nonvector s t -> forall j b d, operand t j b d = operand s j b d.
+Proof.
+  intros [G [_ [_ [_ M]]]] j b d. unfold operand, vload. rewrite G. apply read_le_ext. intros; apply M.
+Qed.
+
+Lemma step_kernel pol next s i : encodable i = true ->
+  exists t, exec pol i next s = Some t /\ nonvector s t /\ rip t = w64 next /\
+  forall j z, lane t z j =
+    put (fun r => lane s r j) (destination i) (bits (operand s j) (fun r => lane s r j) i) z.
+Proof.
+  intro E. destruct (encodable_shape i E) as [d a|d g disp|d a b|d a b|d a b|d a b|d a n|d a n|d a b|d high a b|d high a g disp];
+  try destruct high.
+  all: eexists; split; [reflexivity|].
+  all: split; [repeat split; reflexivity|].
+  all: split; [reflexivity|].
+  all: intros j z; rewrite lane_with_pc, lane_set_vec; unfold put; cbn [destination madd].
+  all: rewrite (Nat.eqb_sym z d); destruct (d =? z)%nat; try reflexivity.
+  all: cbn [masked enabled Step.selected vsrc_value vbin_lane bits operand_bits tuple ea];
+    unfold operand, Bits.vpaddq, Bits.vpsubq, Bits.vpmullq, Bits.vpsllq, Bits.vpsrlq;
+    rewrite ?gpr_nat_num, ?Z.add_0_r, ?Nat2Z.id;
+    try reflexivity; try apply w64_idem; try apply w64_madd52; apply w64_small;
+    first [apply w64_range | apply load8_range | apply xor_word; apply w64_range |
+           apply and_word; apply w64_range | apply shr_range; [apply w64_range|lia] | apply w64_range].
+Qed.
+
+Theorem execute_kernel pol slide code : forallb encodable (map snd code) = true -> forall s off,
+  rip s = w64 (slide + off) ->
+  exists t, BlockWalk.execute pol slide off code s = Some t /\ nonvector s t /\
+    rip t = w64 (slide + off + BlockWalk.bytes code) /\
+    forall j z, lane t z j = Instructions.run (operand s j) (map snd code) (fun r => lane s r j) z.
+Proof.
+  induction code as [|[n i] code IH]; intros Ok s off PC.
+  - exists s. split; [reflexivity|]. split; [repeat split|]. split; [now rewrite Z.add_0_r|reflexivity].
+  - cbn [map snd forallb] in Ok. apply Bool.andb_true_iff in Ok as [Eq Ok].
+    destruct (step_kernel pol (slide + off + Z.of_nat n) s i Eq) as [u [E [Fr [P L]]]].
+    assert (Pu : rip u = w64 (slide + (off + Z.of_nat n))) by (rewrite P; f_equal; ring).
+    destruct (IH Ok u _ Pu) as [t [Run [Ft [End Out]]]].
+    exists t. split.
+    + cbn [BlockWalk.execute]. rewrite PC, Z.eqb_refl, E. exact Run.
+    + split; [unfold nonvector in *; intuition congruence|].
+      split; [rewrite End; unfold BlockWalk.bytes; cbn [fold_right fst]; f_equal; ring|].
+      intros j z. rewrite Out. cbn [map snd Instructions.run]. apply Instructions.run_ext.
+      * intros; now apply same_operand.
+      * exact (L j).
+Qed.
+
+(* Only the base/displacement pairs actually read by the fragment need
+   address witnesses. Registers without a memory use may hold any value. *)
+Lemma run_reads ops l1 l2 : (forall b d, In (b,d) (Instructions.load_operands ops) -> l1 b d = l2 b d) ->
+  forall r1 r2, (forall r, r1 r = r2 r) ->
+  forall z, Instructions.run l1 ops r1 z = Instructions.run l2 ops r2 z.
+Proof.
+  induction ops as [|i rest IH]; intros M r1 r2 R z; [apply R|].
+  cbn [Instructions.run]. apply IH.
+  - intros b d U. apply M. cbn [Instructions.load_operands flat_map]. apply in_or_app; now right.
+  - intro r. unfold put. destruct (_ =? r)%nat; [|apply R].
+    apply bits_reads; [|exact R]. intros b d U. apply M.
+    cbn [Instructions.load_operands flat_map]. apply in_or_app; now left.
+Qed.

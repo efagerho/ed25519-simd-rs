@@ -27,7 +27,4 @@ mod verifier;
 mod wide;
 
 pub use input::{PUBLIC_KEY_LEN, SIGNATURE_LEN, VerifyInput};
-pub use verifier::{
-    DalekPolicy, DalekVerifier, RuntimeVerifier, VerificationPolicy, Verifier, VerifyPolicy,
-    Zip215Policy, Zip215Verifier,
-};
+pub use verifier::Verifier;

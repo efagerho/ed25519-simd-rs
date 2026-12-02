@@ -4,7 +4,7 @@ use crate::edwards::PointTable;
 use crate::test_support::EncodedPointChunk;
 use core::mem::MaybeUninit;
 
-/// The Dalek check reads the original low 255 input bits from the Y limbs.
+/// The point decoder retains the original low 255 bits in the Y limbs.
 pub(super) fn decompress_zip215<'a, const N: usize>(
     bytes: &[EncodedPointChunk; N],
     out: &'a mut MaybeUninit<[WidePoint; N]>,

@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions execution.Blocks execution.Lane.
+From Machine Require Import sym.assembly.Instructions sym.regions.Blocks sym.regions.Lane.
 From Curve25519 Require Import Field Radix51 DeferredCarry.
 From Ed25519Simd Require Import FieldKernel.
 From Ed25519Simd.CachedAdd Require Import Program CachedAddABI KernelInterface CarryHandoff.
@@ -8,7 +8,7 @@ Import ListNotations. Local Open Scope Z_scope.
 (* The two producers store X with Z and Y with T. Each StoreZmm list
    below is used for both the ELF byte comparison and exec_body. *)
 Definition store_field reg disp :=
-  map (fun i => StoreZmm (reg+i) 7 (disp+64*Z.of_nat i)) (seq 0 5).
+  map (fun i => Plain (StoreZmm (reg+i) 7 (disp+64*Z.of_nat i))) (seq 0 5).
 Definition point_stores (yt:bool) :=
   let disp := if yt then 320 else 0 in
   store_field 0%nat disp ++ store_field 5%nat (disp+640).
@@ -39,7 +39,7 @@ Proof. intro I; do 5 (destruct i as [|i]; [repeat split; reflexivity|]); lia. Qe
 
 Definition stored_handoff_semantics j rx lx ry ly consumer mem : Prop :=
   product_inputs rx lx -> product_inputs ry ly ->
-  (forall i, WordBounds.word64 (consumer i)) -> operands Kernels.PrepareAB consumer ->
+  (forall i, BitWords.word64 (consumer i)) -> operands Kernels.PrepareAB consumer ->
   let m := point_after_products j rx lx ry ly mem in
   let read := lane_load (Lane consumer m) [(7%nat,(point,0))] in
   let out := run read (Kernels.code Kernels.PrepareAB) consumer in

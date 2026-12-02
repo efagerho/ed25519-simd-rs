@@ -1,70 +1,56 @@
 From Coq Require Import List ZArith Lia Bool.
-From Machine Require Import execution.IndexedLoads execution.LinkedCalls memory.ByteMemory
-  memory.MemoryGeometry memory.FlatMemory execution.WordBounds.
-From Ed25519Simd.StageRound Require Import Program Audit MutantBytes.
+From Machine.core Require Bits State.
+From Machine.core.theory Require ImageMemory Search.
+From Ed25519Simd.StageRound Require Import Audit MutantBytes.
 Import ListNotations. Local Open Scope Z_scope.
 
-(* Each mutant has its own Program.v and linked ELF. The failure below
-   uses stage_correct on an admissible call, independently of linked_code. *)
-Example changed_code_is_bound : image=symbol_bytes /\ valid_code=true.
-Proof. vm_compute;split;reflexivity. Qed.
-
-Definition arg r : Z := match r with
- | 7%nat=>4096 | 6%nat=>8192 | 2%nat=>32768 | 1%nat=>69632
- | 8%nat=>70656 | 4%nat=>73736 | _=>0 end.
-Definition sample := CPU arg (fun _ _=>0) None (fun x=>
- if (8192<=?x) && (x<?8256) then word_byte 16384 (x mod 8)
- else if (69632<=?x) && (x<?70144) then 0
- else if (70656<=?x) && (x<?71168) then 248 else x mod 251).
-Ltac each_lane l :=
- do 8 (destruct l as [|l];[vm_compute;intuition discriminate|]);lia.
-Lemma sample_keys l : (l<8)%nat -> key_table sample l=16384.
-Proof. intro L;each_lane l. Qed.
-Lemma placed : placement 77824 (Z.of_nat (length symbol_bytes)) sample.
+Local Definition pc:=77824.
+Local Definition arg (r:State.gpr) : Z := match r with
+ | State.RDI=>4096 | State.RSI=>8192 | State.RDX=>32768 | State.RCX=>69632
+ | State.R8=>70656 | State.RSP=>73736 | _=>0 end.
+Local Definition data x:=if (8192<=?x)&&(x<?8256) then Bits.byte_of 16384 (x mod 8)
+ else if (69632<=?x)&&(x<?70144) then 0
+ else if (70656<=?x)&&(x<?71168) then 248 else x mod 251.
+Local Definition entry:=State.State pc arg (fun _ _=>0) (fun _ _=>false) None None
+ (ImageMemory.contents [(pc,symbol_bytes)] data).
+Local Ltac each_lane j:=do 8 (destruct j as [|j];[vm_compute;intuition discriminate|]);lia.
+Local Lemma entry_keys j : (j<8)%nat -> key_table entry j=16384.
+Proof. intro J;each_lane j. Qed.
+Local Lemma placed : placement pc (Z.of_nat (length symbol_bytes)) entry.
 Proof.
  constructor.
  1-6: vm_compute;intuition discriminate.
- - intros l L;rewrite sample_keys by assumption;vm_compute;intuition discriminate.
+ - intros j J;rewrite entry_keys by assumption;vm_compute;intuition discriminate.
  - vm_compute;intuition discriminate.
  - intros r [->| ->];vm_compute;intuition discriminate.
  - vm_compute;intuition discriminate.
- - intros r l p R L J;assert (p=0 \/ p=1) by lia.
-   destruct R as [->| ->], H as [->| ->];each_lane l.
+ - intros r j p R J P;assert (p=0 \/ p=1) by lia.
+   destruct R as [->| ->], H as [->| ->];each_lane j.
 Qed.
-Lemma formed : well_formed sample.
+Local Lemma loaded : Machine.core.theory.Program.loaded entry pc symbol_bytes.
 Proof.
- split;[intros r;do 9 (destruct r as [|r];[vm_compute;intuition discriminate|]);vm_compute;intuition discriminate|].
- split;[intros;vm_compute;intuition discriminate|].
- intro x;cbn [sample mem];repeat destruct (_ && _)%bool;
- auto using word_byte_bound;try lia;pose proof (Z.mod_pos_bound x 251 ltac:(lia));lia.
+ apply (ImageMemory.mapped [(pc,symbol_bytes)] 0 data);[vm_compute;reflexivity|intro x;now rewrite Z.add_0_l|now left].
 Qed.
-Definition before := IndexedLoads.execute prefix sample.
-Definition last_load := hd (K 0,0%nat) (loads (summary (load_block Odd))).
-Lemma last_seen : In last_load (loads (summary (load_block Odd))).
-Proof. apply in_eq. Qed.
-(* With −8 in every key lane, the selected [8]P occupies bytes
-   18944..19103. The damaged 32-byte load starts at 19104. *)
-Lemma read_extent_violation : mutation=2%nat ->
- ~ input_access sample Odd (eval before (fst last_load)) (snd last_load).
-Proof.
- intro M;try discriminate.
-all: change (~input_access sample Odd 19104 32).
-all: assert (S:forall l, (l<8)%nat -> selected sample Odd l=18944) by (intros l L;each_lane l).
-all: intros [l [L Bounds]];change (within 19104 32 (selected sample Odd l) 160) in Bounds;
- rewrite S in Bounds by exact L;unfold within in Bounds;lia.
-Qed.
-Definition wrong_first_word :=
- let out:=snd (run 77824 sample) in
- read_word (mem out) 4096 <> read_word (mem sample) (selected sample Odd 0).
-Lemma routed_word_violation : mutation<>2%nat -> wrong_first_word.
-Proof. intro M;first [exfalso;apply M;reflexivity|vm_compute;discriminate]. Qed.
 
+(* Both key digits select the last key entry. The preceding row still
+   belongs to the same allocated table. Only the selected row is readable. *)
+Example key_entry_edges :
+ let read:=Guard.readable (access entry pc symbol_bytes) in
+ map read [18943;18944;19103;19104;4096]=[false;true;true;false;false] /\
+ Guard.span_ok read 19072 32=true /\ Guard.span_ok read 19073 32=false.
+Proof. vm_compute;repeat split;reflexivity. Qed.
+
+Local Definition accepts t:=
+ (State.rip t=?State.load 8 entry (arg State.RSP)) && (State.reg t State.RSP=?arg State.RSP+8) &&
+ (State.load 8 t 4096=?State.load 8 entry (selected entry Odd 0)).
 Theorem mutated_public_contract_fails : ~stage_contract symbol_bytes.
 Proof.
- intro H;destruct (stage_correct _ H 77824 sample placed formed)
- as [Reads [_ [_ [_ [_ [_ [_ [_ Words]]]]]]]].
- destruct (Nat.eq_dec mutation 2) as [M|M].
- - apply (read_extent_violation M);destruct last_load as [a n] eqn:E;cbn [fst snd].
-   apply Reads;pose proof last_seen as I;now rewrite E in I.
- - apply (routed_word_violation M);exact (Words Odd 0%nat 0%nat ltac:(cbn;lia) ltac:(lia)).
+ intro H;destruct (core_return _ H entry loaded placed) as (n & t & Run & [PC [SP _]] & Words).
+ assert (Accept:accepts t=true).
+ { unfold accepts;rewrite PC,SP. specialize (Words Odd O O ltac:(cbn;lia) ltac:(lia)).
+   change (State.load 8 t 4096=State.load 8 entry (selected entry Odd 0)) in Words.
+   rewrite Words,!Z.eqb_refl;reflexivity. }
+ assert (Stop:Search.until (access entry pc symbol_bytes) (policy entry) accepts 800 entry=Search.stopped)
+   by (vm_compute;reflexivity).
+ pose proof (Search.stopped_misses _ _ _ _ _ Stop _ _ Run);congruence.
 Qed.

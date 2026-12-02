@@ -10,8 +10,7 @@ VERIFY = HERE.parents[1]
 sys.path.insert(0, str(VERIFY))
 from crate.cached_add import certificate, listing
 from crate.decompress_r import audit as decoder
-from crate.post_hash.build import load_callees, symbol_inputs
-from evidence import write_evidence
+from evidence import load_callees, symbol_inputs, write_evidence
 from proof_build import MASK_PROJECTS, check_object, compile_libraries, compile_object, component_flags, write_project
 
 ENTRY = "ed25519_simd_build_key_tables"
@@ -47,7 +46,7 @@ def replay(elf, work, dependencies):
         shutil.copyfile(decoder.HERE / "coq" / (name + ".v"), work / "Decode" / (name + ".v"))
     shutil.copytree(HERE / "coq", work / "KeyTable", dirs_exist_ok=True)
     build_project(work)
-    subprocess.run(["make", "-s", "-j4", "KeyTable/Object.vo"], cwd=work, check=True)
+    subprocess.run(["make", "-s", "-j4", "KeyTable/EntryTests.vo"], cwd=work, check=True)
     checks = check_object(work, FLAGS, "key_table")
     asm = listing.SOURCE.parent
     write_evidence(elf, work, "key_table", checks, [linked[0], *helpers, linked[1]],

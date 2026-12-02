@@ -1,6 +1,7 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia.
 From Curve25519 Require Import Field Radix51.
-From Machine Require Import isa.Instructions execution.MaskTrace execution.CircuitFacts.
+From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace sym.masks.LowerVector.
 From ProofArithmetic Require Import Expressions.
 From Curve25519 Require Import Radix51Zero.
 From Ed25519Simd.field51 Require Import Arithmetic Check.
@@ -36,7 +37,7 @@ Proof.
  pose proof (S 4%nat _ eq_refl) as ABCDE. pose proof(S 5%nat _ eq_refl) as EQ.
  cbn [denote] in A,BC,DE,ABC,ABCDE,EQ.
  rewrite Nat.add_0_r in A. rewrite EQ,ABCDE,ABC,BC,DE,A,!LitOK.
- unfold Logic.vpandq,Arithmetic.vpaddq,X86.low64; rewrite Z.land_ones by lia.
+ unfold Bits.vpaddq,Bits.w64; rewrite ?Z.land_ones by lia.
  assert (Words : forall j,v(Wire(slot(base c) j))=env (64+slot(base c) j)%nat).
  { intro j; symmetry;exact (Src (Wire(slot(base c) j)) eq_refl). }
  rewrite !Words;unfold field_expr,pack_expr,pack_f,var in *; cbn [val] in *.

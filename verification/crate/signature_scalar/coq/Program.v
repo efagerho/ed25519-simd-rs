@@ -1,8 +1,10 @@
 From Coq Require Import List ZArith.
-From Machine Require Import isa.IndexedLoad execution.IndexedLoads execution.MaskedWords
- execution.LinkedCalls execution.MaskTrace execution.Packed.
-From Ed25519Simd Require Import Radix16Output.
+From Machine.core Require State Instr Encode.
+From Machine Require Import sym.assembly.IndexedLoad.
+From Machine.core.theory Require SymbolicRows SymbolicMasks.
 Import ListNotations. Local Open Scope nat_scope.
+Module R := SymbolicRows.
+Module M := SymbolicMasks.
 
 Definition direct r d := Addr r false (Z.of_nat d).
 Definition pair d lo hi :=
@@ -15,30 +17,36 @@ Definition inputs := pair 0 0 2 ++ pair 1 1 3 ++ pair 2 4 6 ++ pair 3 5 7 ++
   ShuffleWords 10 4 5 221; ShuffleWords 11 6 7 221].
 
 Definition compare_order (t:Z) :=
- [Compare BelowU 1 0 8 (Rip t); Compare EqualQ 1 1 9 (Rip (t+8));
-  Compare BelowU 2 0 9 (Rip (t+8)); Union 1 1 2; MaskedWords.Xor 4 4 4;
-  Compare EqualQ 1 1 10 (Reg 4); Compare EqualQ 1 1 11 (Rip (t+24));
-  Compare BelowU 2 0 11 (Rip (t+24)); Union 1 1 2].
+ [M.Compare M.BelowU 1 0 8 (M.Rip t); M.Compare M.EqualQ 1 1 9 (M.Rip (t+8));
+  M.Compare M.BelowU 2 0 9 (M.Rip (t+8)); M.Union 1 1 2; M.Xor 4 4 4;
+  M.Compare M.EqualQ 1 1 10 (M.Reg 4); M.Compare M.EqualQ 1 1 11 (M.Rip (t+24));
+  M.Compare M.BelowU 2 0 11 (M.Rip (t+24)); M.Union 1 1 2].
 Definition bias_words :=
- [MoveImm true 0x8888888888888888; Splat 4; MoveImm false 1; Splat 5] ++
- map (fun i=>MaskedWords.Add i 0 (8+i) 4) (seq 0 4) ++
- flat_map (fun i=>[Compare BelowU 2 0 i (Reg (8+i)); MaskedWords.Add (S i) 2 (S i) 5]) (seq 0 3) ++
- map (fun i=>Blend i 1 4 i) (seq 0 4).
+ [M.MoveImm true 0x8888888888888888; M.Splat 4; M.MoveImm false 1; M.Splat 5] ++
+ map (fun i=>M.Add i 0 (8+i) 4) (seq 0 4) ++
+ flat_map (fun i=>[M.Compare M.BelowU 2 0 i (M.Reg (8+i)); M.Add (S i) 2 (S i) 5]) (seq 0 3) ++
+ map (fun i=>M.Blend i 1 4 i) (seq 0 4).
+Lemma sources t : Forall M.source (compare_order t++bias_words).
+Proof. unfold compare_order,bias_words;cbn [map flat_map seq app];repeat constructor. Qed.
+
+(* ZMM0..3 hold the four little-endian words of each biased scalar. *)
+Definition expand w e o := [R.ShiftQ false 7 w 4; R.And 7 7 5; R.And w w 5;
+ R.Sub 7 7 6; R.Sub w w 6; R.Unpack false e w 7; R.Unpack true o w 7].
+Definition pair_rows a b c d imm lane := [R.Shuffle 0 a b imm; R.Shuffle 1 c d imm;
+ R.Shuffle 2 0 1 0x88; R.Shuffle 3 0 1 0xdd; R.Store lane 2; R.Store (lane+2) 3].
+Definition write_digits := [R.Imm false 15%Z; R.Broadcast true 5; R.Imm false 8%Z; R.Broadcast true 6] ++
+ expand 0 8 9 ++ expand 1 10 11 ++ expand 2 12 13 ++ expand 3 14 15 ++
+ pair_rows 8 10 12 14 0x44 0 ++ pair_rows 9 11 13 15 0x44 1 ++
+ pair_rows 8 10 12 14 0xee 4 ++ pair_rows 9 11 13 15 0xee 5.
+
 Definition result_mask := 1.
-Definition load_bytes := flat_map IndexedLoad.encode inputs.
-Definition image_for pc ops := option_map (fun mid=>load_bytes ++ mid ++ flat_map Packed.encode write_digits ++
- MaskTrace.encoding (KmovEax result_mask) ++ Packed.encode Upper ++ LinkedCalls.encoding 0 LinkedCalls.Return)
- (MaskedWords.assemble (pc+Z.of_nat(length load_bytes)) ops).
-Definition image pc t := image_for pc (compare_order t++bias_words).
-Definition loaded := IndexedLoads.execute inputs.
-Definition lanes t slide s ks := MaskedWords.execute (compare_order t++bias_words) slide (loaded s) ks.
-Definition prepared t slide s ks :=
- let v:=lanes t slide s ks in let st:=loaded s in
- CPU (Packed.update (LinkedCalls.regs st) 0 (rax (v 0))) (fun j=>MaskedWords.zmm (v j)) (flag st) (mem st).
-Definition mask16 (f:nat->bool) := mask_word 16 (fun j=>Z.b2z (f j)).
-Definition body t slide s ks :=
- let rows:=Packed.execute 8 write_digits (prepared t slide s ks) in
- let eax:=mask16 (fun j=>mask (lanes t slide s ks j) result_mask) in
- Packed.execute 8 [Upper] (set rows 0 eax).
-Definition run pc n t slide s ks :=
- caller_step slide (pc+n-1) LinkedCalls.Return (body t slide s ks).
+Definition epilogue := [Instr.KMOVWrk State.RAX result_mask; Instr.VZEROUPPER; Instr.RET].
+Definition load_bytes := flat_map Encode.encode inputs.
+Definition store_bytes := R.code_bytes write_digits.
+Definition tail_bytes := flat_map Encode.encode epilogue.
+(* The comparison block follows the input loads. Its RIP-relative operands
+   are resolved there. *)
+Definition compare_pc pc := (pc+Z.of_nat(length load_bytes))%Z.
+Definition block pc t := M.link (compare_pc pc) (compare_order t++bias_words).
+Definition image_for ops := option_map (fun mid=>load_bytes ++ mid ++ store_bytes ++ tail_bytes) (M.assemble ops).
+Definition image pc t := image_for (block pc t).

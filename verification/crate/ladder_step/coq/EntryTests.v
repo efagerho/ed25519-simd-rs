@@ -3,51 +3,22 @@ From Curve25519 Require Import Field Edwards.
 From Curve25519.group Require Import PrimeField Representation.
 From Curve25519.group Require Affine.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import isa.Instructions memory.FlatMemory memory.ByteMemory execution.LinkedCalls memory.MemoryGeometry execution.WordBounds.
-From Ed25519Simd.Double4 Require Double4ABI Double4Spec.
-From Ed25519Simd.CachedAdd Require CachedAddABI.
-From Ed25519Simd.LadderStep Require Import LinkedBytes Callees Schedule Audit Object.
+From Machine.core.theory Require Import ByteRanges.
+From Machine Require Import sym.regions.MemoryGeometry.
+From Ed25519Simd.LadderStep Require Import LinkedBytes Callees Schedule Audit.
 Import ListNotations. Open Scope Z_scope.
 
-(* Instantiate the public theorem for both T modes and every stack
-   alignment. Place the linked image away from the data regardless of its
-   original link address. *)
-Local Definition slide := 2^36-wrapper_pc.
-Local Definition scratch := 2^40.
-Local Definition point := 2^41.
-Local Definition cache := 2^42.
-Local Definition entry pad full := CPU
- (fun r => match r with
-  | 2%nat => CachedAddABI.flag_word full | 4%nat => scratch+1320+pad
-  | 6%nat => cache | 7%nat => point | _ => 2^64-1 end)
- (fun _ _=>2^64-1) None (fun _=>0).
-
-Local Lemma placed pad : PointFrame.permitted_padding pad -> placement_ok slide scratch pad point cache.
+(* A placement for every stack alignment, with the linked images away from
+   the data regardless of their link addresses. *)
+Definition slide := 2^36-wrapper_pc.
+Definition scratch := 2^40.
+Definition point := 2^41.
+Definition cache := 2^42.
+Lemma placed pad : PointFrame.permitted_padding pad -> placement_ok slide scratch pad point cache.
 Proof.
  intros P;constructor;try exact P;try reflexivity.
  all: try (intros pc size [E|[E|[E|[]]]];inversion E;subst;clear E).
  all: destruct P as [<-|[<-|[<-|[<-|[]]]]];vm_compute;intuition discriminate.
-Qed.
-
-Example all_entry_modes_execute pad full : PointFrame.permitted_padding pad ->
- exists ip out, runs (dispatch (slide+double4_pc)(slide+cached_pc) scratch pad)
-                     slide wrapper_pc program (entry pad full) ip out.
-Proof.
- intro Pad;pose proof (run_ladder assembled_ladder_step_correct) as Run.
- assert (W:well_formed (entry pad full)).
- { assert(0<=pad<=48) by (destruct Pad as[<-|[<-|[<-|[<-|[]]]]];lia).
-   split;[|split];try (intros;unfold word64,scratch;cbn [entry vectors];lia).
-   - intros [|[|[|[|[|[|[|[|r]]]]]]]];destruct full;unfold word64,scratch,point,cache;
-     cbn [entry regs CachedAddABI.flag_word];unfold scratch,point,cache;lia.
-   - intros x;change(0<=0<256);lia. }
- assert (B:Wide51.loose_xyz(buffer_words(mem(entry pad full))point)).
- { intros c j C J;apply Radix51.ready_loose;intros i I.
-   change (0<=0<=2^51+2^20);lia. }
- assert (K:forall a addr,cache_bounds a (buffer_words(mem(entry pad full))addr)).
- { intros a addr i j I J;change(0<=0<2^52);lia. }
- destruct(Run _ _ _ _ _ _ _ (placed pad Pad) W eq_refl eq_refl eq_refl eq_refl
-   B (K _ _) (K _ _) (K _ _)) as [out Result].
- eexists;exists out;exact (returned Result).
 Qed.
 
 (* RFC 8032 section 5.1, table 1. *)

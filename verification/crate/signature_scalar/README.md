@@ -7,6 +7,21 @@ Ed25519 group order L. An accepted row contains 64 signed bytes in **[−8, 7]**
 whose radix-16 value equals **S** as an integer. A rejected row contains 64
 zero bytes. All higher bits of RAX are zero. [Public contract](coq/Audit.v) · [Theorem](coq/Object.v)
 
+The public theorem’s `core_return` field follows the linked symbol from its
+entry through RET in one permission-checked core run. It checks the return
+address, RSP, callee-saved registers, acceptance bits and all eight
+signed-digit rows in the resulting core state. Instruction fetches must stay
+within the linked symbol. Data loads must stay within the input pointer
+table, one of the eight 32-byte scalars, the linked 32-byte order, or the
+caller’s return slot. Stores must stay within the 512-byte output. The input
+and comparison blocks store nothing, packing writes only the output rows,
+and the final RET reads the saved return word. [Core contract](coq/Audit.v) · [Linked execution](coq/CoreReturn.v)
+
+The input block is stepped symbolically. Each lane of the comparison block
+is evaluated from the four transposed words and the three order words, and
+the packing block is evaluated as byte expressions over the biased words.
+[Comparison lanes](coq/Lanes.v) · [Arithmetic](coq/Arithmetic.v) · [Digit rows](coq/Digits.v)
+
 ## What to audit
 
 1. Compare the call in `prepare_chunk.S` with the contract. RSI points to eight pointers to
@@ -29,7 +44,7 @@ zero bytes. All higher bits of RAX are zero. [Public contract](coq/Audit.v) · [
    the incoming return address, advances RSP by eight, and preserves the
    SysV callee-saved registers. The trust boundary includes the modeled
    instruction encodings and semantics, valid mapped buffers, and execution
-   on the supported CPU. [Shared audit surface](../../README.md#shared-audit-surface) · [Mask semantics](../../machine/execution/MaskedWords.v) · [Shared digit packing](../Radix16Output.v)
+   on the supported CPU. [Shared audit surface](../../README.md#shared-audit-surface) · [Mask lanes](../../machine/core/theory/SymbolicMasks.v) · [Digit packing](../../machine/core/theory/SymbolicRows.v)
 
 ## Replay
 

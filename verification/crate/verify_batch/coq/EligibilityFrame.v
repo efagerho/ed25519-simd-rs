@@ -1,48 +1,39 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.LinkedRun memory.MemoryGeometry memory.FlatMemory memory.ByteMemory memory.WriteTrace.
-From Ed25519Simd.VerifyBatch Require Import Policy Return LoadedImage BatchScalar.
-From Ed25519Simd.VerifyBatch Require BatchDecode DecoderSpills DecoderReturn EligibleLanes StageEntry IndexStores.
+From Machine.core Require State.
+From Ed25519Simd.VerifyBatch Require Import Policy Return BatchScalar.
+From Ed25519Simd.VerifyBatch Require BatchWindow IndexStores WrapperInputs Rows EligibleLanes.
 Local Open Scope Z_scope.
 
-(* The eligibility store writes one byte between the prepared pointers and
-   the scatter indices. Stack slots on either side still belong to the caller. *)
-From Ed25519Simd.VerifyBatch Require BatchWindow.
-Definition live_byte pol e x:=(common_top pol e-104<=x<sp e+8 \/ BatchWindow.external_byte e x) /\ x<>Rows.frame e+840.
+(* The decoder segment writes the staged copies, both points, its private
+   stack and the eligibility byte. The caller's frame facts survive it. *)
 Section Iteration.
 Context `{iteration:BatchWindow.t}.
-Record context pol bias outer e q:Prop:=Context {
- links:return_slots pol bias outer e (mem(machine q));
- outputs:saved_outputs pol e (mem(machine q));
- metadata:BatchWindow.metadata e (mem(machine q));
- caller:BatchWindow.saved_caller e (machine q);
- inputs:WrapperInputs.layout e (mem(machine q))
+Record context pol bias outer e (q:State.state):Prop:=Context {
+ links:return_slots pol bias outer e (State.byte q);
+ outputs:saved_outputs pol e (State.byte q);
+ metadata:BatchWindow.metadata e (State.byte q);
+ caller:BatchWindow.saved_caller e q;
+ inputs:WrapperInputs.layout e (State.byte q)
 }.
 
-Lemma frame_bytes pol bias e scalar d t :
- placement e -> BatchDecode.handoff pol e scalar d -> EligibleLanes.checked_trace pol bias e d t ->
- preserved (live_byte pol e) (mem(machine scalar)) (mem(machine(EligibleLanes.stopped t))).
+Theorem restore pol bias outer e c u : placement e -> context pol bias outer e c ->
+ EligibleLanes.post pol bias e c u -> context pol bias outer e u.
 Proof.
- intros P H [D Q] x [Allowed Outside];destruct(scratch_stack _ P) as [Sep|Sep];
- pose proof(DecoderReturn.caller_memory _ _ _ _ _ D) as Kept;
- rewrite (EligibleLanes.memory_after _ _ _ _ _ Q);unfold EligibleLanes.store_at,commit;cbn [size address payload];
- rewrite write_outside by lia;rewrite Kept;[apply (BatchDecode.kept_bytes _ _ _ _ H)| |apply (BatchDecode.kept_bytes _ _ _ _ H)|].
- all: unfold BatchWindow.external_byte,DecoderSpills.caller_byte,DecoderSpills.top,span,common_top,Rows.frame,sp,disjoint in *.
- all: split;try (destruct pol;lia);intros sig;unfold BatchDecode.point,BatchDecode.point_offset;destruct sig,pol;lia.
-Qed.
-
-Theorem restore pol bias outer e scalar d t :
- placement e -> BatchScalar.post pol bias outer e scalar -> BatchDecode.handoff pol e scalar d ->
- BatchWindow.metadata e (mem(machine scalar)) -> BatchWindow.saved_caller e (machine scalar) -> WrapperInputs.layout e (mem(machine scalar)) ->
- EligibleLanes.checked_trace pol bias e d t -> context pol bias outer e (EligibleLanes.stopped t).
-Proof.
- intros P [_ [_ [_ [Links [Outputs _]]]]] H Meta [Slots BP] Layout C;pose proof(frame_bytes _ _ _ _ _ _ P H C) as Frame.
- destruct C as [D Q]. constructor.
- - eapply slots_preserved;[|exact Links];intros x X;apply Frame;unfold live_byte,common_top,Rows.frame,sp in *;destruct pol;lia.
- - eapply keep_saved_outputs;[|exact Outputs];intros x X;apply Frame;unfold live_byte,common_top,Rows.frame,sp in *;destruct pol;lia.
- - eapply IndexStores.metadata_preserved;[|exact Meta];intros x X;apply Frame;unfold live_byte,common_top,Rows.frame,sp in *;destruct pol;lia.
- - split;[intros x X;rewrite Frame;[apply Slots,X|pose proof(BatchWindow.geometry _ _ X);unfold live_byte,BatchWindow.external_byte,common_top,Rows.frame,sp in *;destruct pol;lia]|].
-   rewrite (EligibleLanes.kept_rbp _ _ _ _ _ Q),(DecoderReturn.restores _ _ _ _ _ D) by (cbn;tauto).
-   now rewrite (BatchDecode.kept_rbp _ _ _ _ H).
- - eapply WrapperInputs.preserve;[|exact Layout];intros x X;apply Frame;unfold live_byte,WrapperInputs.needed,span,common_top,Rows.frame,sp in *;destruct pol;lia.
+ intros P [Links Outputs Meta [Saved BP] Layout] Post.
+ destruct P as [[[S0 S1] _] [[C0 C1] _] _ Dis _ _];unfold ByteRanges.disjoint in Dis.
+ assert (CT:common_top pol e=sp e-1008) by (unfold common_top,Rows.frame,sp;destruct pol;ring).
+ assert (FR:Rows.frame e=sp e-1000) by reflexivity.
+ assert (Same:forall x,(common_top pol e-104<=x<sp e+8 \/ BatchWindow.external_byte e x) -> x<>Rows.frame e+840 ->
+   State.byte u x=State.byte c x).
+ { intros x X N;apply (EligibleLanes.kept _ _ _ _ _ Post);unfold EligibleLanes.touched,BatchWindow.external_byte,span in *;lia. }
+ constructor.
+ - eapply slots_preserved;[|exact Links];intros x X;apply Same;lia.
+ - eapply keep_saved_outputs;[|exact Outputs];intros x X;apply Same;lia.
+ - eapply IndexStores.metadata_preserved;[|exact Meta];intros x X;apply Same;lia.
+ - split.
+   + intros x X;change (State.byte u x=BatchWindow.expected e x);rewrite Same;[apply Saved,X| |];
+     pose proof (BatchWindow.geometry _ _ X);unfold BatchWindow.external_byte in *;lia.
+   + change (State.reg u State.RBP=State.reg e State.RBP);rewrite (EligibleLanes.kept_rbp _ _ _ _ _ Post);exact BP.
+ - eapply WrapperInputs.preserve;[|exact Layout];intros x X;apply Same;unfold WrapperInputs.needed,span in X;lia.
 Qed.
 End Iteration.

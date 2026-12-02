@@ -1,5 +1,9 @@
 From Coq Require Import List ZArith.
-From Machine Require Import execution.MaskTrace.
+From Machine Require Import sym.masks.MaskTrace.
+From Machine Require Import sym.masks.MaskPrograms.
+From Machine.core Require State Step.
+From Machine.sym Require WalkSound.
+Import ListNotations.
 From Curve25519 Require Import Edwards Torsion group.PrimeField group.Affine group.Representation.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Torsion Require Import Program.
@@ -20,13 +24,32 @@ Definition lane_result mask j q r :=
   (forall P R, represents_point true q P -> represents_point true r R ->
      residue (cz r) = 1%fp -> (accepted <-> multiple 8 (plus P (negative R)) = identity)).
 
-Record torsion_contract (symbol_bytes : list Z) : Prop := {
-  code_matches : bytes code = symbol_bytes;
-  code_valid : well_formed code = true;
+(* The 160 qwords of P at RDI or of R at RSI of a core state. *)
+Definition core_rows (s : State.state) (b : State.gpr) (k : nat) : Z :=
+  State.load 8 s (State.reg s b + 8 * Z.of_nat k).
+
+(* The circuit of every path: its ordered stores stay in the private stack, and its result. *)
+Record circuit_facts : Prop := {
   write_footprint : forall pad, (pad<4)%nat -> stack_writes 1032 pad (program_writes 1500 1032 20 code pad);
   run_correct : forall pad p r initial, (pad < 4)%nat -> input_bounds p r ->
     exists mask,
       result (program_tree 1500 1032 20 code pad) (inputs p r) initial = Some mask /\
       0 <= mask < 256 /\
       forall j, (j < 8)%nat -> lane_result mask j (point_values p j) (point_values r j)
+}.
+
+Record torsion_contract (symbol_bytes : list Z) : Prop := {
+  code_matches : bytes code = symbol_bytes;
+  code_valid : well_formed code = true;
+  (* On the core machine: the bytes run from their first byte and return the
+     mask in RAX, storing only into the 1032 bytes below the stack top. *)
+  core_return : forall s0 slide pad,
+    WalkSound.placed s0 slide [(0, symbol_bytes)] (fun _ => 20%nat) pad 1032 0 ->
+    input_bounds (core_rows s0 State.RDI) (core_rows s0 State.RSI) ->
+    exists k c mask,
+      WalkSound.Guard.run (WalkSound.permissions s0 slide [(0, symbol_bytes)] (fun _ => 20%nat) 1032)
+        (WalkSound.pol s0 1032) k s0 = Some c /\ WalkSound.returned s0 1032 c mask /\
+      0 <= mask < 256 /\
+      forall j, (j < 8)%nat -> lane_result mask j (point_values (core_rows s0 State.RDI) j)
+                                (point_values (core_rows s0 State.RSI) j)
 }.

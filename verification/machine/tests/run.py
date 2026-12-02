@@ -19,7 +19,7 @@ from xed import backend as xed
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PROBE_INPUTS = {"control": "input_rcx", "flags": "input_rcx", "mixed": "seeds", "prologue": "seeds", "aligned": "seeds",
-                "mask": "seeds", "masked_words": "seeds", "filter": "seeds", "packed": "seeds", "indexed": "seeds"}
+                "mask": "seeds", "masked_words": "seeds", "filter": "seeds", "packed": "seeds", "indexed": "seeds", "tail": "counts"}
 
 
 def jsonl(path):
@@ -112,8 +112,8 @@ def mismatch(path, info, case, stage, prediction, encoded, expected, observed):
 def check_probe(name, args, work, model, info):
     from native.backend import execute_probe
 
-    if name == "packed" and "avx512bw" not in cpu_info().get("flags", "").split():
-        raise ValueError("packed byte probe requires AVX-512BW")
+    if name in ("packed", "tail") and "avx512bw" not in cpu_info().get("flags", "").split():
+        raise ValueError(f"{name} probe requires AVX-512BW")
     key = f"{name}_probe"
     field = PROBE_INPUTS[name]
     recorded = args.record.get(key, {})
@@ -155,7 +155,7 @@ def run(args, work):
     harness = [p for p in HERE.rglob("*") if p.is_file() and p.suffix in (".py", ".c", ".S", ".sh")]
     harness.append(ROOT.parent / "proof_build.py")
     info = {"schema_version": 2, "backend": args.backend,
-            "model_sha256": source_digest(ROOT, [ROOT / "_CoqProject", *ROOT.rglob("*.v")]),
+            "model_sha256": source_digest(ROOT, [*ROOT.rglob("_CoqProject"), *ROOT.rglob("*.v")]),
             "harness_sha256": source_digest(ROOT.parent, harness),
             "campaign_seeds": sorted({c["campaign_seed"] for c in cases if "campaign_seed" in c}),
             "export_seeds": sorted({c["export_seed"] for c in cases if "export_seed" in c}),
@@ -199,6 +199,7 @@ def run(args, work):
 
     if check_xed:
         info["xed_library_sha256"] = hashlib.sha256((args.xed_kit / "lib/libxed.a").read_bytes()).hexdigest()
+        info["core_xed_cases"] = xed.check_core(model, args.xed_kit, work)
         decoded = xed.decode(args.xed_kit, work, encodings)
         for case, prediction, encoded, observed in zip(cases, predictions, encodings, decoded):
             wanted = xed.expected(case["instruction"], len(encoded))
@@ -212,6 +213,14 @@ def run(args, work):
             probes = PROBE_INPUTS
         for name in probes:
             check_probe(name, args, work, model, info)
+        if args.differential and not (args.cases or args.case or args.replay):
+            import differential
+            summary, failure = differential.check(model, work, args.seed, args.differential, cpu)
+            if failure:
+                write_json(args.failure, {**info, **failure})
+                raise ValueError(f"differential case {failure['differential_case']['id']} "
+                                 f"({failure['differential_case']['instruction']}) mismatch; record: {args.failure}")
+            info["differential"] = summary
         native = Native(work, (case["instruction"] for case in cases), int(cpu["processor"]))
         for case, prediction, encoded in zip(cases, predictions, encodings):
             wanted = registers(case)
@@ -232,6 +241,10 @@ def run(args, work):
         probe = info.get(f"{name}_probe")
         if probe:
             print(f"{name} block probe passed for {len(probe[field])} inputs")
+    if "differential" in info:
+        d = info["differential"]
+        print(f"differential comparison passed for {d['cases']} single-instruction cases over "
+              f"{d['constructors']} constructors ({d['refused_by_model']} refused by the model)")
 
 
 def main():
@@ -244,12 +257,17 @@ def main():
     p.add_argument("--case", help="select one case by id")
     p.add_argument("--seed", type=int, default=1, help="seed for --random; imported inputs retain their own seeds")
     p.add_argument("--random", type=int, default=0, metavar="COUNT")
+    p.add_argument("--differential", type=int, default=16, metavar="COUNT",
+                   help="single-instruction cases per core constructor compared with the CPU on a default "
+                        "native corpus run, seeded by --seed (0 disables)")
     p.add_argument("--xed-kit", type=Path, default=os.environ.get("XED_KIT"))
     p.add_argument("--failure", type=Path, help="destination for a replayable mismatch record")
     p.add_argument("--report", type=Path, help="write complete replayable inputs, coverage and run metadata as JSON")
     args = p.parse_args()
     if args.probe and (args.case or args.random):
         p.error("--probe selects a block program and cannot be combined with vector case selection")
+    if args.differential < 0:
+        p.error("--differential requires a nonnegative count")
     if args.random < 0 or (args.replay and args.random):
         p.error("--random requires a nonnegative count and a corpus run")
     if args.failure is None:

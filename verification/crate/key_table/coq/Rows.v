@@ -1,5 +1,6 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Lia Ring Field.
-From Machine Require Import isa.Arithmetic execution.WordBounds.
+From Machine Require Import sym.regions.WordBounds.
 From Curve25519 Require Import Radix51 Edwards.
 From Curve25519.group Require Import PrimeField Affine Representation CoordinateEncoding.
 From Ed25519Simd Require Import Wide51.
@@ -13,7 +14,7 @@ Definition coord w j c i := cell w (5*c+i)%nat j.
 Definition fields k w j c := compute k (coord w j) (field_op c).
 Definition column k w j i := fields k w j (i/5)%nat (i mod 5)%nat.
 Fixpoint eval (f:nat->nat->Z) word := match word with
- | Input i j=>f j i | Literal z=>z | Subtract z t=>vpsubq z (eval f t) | Unknown=>0 end.
+ | Input i j=>f j i | Literal z=>z | Subtract z t=>Bits.vpsubq z (eval f t) | Unknown=>0 end.
 Definition row k w pos j i := eval (column k w) (signed_word pos i j).
 Definition staged k w n :=
  let i:=(n/8)%nat in let j:=(n mod 8)%nat in
@@ -56,9 +57,9 @@ Proof.
  change (0<=cell w (15+i)%nat j<=2^52-1);lia.
 Qed.
 Lemma neg_word h i : bounded h -> (i<5)%nat ->
- vpsubq (2*(radix-if Nat.eqb i 0 then 19 else 1)) (h i) = neg_digits h i.
+ Bits.vpsubq (2*(radix-if Nat.eqb i 0 then 19 else 1)) (h i) = neg_digits h i.
 Proof.
- intros B I;apply low64_id. pose proof(proj1(neg_digits_ok _ B) i I).
+ intros B I;apply w64_id. pose proof(proj1(neg_digits_ok _ B) i I).
  unfold word64,neg_digits,split in *;lia.
 Qed.
 Lemma row_field k w j pos c i : kernels_ok k -> cache_bounds false w ->

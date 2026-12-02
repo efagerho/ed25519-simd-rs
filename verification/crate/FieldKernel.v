@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From ProofArithmetic Require Import Interval.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51 FieldPolynomial.
 From Ed25519Simd Require Import FieldSymbolic.
 Import ListNotations. Local Open Scope Z_scope.
@@ -34,6 +34,35 @@ Proof. change (limbs(fun i=>val (env r m) (regvar (start+i)))=pack r start).
 Lemma pack_env_mem r m start : val (env r m) (packE memvar start)=pack m start.
 Proof. change (limbs(fun i=>val (env r m) (memvar (start+i)))=pack m start).
  unfold limbs,pack;rewrite !env_mem;reflexivity. Qed.
+
+(* Register constants and optional subtraction biases used by both point kernels. *)
+Definition input_register bound biased (bias:nat->Z) i :=
+ if Nat.eqb i 28 then I (C 19) 19 19 else
+ if Nat.eqb i 29 then I (C (radix-1)) (radix-1) (radix-1) else
+ if biased && Nat.leb 30 i && Nat.ltb i 32 then I (C (bias (i-30)%nat)) (bias (i-30)%nat) (bias (i-30)%nat)
+ else I (regvar i) 0 (bound i).
+
+Lemma input_register_models bound biased bias r m :
+ (forall i,0<=r i<=bound i) -> r 28%nat=19 -> r 29%nat=radix-1 ->
+ (biased=true -> r 30%nat=bias 0%nat /\ r 31%nat=bias 1%nat) ->
+ forall i,models (env r m) (input_register bound biased bias i) (r i).
+Proof.
+ intros Bounds C19 Mask Bias i;unfold input_register.
+ destruct (Nat.eqb_spec i 28) as [->|Other].
+ - rewrite C19;split;[reflexivity|cbn;lia].
+ - destruct (Nat.eqb_spec i 29) as [->|Other'].
+   + rewrite Mask;split;[reflexivity|cbn;lia].
+   + destruct (biased && Nat.leb 30 i && Nat.ltb i 32) eqn:B.
+     * apply andb_true_iff in B as [B Hi];apply andb_true_iff in B as [On Lo].
+       apply Nat.leb_le in Lo;apply Nat.ltb_lt in Hi;destruct (Bias On) as [X Y].
+       assert (i=30%nat \/ i=31%nat) as Two by lia;destruct Two as [E|E];subst i;
+         [rewrite X|rewrite Y];split;[reflexivity|cbn;lia|reflexivity|cbn;lia].
+     * split;[apply env_reg|apply Bounds].
+Qed.
+
+Definition bounded_rows (count:nat) (limit:Z) (read:nat->Z) :=
+ forall i,(i<count)%nat -> 0<=read i<=limit.
+Definition aligned_values (limit:Z) (_:nat) (disp:Z) := I (memvar (Z.to_nat (disp/64))) 0 limit.
 
 Definition aligned_loads code base count :=
  forallb (fun bd => Nat.eqb (fst bd) base && (0<=?snd bd) && (snd bd mod 64 =? 0) &&
@@ -93,3 +122,23 @@ Proof.
    exact Congruence.
 Qed.
 End Check.
+
+(* Instantiate this theorem once per kernel. At each use the caller supplies
+   its register words, operand bounds, memory rows and desired output. *)
+Theorem run_aligned {code initial hints starts bound target base count limit} {operands:(nat->Z)->Prop} :
+ check_kernel code initial hints (aligned_values limit) starts bound target=true ->
+ aligned_loads code base count=true -> term (initial 29%nat)=C (radix-1) ->
+ (forall r m,(forall i,word64(r i)) -> operands r -> Forall (valid_hint (env r m)) hints) ->
+ (forall r m,(forall i,word64(r i)) -> operands r -> forall i,models (env r m) (initial i) (r i)) ->
+ forall r load m start,(forall i,word64(r i)) -> operands r -> bounded_rows count limit m ->
+ (forall i,(i<count)%nat -> load base (64*Z.of_nat i)=m i) -> In start starts ->
+ (forall i,(i<5)%nat -> 0<=run load code r (start+i)%nat<=bound (start+i)%nat) /\
+ represents (pack (run load code r) start) (val (env r m) (target start)).
+Proof.
+ intros Check Rows Mask Hints Registers r load m start W Op Bounds Values At.
+ pose proof (Registers r m W Op) as Regs.
+ eapply (kernel_correct _ _ _ _ _ _ _ Check);try eassumption.
+ - specialize (Regs 29%nat) as [M _];rewrite Mask in M;exact (eq_sym M).
+ - exact (Hints r m W Op).
+ - eapply aligned_loads_model;eassumption.
+Qed.

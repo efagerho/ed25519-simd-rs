@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Strings.String.
-From Machine Require Import execution.Blocks isa.IntelSyntax tests.model.Oracle.
+From Machine Require Import sym.regions.Blocks sym.assembly.IntelSyntax tests.model.Oracle.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -32,7 +32,7 @@ Example branch_boundaries :
  [[0;1;2^32-1;0];[1;0;0;1];[2;1;1;0];[2^32+1;0;0;1]].
 Proof. vm_compute; auto. Qed.
 Example reject_mid_instruction :
- valid_program (Program [] [Code (Block 0 [] (JneRel8 (-1))); Code (Block 2 [] Ret)]) = false.
+ valid_program (Program [] [Code (Block 0 [] (Some (JneRel8 (-1)))); Code (Block 2 [] (Some Ret))]) = false.
 Proof. reflexivity. Qed.
 Example reject_call_over_data :
  dispatch branch_probe (fun _ _ => WriteVector) (probe_entry 1) = None.

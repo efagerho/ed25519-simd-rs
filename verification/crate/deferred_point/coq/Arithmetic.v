@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks execution.WordBounds execution.Lane memory.VectorBuffer.
+From Machine Require Import sym.regions.Blocks sym.regions.WordBounds sym.regions.Lane sym.regions.VectorBuffer.
 From Curve25519 Require Import Field Radix51 Edwards.
 From Ed25519Simd Require Import Wide51 PointFrame.
 From Ed25519Simd.Double4 Require Program Round Double4Spec Logical.

@@ -1,14 +1,16 @@
-# Both production entries and all their component audits use the same linked image.
+# Audit the SIMD-0376 entry and its callees in the same linked image.
 routines := pow2 double4 cached-add scalar
 linked_checks := $(addsuffix -conformance,$(routines))
 timed = /usr/bin/time -f '$@ elapsed %E'
 export XED_KIT := $(RUNNER_TEMP)/xed-kit
 
-.PHONY: prepare-chunk prepare-chunk-mutations signature-scalar signature-scalar-mutations key-table key-table-mutations dalek-post-hash dalek-post-hash-mutations zip215 zip215-mutations dalek-recompress dalek-recompress-mutations decompress-r decompress-r-mutations full-ladder stage-round stage-round-mutations radix16 radix16-mutations verify certificates ladder-mutations ladder torsion torsion-mutations small-order small-order-mutations pow2-z3 xed-kit fixed-conformance \
+.PHONY: prepare-chunk prepare-chunk-mutations signature-scalar signature-scalar-mutations key-table key-table-mutations zip215 zip215-mutations decompress-r decompress-r-mutations full-ladder stage-round stage-round-mutations radix16 radix16-mutations verify certificates ladder-mutations ladder torsion torsion-mutations pow2-z3 xed-kit fixed-conformance \
         $(routines) $(linked_checks) cached-add-mutations scalar-mutations
 
-verify: verify-batch-mutations sha512-challenge-mutations prepare-chunk-mutations signature-scalar-mutations key-table-mutations dalek-post-hash-mutations zip215-mutations dalek-recompress-mutations decompress-r-mutations full-ladder stage-round-mutations radix16-mutations ladder-mutations certificates cached-add-mutations $(linked_checks) \
-        scalar-mutations torsion-mutations small-order-mutations fixed-conformance pow2-z3
+.PHONY: policy-flow-conformance
+
+verify: policy-flow-conformance verify-batch-mutations sha512-challenge-mutations prepare-chunk-mutations signature-scalar-mutations key-table-mutations zip215-mutations decompress-r-mutations full-ladder stage-round-mutations radix16-mutations ladder-mutations certificates cached-add-mutations $(linked_checks) \
+        scalar-mutations torsion-mutations fixed-conformance pow2-z3
 
 # Pure hash specification, known answers and single-lane refinement.
 .PHONY: sha512-spec
@@ -23,11 +25,11 @@ sha512-spec:
 
 .PHONY: sha512-challenge sha512-challenge-mutations
 sha512-challenge:
-	$(timed) python3 -B verification/crate/sha512_challenge/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/sha512_challenge/audit.py "$(RELEASE_ELF)" \
 	  --output "$(RUNNER_TEMP)/sha512-challenge-audit" $(if $(filter all,$(MACHINE_BACKEND)),--native)
 
 sha512-challenge-mutations: sha512-challenge
-	$(timed) python3 -B verification/crate/sha512_challenge/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/sha512_challenge/mutations.py "$(RELEASE_ELF)" \
 	  --audit "$(RUNNER_TEMP)/sha512-challenge-audit"
 
 certificates:
@@ -49,24 +51,16 @@ ladder:
 	  --output "$(RUNNER_TEMP)/ladder-step-audit"
 
 ladder-mutations: full-ladder
-	$(timed) /usr/bin/python3 -B verification/crate/ladder_step/mutations.py "$(POLICY_ELF)" \
+	$(timed) /usr/bin/python3 -B verification/crate/ladder_step/mutations.py "$(RELEASE_ELF)" \
 	  --audit "$(RUNNER_TEMP)/full-ladder-audit"
 
 torsion:
-	$(timed) python3 -B verification/crate/torsion/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/torsion/audit.py "$(RELEASE_ELF)" \
 	  --output "$(RUNNER_TEMP)/torsion-audit"
 
 torsion-mutations: torsion
-	$(timed) python3 -B verification/crate/torsion/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/torsion/mutations.py "$(RELEASE_ELF)" \
 	  --audit "$(RUNNER_TEMP)/torsion-audit"
-
-small-order:
-	$(timed) python3 -B verification/crate/small_order/audit.py "$(RELEASE_ELF)" \
-	  --output "$(RUNNER_TEMP)/small-order-audit"
-
-small-order-mutations: small-order
-	$(timed) python3 -B verification/crate/small_order/mutations.py "$(RELEASE_ELF)" \
-	  --audit "$(RUNNER_TEMP)/small-order-audit"
 
 cached-add-mutations scalar-mutations: %-mutations:
 	$(timed) python3 -B verification/crate/$(subst -,_,$*)/mutations.py \
@@ -84,11 +78,11 @@ $(linked_checks): %-conformance: % xed-kit
 	  --report "$(RUNNER_TEMP)/$*-report.json" --failure "$(RUNNER_TEMP)/$*-failure.json"
 
 radix16:
-	$(timed) python3 -B verification/crate/radix16/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/radix16/audit.py "$(RELEASE_ELF)" \
 		--output "$(RUNNER_TEMP)/radix16-audit"
 
 radix16-mutations: radix16
-	$(timed) python3 -B verification/crate/radix16/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/radix16/mutations.py "$(RELEASE_ELF)" \
 		--audit "$(RUNNER_TEMP)/radix16-audit"
 
 stage-round:
@@ -96,72 +90,61 @@ stage-round:
 		--output "$(RUNNER_TEMP)/stage-round-audit"
 
 stage-round-mutations: full-ladder
-	$(timed) python3 -B verification/crate/stage_round/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/stage_round/mutations.py "$(RELEASE_ELF)" \
 		--audit "$(RUNNER_TEMP)/full-ladder-audit"
 
 full-ladder:
-	$(timed) python3 -B verification/crate/full_ladder/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/full_ladder/audit.py "$(RELEASE_ELF)" \
 	  --output "$(RUNNER_TEMP)/full-ladder-audit"
 
 key-table: full-ladder
-	$(timed) python3 -B verification/crate/key_table/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/key_table/audit.py "$(RELEASE_ELF)" \
 		--output "$(RUNNER_TEMP)/key-table-audit" --dependencies "$(RUNNER_TEMP)"
 
 key-table-mutations: key-table
-	$(timed) python3 -B verification/crate/key_table/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/key_table/mutations.py "$(RELEASE_ELF)" \
 		--audit "$(RUNNER_TEMP)/key-table-audit"
 
 decompress-r:
-	$(timed) python3 -B verification/crate/decompress_r/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/decompress_r/audit.py "$(RELEASE_ELF)" \
 		--output "$(RUNNER_TEMP)/decompress-r-audit"
 
 decompress-r-mutations: decompress-r
-	$(timed) python3 -B verification/crate/decompress_r/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/decompress_r/mutations.py "$(RELEASE_ELF)" \
 		--audit "$(RUNNER_TEMP)/decompress-r-audit"
 
-dalek-recompress:
-	$(timed) python3 -B verification/crate/dalek_recompress/audit.py "$(POLICY_ELF)" \
-	  --output "$(RUNNER_TEMP)/dalek-recompress-audit"
-
-dalek-recompress-mutations: dalek-recompress
-	$(timed) python3 -B verification/crate/dalek_recompress/mutations.py "$(POLICY_ELF)" \
-	  --audit "$(RUNNER_TEMP)/dalek-recompress-audit"
-
-zip215: full-ladder radix16 torsion decompress-r dalek-recompress
-	$(timed) python3 -B verification/crate/zip215/audit.py "$(POLICY_ELF)" \
+zip215: full-ladder radix16 torsion decompress-r
+	$(timed) python3 -B verification/crate/zip215/audit.py "$(RELEASE_ELF)" \
 		--output "$(RUNNER_TEMP)/zip215-audit" --dependencies "$(RUNNER_TEMP)"
 
 zip215-mutations: zip215
-	$(timed) python3 -B verification/crate/zip215/mutations.py "$(POLICY_ELF)" --audit "$(RUNNER_TEMP)/zip215-audit"
-
-dalek-post-hash: dalek-recompress radix16 full-ladder decompress-r
-	$(timed) python3 -B verification/crate/dalek_post_hash/audit.py "$(POLICY_ELF)" \
-		--output "$(RUNNER_TEMP)/dalek-post-hash-audit" --dependencies "$(RUNNER_TEMP)"
-
-dalek-post-hash-mutations: dalek-post-hash
-	$(timed) python3 -B verification/crate/dalek_post_hash/mutations.py "$(POLICY_ELF)" --audit "$(RUNNER_TEMP)/dalek-post-hash-audit"
+	$(timed) python3 -B verification/crate/zip215/mutations.py "$(RELEASE_ELF)" --audit "$(RUNNER_TEMP)/zip215-audit"
 
 signature-scalar:
-	$(timed) python3 -B verification/crate/signature_scalar/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/signature_scalar/audit.py "$(RELEASE_ELF)" \
 		--output "$(RUNNER_TEMP)/signature-scalar-audit"
 
 signature-scalar-mutations: signature-scalar
-	$(timed) python3 -B verification/crate/signature_scalar/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/signature_scalar/mutations.py "$(RELEASE_ELF)" \
 		--audit "$(RUNNER_TEMP)/signature-scalar-audit"
 
-prepare-chunk: dalek-post-hash key-table signature-scalar
-	$(timed) python3 -B verification/crate/prepare_chunk/audit.py "$(POLICY_ELF)" \
+prepare-chunk: zip215 key-table signature-scalar
+	$(timed) python3 -B verification/crate/prepare_chunk/audit.py "$(RELEASE_ELF)" \
 		--output "$(RUNNER_TEMP)/prepare-chunk-audit" --dependencies "$(RUNNER_TEMP)"
 
 prepare-chunk-mutations: prepare-chunk
-	$(timed) python3 -B verification/crate/prepare_chunk/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/prepare_chunk/mutations.py "$(RELEASE_ELF)" \
 		--audit "$(RUNNER_TEMP)/prepare-chunk-audit"
 
 .PHONY: verify-batch verify-batch-mutations
 verify-batch: sha512-challenge prepare-chunk zip215
-	$(timed) python3 -B verification/crate/verify_batch/audit.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/verify_batch/audit.py "$(RELEASE_ELF)" \
 		--output "$(RUNNER_TEMP)/verify-batch-audit" --dependencies "$(RUNNER_TEMP)"
 
+policy-flow-conformance: verify-batch xed-kit
+	$(timed) python3 -B verification/machine/tests/xed/policy_flow.py \
+	  --audit "$(RUNNER_TEMP)/verify-batch-audit" --xed-kit "$(XED_KIT)"
+
 verify-batch-mutations: verify-batch
-	$(timed) python3 -B verification/crate/verify_batch/mutations.py "$(POLICY_ELF)" \
+	$(timed) python3 -B verification/crate/verify_batch/mutations.py "$(RELEASE_ELF)" \
 		--audit "$(RUNNER_TEMP)/verify-batch-audit"

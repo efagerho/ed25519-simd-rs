@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace memory.FlatMemory execution.WordBounds memory.ByteMemory execution.ExecutionProperties memory.ByteExecution.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.WordBounds sym.regions.ByteMemory sym.regions.ExecutionProperties sym.regions.ByteExecution.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Pow2 Require Import Pow2ABI Pow2Memory Pow2Spec.
@@ -19,17 +19,10 @@ Record concrete_entry loc size (regs : nat -> Z) (vectors : nat -> nat -> Z) bef
  entry_return_word : read_word before (entry_rsp loc) = caller_pc loc
 }.
 
-Definition buffer_words := ByteMemory.buffer_words.
+Definition buffer_words := ByteRanges.buffer_words.
 Definition entry_from_bytes loc regs vectors flag before : state :=
  (initial_control (Control Caller (fun r => Int (regs r)) flag (fun _ => None)),
   data_from_bytes loc vectors before).
-Definition scalar_value loc v := match v with
- | Int n => Some n | Ptr a => Some (address_of loc a) | Unknown => None end.
-
-Lemma decoded_buffer loc vectors flat region k :
- words_at (memory (data_from_bytes loc vectors flat)) region k =
- buffer_words flat (origin loc region) k.
-Proof. apply ByteMemory.decoded_buffer. Qed.
 
 Theorem concrete_entry_representable loc size regs vectors flag before :
  concrete_entry loc size regs vectors before ->
@@ -38,12 +31,12 @@ Theorem concrete_entry_representable loc size regs vectors flag before :
                           (buffer_words before (origin loc input_b)) /\
  state_words initial /\
  agrees loc mapped (snd initial) (return_memory (fst initial)) before /\
- (forall r, scalar_value loc (gpr (fst initial) r) = Some (regs r)).
+ (forall r, FlatMemory.resolve_scalar loc (gpr (fst initial) r) = Some (regs r)).
 Proof.
  intros [Place Bytes Regs Vec SP Out A B Ret] initial.
  assert (Entry : valid_pow2_entry initial (buffer_words before (origin loc input_a))
                                         (buffer_words before (origin loc input_b))).
- { split; [eexists; reflexivity|]. split; intros; apply decoded_buffer. }
+ { split; [eexists; reflexivity|]. split; intros; apply ByteMemory.decoded_buffer. }
  assert (Words : state_words initial).
  { split.
    - intro r. unfold initial,entry_from_bytes,initial_control; cbn [fst gpr].
@@ -58,7 +51,7 @@ Proof.
    destruct Place as (_ & _ & _ & _ & _ & _ & Bound & _). exact Bound.
  - intro r. unfold initial,entry_from_bytes,initial_control; cbn [fst gpr].
    destruct r as [|[|[|[|[|[|[|[|r]]]]]]]];
-     cbv beta iota zeta delta [scalar_value address_of fst snd];
+     cbv beta iota zeta delta [FlatMemory.resolve_scalar address_of fst snd];
      try rewrite Z.add_0_r; try reflexivity; f_equal; symmetry; assumption.
 Qed.
 
@@ -68,18 +61,6 @@ Definition vector_reads loc := ByteExecution.vector_reads loc mapped.
 Definition byte_result p loc :=
  ByteExecution.byte_execution p abi_layout loc mapped (writable_byte loc).
 
-Lemma memory_safe_bytes p size loc initial final before :
- valid_placement loc size -> state_words initial -> byte_memory before ->
- agrees loc mapped (snd initial) (return_memory (fst initial)) before ->
- returns p abi_layout initial final -> memory_safe p size initial final ->
- exists after, byte_result p loc initial final before after.
-Proof.
- intros Place W Bytes Agree [R End] [fuel [es [Trace [_ [_ Frame]]]]].
- destruct(Frame loc Place)as[WriteBound F];destruct(F before Agree)as[A[Outside[Prefixes Pops]]].
- exists(replay p loc es(snd initial)before).
- eapply recorded_bytes; try eassumption.
- intros pre tail E; exact(proj1(Prefixes _ _ E)).
-Qed.
 
 Lemma output_bytes loc regs vectors flag before final after :
  vector_reads loc (snd final) after -> forall k, (k<80)%nat ->
@@ -103,7 +84,7 @@ Qed.
 Definition concrete_pow2_contract p size :=
  forall loc regs vectors flag before, concrete_entry loc size regs vectors before ->
  let initial := entry_from_bytes loc regs vectors flag before in
- exists final after, SysV.call_result p abi_layout initial final
+ exists final after, RegionResult.call_result p abi_layout initial final
    (output_initialized p initial final)
    (byte_result p loc initial final before after)
    (pow2_spec (buffer_words before (origin loc input_a))
@@ -112,8 +93,8 @@ Definition concrete_pow2_contract p size :=
 
 Theorem concrete_contract_from_logical p size :
  (forall initial a b, valid_pow2_entry initial a b -> exists final,
-   returns p abi_layout initial final /\ stack_restored initial final /\
-   registers_preserved initial final /\ memory_safe p size initial final /\
+   returns p abi_layout initial final /\ RegionResult.restores_rsp initial final /\
+   RegionResult.preserves_sysv initial final /\ memory_safe p size initial final /\
    output_initialized p initial final /\
    pow2_spec a b (output_words initial final)) ->
  concrete_pow2_contract p size.
@@ -121,8 +102,8 @@ Proof.
  intros Logical loc regs vectors flag before Entry initial.
  destruct (concrete_entry_representable _ _ _ _ flag _ Entry) as [E [W [A _]]].
  destruct (Logical _ _ _ E) as [final [R [SP [Regs [Mem [Init Spec]]]]]].
- destruct (memory_safe_bytes _ _ _ _ _ _ (entry_placement _ _ _ _ _ Entry)
-             W (entry_bytes _ _ _ _ _ Entry) A R Mem) as [after Result].
+ destruct (ByteExecution.placed_execution Mem (entry_placement _ _ _ _ _ Entry)
+             W (entry_bytes _ _ _ _ _ Entry) A R) as [after Result].
  exists final,after; constructor; [exact R|exact SP|exact Regs|exact Init|exact Result|].
  assert (Out : forall k, (k<80)%nat -> buffer_words after (origin loc output) k = output_words initial final k).
  { apply output_bytes. exact (proj1 (proj2 (proj2 Result))). }

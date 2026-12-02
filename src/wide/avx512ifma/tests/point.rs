@@ -44,7 +44,6 @@ unsafe extern "C" {
     fn ed25519_simd_add_cached_ifma(point: *mut u8, cached: *const u8, compute_t: u64, affine: u64);
 
     fn ed25519_simd_check_8_torsion_ifma(point: *const u8, affine: *const u8) -> u8;
-    fn ed25519_simd_small_order_ifma(point: *const u8) -> u8;
 }
 
 impl WidePoint {
@@ -138,18 +137,6 @@ impl WidePoint {
             z: self.z,
             t: self.t.negate(),
         }
-    }
-
-    /// Return whether each point is killed by the Ed25519 cofactor.
-    pub(super) fn is_small_order_lanes(&self) -> [bool; LANES] {
-        #[cfg(debug_assertions)]
-        for field in [&self.x, &self.y] {
-            debug_assert!(limbs_are_ifma_operands(&field.limbs));
-        }
-        // SAFETY: WidePoint's repr(C) layout places X and Y first. Both
-        // the decoder and the ladder supply five 52-bit limbs per field.
-        let mask = unsafe { ed25519_simd_small_order_ifma(core::ptr::from_ref(self).cast()) };
-        mask_to_lanes(mask)
     }
 
     /// In place so `acc = acc.double_four_times()`'s 1280-byte return

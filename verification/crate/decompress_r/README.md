@@ -8,7 +8,7 @@ y-coordinate of an Edwards point. In an accepted lane, X is the unique root
 with the encoded sign. Either sign is valid for X = 0. Every lane has
 Z = 1, T = XY and all twenty coordinate limbs below 2⁵². The five Y limbs
 are each below 2⁵¹ and pack to the original low 255 bits, including encodings
-from *p* through *p* + 18. Dalek uses these limbs to check canonicality. The high byte of the two-chunk mask belongs to the second
+from *p* through *p* + 18. The high byte of the two-chunk mask belongs to the second
 chunk. [Public theorem](coq/Object.v) · [Contract](coq/Audit.v) · [Lane result](coq/Chunks.v)
 
 ## What to audit
@@ -43,11 +43,12 @@ chunk. [Public theorem](coq/Object.v) · [Contract](coq/Audit.v) · [Lane result
    coordinate order is X, Y, Z, T. Check the 2,672 bytes of available stack
    space required by the longest path. The caller interpreter tracks tagged
    input, output and stack addresses, saved registers, the return slot, and
-   the pointers and signs passed to each callee. The decoder uses a projection
-   to aligned field slots and per-lane masks. Correspondence of these grouped
-   operations to native memory effects, including the stores behind Rust’s
-   `assume_init_ref`, is part of the human audit. A single flat-memory
-   read/write and preservation theorem for the entire decoder is still open.
+   the pointers and signs passed to each callee. The standalone component theorem uses aligned field slots and per-lane masks
+   for both chunk counts. In production, preparation always calls the paired
+   decoder. The batch proof follows that call through its physical return and
+   checks fetches, operand reads and stores on the shared core memory. The
+   single-chunk test entry has the grouped arithmetic certificate.
+   [Paired execution](../verify_batch/coq/DecoderCore.v) · [Production contract](../verify_batch/coq/EntryContract.v)
    [Caller interpreter](coq/Caller.v) · [Paired preparation call](../../../src/wide/avx512ifma/prepare_chunk.S) · [Rust scratch allocation](../../../src/wide/avx512ifma/prepare.rs) · [Shared machine and memory assumptions](../../README.md#shared-audit-surface)
 
 ## Replay

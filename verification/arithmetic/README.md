@@ -14,8 +14,9 @@ programs and can be built using only the Coq standard library.
 | [Montgomery.v](Montgomery.v) | Cancellation of a low digit, the carry after cancellation, and removal of Montgomery scaling under explicit inverse hypotheses. |
 | [AdditionChain.v](AdditionChain.v) | Multiplication and squaring chains preserve any relation respected by both operations, including across saved slots. |
 
-[Machine instruction translation](../machine/symbolic/Expressions.v) returns `None` for memory instructions.
-Its soundness theorem requires a successful translation and proves equality
+[Core qword expressions](x86/WordExpressions.v) describe unmasked register operations.
+[KernelExpressions.v](x86/KernelExpressions.v) translates register-only kernel instructions at a given mask width.
+The expression soundness theorem requires a successful translation and proves equality
 with the machine result without exceptions. Routine interpreters handle loads
 and memory IFMA explicitly; their checks reject unsupported translations.
 

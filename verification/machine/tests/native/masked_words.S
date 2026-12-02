@@ -3,6 +3,10 @@
 .global probe, probe_end
 .hidden probe, probe_end
 probe:
+    kmovq k5, rsi
+    korw k6, k5, k5
+    vpmovm2b zmm5, k6
+    vmovdqu64 [rdi+64], zmm5
     vmovdqu64 zmm0, [rdi]
     vpcmpuq k1, zmm0, qword ptr [rip+.Lthreshold]{1to8}, 1
     korw k3, k1, k1

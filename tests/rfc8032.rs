@@ -1,6 +1,6 @@
 mod support;
 
-use ed25519_simd::{VerifyInput, VerifyPolicy};
+use ed25519_simd::VerifyInput;
 use support::{hex_array, hex_vec, verify};
 
 #[test]
@@ -85,8 +85,6 @@ fn pure_ed25519_vectors() {
             message: &message,
         };
 
-        for policy in [VerifyPolicy::Zip215, VerifyPolicy::Dalek] {
-            assert!(verify(policy, input), "{policy:?} rejected RFC 8032 {name}");
-        }
+        assert!(verify(input), "rejected RFC 8032 {name}");
     }
 }

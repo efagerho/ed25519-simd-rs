@@ -37,10 +37,6 @@ fn main() {
             "verification/machine".into(),
             "verification/arithmetic".into(),
             "verification/curve25519".into(),
-            "verification/crate/Wide51.v".into(),
-            "verification/crate/FieldSymbolic.v".into(),
-            "verification/crate/FieldKernel.v".into(),
-            "verification/crate/PointFrame.v".into(),
             "verification/crate/_CoqProject".into(),
             "verification/proof_build.py".into(),
             "verification/elf.py".into(),
@@ -48,6 +44,11 @@ fn main() {
             "verification/crate/pow2".into(),
         ] {
             println!("cargo:rerun-if-changed={path}");
+        }
+        let project = std::fs::read_to_string("verification/crate/_CoqProject")
+            .expect("read shared Coq project for assembly verification");
+        for file in project.lines().filter(|line| line.ends_with(".v")) {
+            println!("cargo:rerun-if-changed=verification/crate/{file}");
         }
         println!("cargo:rerun-if-env-changed=LLVM_MC");
         println!("cargo:rerun-if-env-changed=ED25519_SIMD_COQ_LIBRARIES");

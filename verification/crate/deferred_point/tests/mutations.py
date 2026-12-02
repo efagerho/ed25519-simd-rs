@@ -36,7 +36,7 @@ def run_case(work, audit, binary, name, symbol, old, new, rejected_module):
     mutant.write_bytes(image)
     point_program(mutant, dest, DOUBLE, "Double")
     (dest / "Binding.v").write_text(
-        "From Machine Require Import execution.Blocks.\n"
+        "From Machine Require Import sym.regions.Blocks.\n"
         "From Ed25519Simd.Point Require Double DoubleBytes.\n"
         "Example binds : image Double.program = DoubleBytes.symbol_bytes /\\ valid_program Double.program=true.\n"
         "Proof. split;vm_compute;reflexivity. Qed.\n")

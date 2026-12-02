@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.CachedAdd Require Import Program CachedAddABI CachedAddMemory CachedAddSpec Lane Control Bounds KernelCalls Routing Arithmetic.
@@ -76,7 +76,7 @@ Proof.
      apply represents_mod,arithmetic_coordinates;assumption.
 Qed.
 Theorem cached_add_returns_correct initial pad full affine : valid_cached_add_entry initial pad full affine ->
- exists final,returns add_cached_program(abi_layout affine)initial final /\stack_restored initial final /\
+ exists final,returns add_cached_program(abi_layout affine)initial final /\RegionResult.restores_rsp initial final /\
  cached_add_spec full affine(words_at(memory(snd initial))point)(words_at(memory(snd initial))cached)
  (words_at(memory(snd final))point).
 Proof.
@@ -87,7 +87,7 @@ Proof.
  exists(last,output_data full affine d);split.
  - apply(path_returns _ _ _ _ _ _ P).
  - split.
-   + unfold stack_restored,SysV.restores_rsp;cbn [fst];rewrite SP.
+   + unfold RegionResult.restores_rsp,RegionResult.restores_rsp;cbn [fst];rewrite SP.
      change(Some(Ptr(scratch,1296+pad))=Some(Ptr(scratch,(1288+pad)+8))).
      f_equal;f_equal;f_equal;lia.
    + apply arithmetic_contract;exact Words.

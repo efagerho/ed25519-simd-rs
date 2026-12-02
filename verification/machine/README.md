@@ -1,10 +1,19 @@
 # x86-64 instruction model
 
-This folder contains a formal Coq machine model for a subset of x86-64
-instructions. It defines the machine encoding and per-lane behavior of
-unmasked AVX-512 instructions operating on eight 64-bit lanes. It also
-executes programs organized into basic blocks with scalar register operations,
-stack memory, direct calls, conditional jumps and returns. [File-by-file guide](CODE_LAYOUT.md)
+The reusable x86-64 model fetches an instruction at RIP, decodes its bytes and
+updates one state containing registers, flags, opmasks and byte memory.
+Every successful `Step.run` obeys its store policy. Memory is a total byte
+function. A successful `Access.run` additionally checks each instruction’s
+encoded bytes against an execute permission and each active data operand
+against a read permission. Auditors should check that the caller provides
+those regions. `State.bytes_at` states which concrete bytes an image contains.
+[Core semantics](core/README.md) · [Symbolic proofs](sym/README.md) · [File guide](CODE_LAYOUT.md)
+
+## Core and symbolic proofs
+
+The architectural state, instruction set, encoder, decoder and step function live in `core/`. Its theory proves the effects of calls, returns, memory accesses and SysV stack frames. It builds and kernel-checks independently. [Core](core/README.md) · [SysV](core/theory/SysV.v) · [Store policy](core/theory/Policy.v)
+
+The optional symbolic library contains the assembly frontend, a walker for mask branches, and certificates for region-tagged arithmetic, opmasks and packed rows. Each certificate proves the permission-checked core run it describes, and component proofs state their blocks on core states only. [Symbolic library](sym/README.md)
 
 ## How the model is checked
 
@@ -17,9 +26,9 @@ deterministic boundary sweep. Each backend uses the same inputs. [Fixed cases](t
 
 | Backend | What it checks |
 | --- | --- |
-| `model` | Coq evaluates `encodable`, `encode` and `run`. The runner checks all eight destination lanes against any supplied `expected` vector and the encoding against any supplied `bytes`. The boundary sweep computes its expected vectors independently with Python integers. [Coq oracle](tests/model/Oracle.v) |
+| `model` | Coq places the encoded instruction in the core machine's memory and takes one `Step.step`, which fetches, decodes and executes it. The row is rejected unless the lane evaluator accepts the instruction (`encodable`) and `run` gives the same lanes. The runner checks all eight destination lanes against any supplied `expected` vector and the encoding against any supplied `bytes`. The boundary sweep computes its expected vectors independently with Python integers. [Coq oracle](tests/model/Oracle.v) |
 | `xed` | Adds an independent decode of Coq's bytes with Intel XED in 64-bit mode. Checks include instruction length, mnemonic, operand order and access, registers, immediate, vector width, EVEX modifiers and load addressing. [XED decoder](tests/xed/decode.c) |
-| `native` | Adds execution on x86-64 Linux with AVX-512F, DQ and IFMA. The runner verifies that the assembled instruction matches Coq's bytes, executes it in a child pinned to the reported CPU, and compares all 32 ZMM registers. The Coq lemma `preserved` establishes that each register other than the destination keeps its input value. [Native runner](tests/native/backend.py) |
+| `native` | Adds execution on x86-64 Linux with AVX-512F, DQ and IFMA; the differential comparison and three block probes also need BW. The runner verifies that the assembled instruction matches Coq's bytes, executes it in a child pinned to the reported CPU, and compares all 32 ZMM registers. [Native runner](tests/native/backend.py) |
 | `all` | Runs all three checks. |
 
 - **Arithmetic.** Addition, subtraction and multiplication cover operands around powers
@@ -39,21 +48,52 @@ deterministic boundary sweep. Each backend uses the same inputs. [Fixed cases](t
   loads from unaligned private storage, compressed 8-bit displacement limits
   and both signed 32-bit displacement extremes. [Move and load vectors](tests/cases/move.jsonl)
 
-The default native run also compares the following programs modeled in Coq
-with independently assembled `.S` files. It checks the entire
-linked byte sequence before executing each program on the pinned CPU.
+For each release audit, Intel XED starts at `ed25519_simd_verify_batch` and
+follows both sides of every direct conditional branch, each call target and
+each return site. The check also covers routines in the proof manifest
+that the entry does not reach. Coq must agree on every visited instruction
+boundary, transfer class, condition and signed displacement. The hardware
+probes below check instruction effects on concrete inputs.
+[Linked control-flow check](tests/xed/policy_flow.py) · [Core comparison](tests/ControlFlow.v)
+
+The eleven native block probes execute linked bytes on the core and compare the
+returned stack pointer and observations with hardware. Eight also compare with
+the symbolic evaluators. The SHA tail probe places the first inaccessible byte
+immediately after the last message byte and exercises every partial-row length.
+Intel XED checks the vector corpus in full, including vector width and EVEX
+modifiers. A second corpus of 36 scalar, control-flow, opmask and masked byte
+encodings is compared on mnemonic, length, registers, immediate and memory
+operand only.
+[Core probe entry states and observations](tests/CoreProbes.v)
+
+The differential comparison covers the instruction semantics the probes do not
+reach. For each of the 77 instruction constructors that fall through, it draws
+valid operands and a whole entry state, takes one `Step.step` on the bytes
+`Encode.encode` returns, and executes the same bytes on the CPU from the same
+sixteen general registers, thirty-two ZMM registers, eight opmasks, ZF, CF and
+data bytes. Every one of those is compared afterwards, so the carry flag after
+arithmetic, shifts, `BTS` and `KORTESTW` is checked against hardware here.
+A flag the model reports as unknown is not compared. A case the model refuses,
+such as a misaligned aligned move with an enabled lane, is counted and not
+executed. Calls, returns and jumps are left to the block probes. A default
+native run draws sixteen cases per constructor from `--seed`; `--differential N`
+changes the count. The comparison does not cover faults or the permission
+checks of `Access.step`.
+[Entry state and report](tests/Differential.v) · [Generator and comparison](tests/differential.py) · [Runner](tests/native/differential.c)
 
 | Probe | Observations |
 | --- | --- |
 | `control` | A callee decrements ECX and the caller branches on its ZF. Eight inputs exercise both branch outcomes and 32-bit wraparound. The harness checks RAX, RCX, ZF and stack restoration. [Coq](tests/Control.v) · [Assembly](tests/native/control.S) |
+| `flags` | Checks `test`, signed immediate comparison and conditional branches. Compares the result and final ZF across eight inputs. [Coq](tests/Control.v) · [Assembly](tests/native/flags.S) |
+| `tail` | For input lengths 0 through 63, a protected page checks byte and qword load masks. Misaligned aligned-opcode loads and stores with only mask bit 8 set must succeed and preserve the input. [Coq](tests/CoreProbes.v) · [Assembly](tests/native/tail.S) · [Page boundary](tests/native/tail.c) |
 | `mixed` | Seven seeds drive one to three loop iterations across scalar and vector blocks. An unaligned load, wrapping addition, aliased IFMA and store feed the next iteration. A SIMD instruction separates `dec` from `jne`. The harness checks RCX, ZF, stack restoration, all 32 ZMM registers and the stored vector plus both adjacent cells. [Coq](tests/Mixed.v) · [Assembly](tests/native/mixed.S) |
 | `prologue` | Checks 32- and 64-bit immediates, broadcasts from RAX, stack adjustment in both directions, both `lea r8` encodings, vector loads and stores, and `vzeroupper`. Seven seeds exercise a private stack and three distinct unaligned buffers. The comparison covers RAX, RCX, R8 relative to the frame, restored RSP, all 32 ZMM registers, both inputs, output, stack scratch and guard cells. [Coq](tests/Prologue.v) · [Assembly](tests/native/prologue.S) |
 | `aligned` | Eight seeds cover all four SysV stack padding cases and saved RBP values through `2^64−1`. Checks `push`/`pop rbp`, register copies, `and rsp,-64`, scratch-relative `lea` with zero and nonzero displacements, copies from RDX to RCX and RSP to R9, two nested calls, all ZMM registers, saved stack qwords, vector memory and guards. [Coq](tests/Aligned.v) · [Assembly](tests/native/aligned.S) |
-| `masked_words` | Tests unsigned and gated qword comparisons, merged addition, blend selection and the sixteen mask bits read by KMOVW. Compares mixed lanes around the unsigned sign-bit boundary with hardware. [Coq](tests/MaskedWordProbe.v) · [Assembly](tests/native/masked_words.S) |
+| `masked_words` | Tests unsigned and gated qword comparisons, merged addition, blend selection and the sixteen mask bits read by KMOVW. Seeds with high bits set check that KORW clears the upper 48 bits on hardware and in both interpreters. Compares mixed lanes around the unsigned sign-bit boundary with hardware. [Coq](tests/MaskedWordProbe.v) · [Assembly](tests/native/masked_words.S) |
 | `mask` | Broadcasts a linked RIP-relative qword, adds and subtracts memory operands, compares high ZMM registers into opmasks, branches on EAX, and combines two masks. The harness checks the complete image and the returned RAX for both branch outcomes and mixed lanes. [Coq](tests/Mask.v) · [Assembly](tests/native/mask.S) |
-| `filter` | Checks RIP-relative broadcast multiplication and unsigned comparison, unsigned minimum, mask self-test, both branch outcomes and the returned mask across the sign-bit boundary. [Coq](tests/Filter.v) · [Assembly](tests/native/filter.S) |
+| `filter` | Checks RIP-relative broadcast multiplication and unsigned comparison, unsigned minimum, mask self-test and the returned mask across the sign-bit boundary. Both branch outcomes execute, but a zero mask returns zero on either path, so this probe cannot detect a wrong ZF for a zero mask; the differential comparison checks that flag. [Coq](tests/Filter.v) · [Assembly](tests/native/filter.S) |
 | `packed` | Compares byte broadcast, wrapping subtraction, unpack and 128-bit block selection against hardware across six unaligned rows. Also observes a load after a store and the low and high register effects of VZEROUPPER. [Coq](tests/PackedRows.v) · [Assembly](tests/native/packed.S) |
-| `indexed` | Checks scalar index arithmetic and zero extension through the selected load addresses, VEX upper-half clearing, both half-insertion selectors, low and high qword unpacks, and aligned stores. [Coq](tests/Indexed.v) · [Assembly](tests/native/indexed.S) |
+| `indexed` | Runs scalar index arithmetic and zero extension, of which one bit reaches a load address. Checks VEX upper-half clearing, both half-insertion selectors, low and high qword unpacks, and aligned stores. [Coq](tests/Indexed.v) · [Assembly](tests/native/indexed.S) |
 
 The aligned probe also covers `MOV rax, imm32` (`48 c7 c0`) with zero,
 one, the scalar reducer's constant, and `2^31-1`, observing each value through
@@ -70,102 +110,88 @@ instructions in blocks reached by the default probe inputs. [Coverage check](tes
 The comparisons cover observable effects of successful executions. A theorem
 that an independent ISA model decodes every encodable instruction in full and
 agrees with its effects for every valid input remains open. Faults and caller
-behavior have separate proof obligations. [Proof status](proofs/README.md)
+behavior have separate proof obligations. [Proof status](sym/README.md#an-independent-isa-specification)
 
 ## Model files
 
-The `isa/` modules define instructions, assembly and encoding. The
-`execution/` modules run instructions, blocks and linked calls. Concrete
-byte memory and address geometry live in `memory/`. The `abi/` modules
-prove register, stack and caller-memory preservation for SysV calls.
-The optional `symbolic/` module connects instruction semantics to the
-shared arithmetic library. [SysV call-frame theorem](abi/CallFrame.v)
+The assembly frontend translates certificate listings into core instructions. For straight-line vector fragments, Coq proves that evaluating a lane in the listing agrees with executing the decoded instructions on the core. [Assembly frontend](sym/assembly/ProgramLayout.v) · [Lane refinement](sym/assembly/Kernel.v)
 
-Each instruction family defines its lane operations and encoders, with links to
-the corresponding Intel Intrinsics Guide entries. The families share the EVEX
-encoding helpers in `X86.v`. [Moves](isa/Move.v) · [Arithmetic](isa/Arithmetic.v) · [Bitwise operations](isa/Logic.v) · [Shifts](isa/Shift.v) · [IFMA](isa/IFMA.v) · [Encoding helpers](isa/X86.v)
+The symbolic tactic and the region certificates use the core’s branch conditions, byte operations and store policy. The returned core states carry the register and memory facts needed by the arithmetic proofs. [Symbolic tactic](core/theory/Symbolic.v) · [Region proof](sym/regions/RegionRun.v) · [Symbolic qword arithmetic](../arithmetic/x86/WordExpressions.v)
 
-`Machine.isa.Instructions` exposes `encodable` to check operands, `encode` to
-produce bytes, and `asm_of` to render Intel syntax. `run load code registers`
+Lane arithmetic uses the same word operations as the core step. Each
+interpreter translates instructions to the core encoding. [Word operations](core/Bits.v) · [Instruction effects](core/Step.v) · [Encoding](core/Encode.v)
+
+A vector-kernel instruction is a core instruction. `Machine.sym.assembly.Instructions`
+exposes one constructor function per supported form (`Add dst a b`, `Load dst base disp`, ...)
+and `encodable` to check the form and its operands; the core encoder gives its bytes. `run load code registers`
 returns the final lane value of each register. The caller supplies unsigned
 64-bit register values and a read-only memory view. For lane `j`,
 `load base disp` supplies the unsigned little-endian qword at
-`GPR[base] + disp + 8*j`. [Instruction interface](isa/Instructions.v)
+`GPR[base] + disp + 8*j`. [Instruction interface](sym/assembly/Instructions.v)
 
 `agreement_sound` proves when two executions of a vector instruction list
 agree on selected output registers. It tracks which input registers and loads
 agree, including the case where self-XOR clears an arbitrary old value.
-[Register dependency lemmas](execution/Dependencies.v)
+[Register dependency lemmas](sym/regions/Dependencies.v)
 
-For mask-dependent branches, `program_tree` follows actual byte addresses
-and builds both successor paths. `result` evaluates each comparison and
+For mask-dependent branches, `program_tree` decodes core instructions at
+actual byte addresses and builds both successor paths. `result` evaluates each comparison and
 chooses the branch using the eight lane bits tested in an opmask or copied to EAX.
-`linked_tree` follows relative calls, jumps and literal loads across two linked symbol ranges. The supported
-memory operands read immutable input vectors or symbol bytes and spill to
+The supported memory operands read immutable input vectors or symbol bytes and spill to
 a private qword stack. Each stack store records the relocated return address,
 incoming RBP, or vector lanes computed at that instruction. The selected
-branch determines both EAX and the chronological byte log. At RET the
-interpreter evaluates the surviving vector and predicate registers, ZF and CF.
-It reads the return address from the byte memory produced by that log. A fetch into padding, an invalid stack reload, and
+branch determines both EAX and the chronological byte log. At RET the core reads the return address from the live byte memory. The caller resumes with the returned registers, flags and opmasks. A fetch into padding, an invalid stack reload, and
 an exhausted instruction budget all reject the path. The shared audit guide
-describes how this execution relates to the native caller. [Mask-dependent execution](execution/MaskTrace.v) · [Stack-store values](execution/MaskStores.v) · [Register and memory return](execution/MaskReturn.v) · [Shared trust boundary](../README.md#shared-audit-surface)
+describes how this execution relates to the native caller. `trace_sound`
+proves every result sound for `Access.run`. Each fetch stays within the
+linked images. Data reads lie in the images, input rows, private stack or
+caller return slot. The run stores only into the private stack and returns
+the mask in RAX. [Walker](sym/Walk.v) · [Soundness](sym/WalkSound.v) · [Circuits](sym/Circuit.v) · [Shared trust boundary](../README.md#shared-audit-surface)
 
 ## Basic blocks and machine state
 
 A program contains addressed blocks, straight-line vector fragments and
-explicit padding. A block has a body and a terminator (`Next`, `CallRel32`,
-`JneRel8` or `Ret`). `image` encodes them in layout order. `valid_program`
+explicit padding. A block body lists core instructions and references to
+fragments. Its terminator is one core control-flow instruction, or none
+(`Next`). Names such as `Mov32`, `CallRel32`, `JneRel8` and `Ret` are
+definitions that build the core instruction. `image` encodes a program in
+layout order with the core encoder. `valid_program`
 checks operand ranges, contiguous block addresses, and that every static
-target and fallthrough starts a block. [Program and encoder](isa/ProgramLayout.v)
+target and fallthrough starts a block. [Program and encoder](sym/assembly/ProgramLayout.v)
 
 `IntelSyntax.v` lets a Coq program use Intel mnemonics and named registers.
 `ops[ ... ]` denotes a scalar block body, `vecs[ ... ]` a vector instruction
 list, and `ends[ ... ]` a terminator. A local label denotes a byte address.
-`assemble` resolves each call or conditional jump relative to the end of that
-instruction. The native control-flow probe uses this notation. [Intel notation](isa/IntelSyntax.v) · [Assembler](isa/Assembly.v) · [Control-flow probe](tests/Control.v)
+An ending such as `CallTo target` is a terminator that waits for the address
+of its own end. `assemble` resolves each call or jump relative to the end of that
+instruction. The native control-flow probe uses this notation. [Intel notation](sym/assembly/IntelSyntax.v) · [Assembler](sym/assembly/Assembly.v) · [Control-flow probe](tests/Control.v)
 
 `step` executes one block on the program counter, GPRs, zero flag, ZMM
 registers and memory. A call pushes a return PC to stack memory and a return
 pops it. `returns` means a finite sequence of these steps reaches the external
 caller. `path_returns` lets a proof compute the control path and effective
-addresses once for arbitrary vector values. [Execution semantics](execution/Blocks.v)
-
-`step_sequential` proves that executing a fetched block gives the same
-optional machine state as stepping its instructions in order and then its
-terminator. Both executions return the same PC, flags, registers and memory
-on success, or both return `None`. The instruction sequence expands every
-vector fragment, checks each load when it executes and advances the PC by
-each instruction's encoded length. [Block theorems](execution/BlockSequence.v) · [Vector instruction refinement](execution/VectorSequence.v)
-
-`block_singleton` covers one body instruction followed by fallthrough.
-`block_empty` covers a lone terminator. `block_cut` allows a cut at any
-instruction boundary, including inside a vector fragment. `step_split`
-applies this law to program execution when the two blocks can be fetched
-at their respective addresses. The first falls through and the second
-retains the original terminator. `block_laws_suffice` proves by induction
-that the empty-body, singleton and split laws determine the result for
-every instruction list. [Statements and proofs](execution/BlockSequence.v)
+addresses once for arbitrary vector values. For pow2, double4, cached addition
+and scalar reduction, `RegionRun.byte_run_with_access` uses the recorded path
+and byte-level guarantees to prove that each decoded fetch, operand read
+and store fits the routine's permissions. [Execution semantics](sym/regions/Blocks.v) ·
+[Core refinement](sym/README.md#region-based-routines)
 
 `execution_memory_frame` proves that every finite execution preserves each
 vector cell without write permission and each return-address slot outside
-the layout's permitted slots. `control_trace_independent` proves that changing
-the initial ZMM values or vector memory preserves the entire sequence of
-control states when the program, layout and initial scalar control agree.
-`step_failure_independent` covers a rejected step under the same conditions.
-These properties concern the architectural model. [Execution properties](execution/ExecutionProperties.v)
+the layout's permitted slots. [Execution properties](sym/regions/ExecutionProperties.v)
 
 `record_path_sound` relates an ordered trace of vector effects, calls and
 returns to the executed path. `replay_agrees` proves that the vector and
 return-slot views agree with one little-endian byte memory when they agree
 at entry and each writable cell is disjoint from every other tracked cell.
 `replay_frame` proves that every byte outside the trace's write footprint
-keeps its entry value. [Memory events](memory/MemoryTrace.v) · [Byte memory](memory/FlatMemory.v)
+keeps its entry value. [Memory events](sym/regions/MemoryTrace.v) · [Byte memory](sym/regions/FlatMemory.v)
 
 `state_words` requires unsigned 64-bit integer GPR values, all eight lanes of
 the vector registers, and the vector memory values. `step_preserves_words`
 and `execution_preserves_words` prove preservation; `recorded_prefix_words`
 covers the intermediate vector effects within blocks. Symbolic pointers and
-PCs retain their separate region/placement interpretation. [Word bounds](execution/WordBounds.v)
+PCs retain their separate region/placement interpretation. [Word bounds](sym/regions/WordBounds.v)
 
 `read_word` reconstructs a qword from eight little-endian bytes.
 `read_word_encoded` returns the encoded integer modulo `2^64`, while
@@ -173,44 +199,43 @@ PCs retain their separate region/placement interpretation. [Word bounds](executi
 therefore turns byte agreement into exact logical loads. The converse
 round trip constructs a matching logical data view directly from any valid
 byte array. Word/vector stores and saved return words have corresponding
-read-back lemmas, and replay preserves byte bounds. [Byte decoding proofs](memory/ByteMemory.v)
+read-back lemmas, and replay preserves byte bounds. [Byte decoding proofs](sym/regions/ByteMemory.v)
 Both certificates use these results to construct concrete entries and
 state their arithmetic results on output bytes. [Pow2 concrete ABI proof](../crate/pow2/coq/Pow2Bytes.v) · [Double4 concrete ABI proof](../crate/double4/coq/Double4Bytes.v)
 
 `aligned_region_and` proves that clearing the low six bits of a concrete
 address equals alignment of its relative offset when the region origin is
-64-byte aligned. Consumers of `AlignRsp64` must establish that placement
-condition. Double4 proves it for its stack frame, including all four SysV
-padding cases. `SavedWord` stack entries hold saved RBP qwords in the same
-memory as return addresses; they are never executable PCs. [Alignment](memory/Alignment.v)
+64-byte aligned. The path theorem asks for that only where it is used:
+`aligned_path` requires an aligned origin for the region RSP names at each
+`AlignRsp64` the walk executes. `stack_aligned` reduces it to one origin for
+a program whose RSP and RBP stay in one region, which `keeps_stack` checks
+on the instruction list, and `align_free` discharges it for a program
+without the instruction. Double4 and cached addition need an aligned origin
+for their stack frame only, in all four SysV padding cases; their point and
+cache buffers may be unaligned. `SavedWord` stack entries hold saved RBP qwords in the same
+memory as return addresses; they are never executable PCs. [Alignment](core/theory/Alignment.v)
 
 The model tracks relocatable byte offsets. The supplied memory layout
 distinguishes read-only vectors, writable vectors and individual return
 qwords. Vector accesses must start at a 64-byte cell boundary relative to
-the region origin. Its physical base can be unaligned except for a region
-used by `AlignRsp64`. The scalar subset
+the region origin. Its physical base can be unaligned except for the region
+RSP points into when `AlignRsp64` runs. The scalar subset
 models the zero flag written by `DEC`. Stack-pointer arithmetic and alignment make ZF
-unknown, and executing `JNE` requires a known ZF. [State and permissions](execution/MachineState.v) · [Intel instruction reference, Vol. 2](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
+unknown, and executing `JNE` requires a known ZF. [State and permissions](sym/regions/MachineState.v) · [Intel instruction reference, Vol. 2](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
 
 ## Auditing individual writes
 
-A write event gives the instruction address and the exact byte interval and
-contents written. It records a store even when the destination already contains
-those bytes. Masked qword stores emit only enabled lanes. Check the instruction
-semantics that emit the events and the theorem relating their replay to the
-existing interpreter. The plain block, packed SIMD and scalar interpreters have
-different instruction subsets. The scalar decoder fails on an unsupported
-encoding. Its vector-move decoder checks the full candidate instruction against
-the shared encoder. The straight-line frame theorem derives byte bounds for
-each executed store from its decoded operands and the incoming RSP.
-[Vector decoder](isa/VectorMoves.v) · [Frame theorem](execution/FrameInstructions.v) · [Write events](memory/WriteTrace.v) · [Block execution](memory/BlockWrites.v) ·
-[Packed SIMD](memory/PackedWrites.v) · [Scalar execution](execution/ScalarBytes.v)
-
-The call rule covers a prefix that ends inside an unreturned child. It accounts
-for the implicit return-address push at the caller and requires the child's
-permission to fit inside the caller's. Each program using the rule must prove
-those obligations for its own entry states. [Call rule](abi/TracedCalls.v) ·
-[Same-value write control](tests/WriteFootprints.v) · [Unreturned child control](tests/CallFootprints.v)
+`Access.run` checks every byte each store writes against the store policy,
+including a store that writes back the old value. A masked qword store writes
+only its enabled lanes. `Policy.run_confined` proves that every byte the policy
+does not allow keeps its value, and the component contracts state the stored
+values through `load` and `byte` of the returned state. A CALL writes the eight
+bytes below the caller's stack pointer before the callee runs; `Calls.resume`
+composes a callee's run under its own store policy with the caller's, and
+`Symbolic.run_call` does so inside a symbolic walk. The vector-move decoder
+checks the full candidate instruction against the shared encoder.
+[Store policy](core/theory/Policy.v) · [Masked stores](core/theory/MaskedStore.v) ·
+[Nested calls](core/theory/Calls.v) · [Vector decoder](sym/assembly/VectorMoves.v)
 
 ## Run the conformance suite
 
@@ -224,6 +249,7 @@ python3 -B tests/run.py --backend native --case arithmetic/mul-wrap-boundary
 python3 -B tests/run.py --backend native --probe mixed
 python3 -B tests/run.py --backend native --probe prologue
 python3 -B tests/run.py --backend native --probe aligned
+python3 -B tests/run.py --backend native --differential 400 --seed 7
 ```
 
 For `xed` or `all`, set `XED_KIT` to a static Intel XED kit. To build one in a
@@ -290,14 +316,15 @@ python3 -B tests/run.py --replay campaign-report.json --report replay-report.jso
 
 ## Build independently
 
-From this directory, with Coq and GNU Make installed, run
+From `verification/machine/`, build the core on its own, or add the symbolic proofs and conformance tests.
 
 ```sh
-coq_makefile -f _CoqProject -o Makefile
-make
-coqchk -Q . Machine Machine.execution.BlockSequence Machine.execution.ExecutionProperties Machine.execution.Dependencies \
-  Machine.execution.WordBounds Machine.memory.ByteMemory
+(cd core && coq_makefile -f _CoqProject -o Makefile && make)
+(cd sym && coq_makefile -f _CoqProject -o Makefile && make)
+(cd tests && coq_makefile -f _CoqProject -o Makefile && make)
+coqchk -Q . Machine Machine.core.theory.Symbolic Machine.sym.regions.RegionRun
 ```
 
-A consumer maps the compiled directory with `-Q /path/to/model Machine` and
-imports the interfaces with `From Machine Require Import isa.Instructions execution.Blocks.`
+A consumer of the core alone maps `core/` with `-Q /path/to/core Machine.core`.
+A consumer of the whole model maps this directory with `-Q /path/to/model Machine` and
+imports the interfaces with `From Machine Require Import sym.assembly.Instructions sym.regions.Blocks.`

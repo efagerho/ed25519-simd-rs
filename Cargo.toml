@@ -1,10 +1,12 @@
 [package]
 name = "ed25519-simd"
 version = "0.1.0"
+# The assembly entry points share one ELF symbol namespace.
+links = "ed25519_simd"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
-description = "Verification-only, AVX-512 IFMA batch Ed25519 signature verification, acceptance-compatible with solana-ed25519"
+description = "Verification-only, AVX-512 IFMA batch Ed25519 signature verification with SIMD-0376 semantics"
 readme = "README.md"
 documentation = "https://docs.rs/ed25519-simd"
 repository = "https://github.com/efagerho/ed25519-simd-rs"
@@ -33,9 +35,8 @@ sha2 = "0.11"
 
 [workspace]
 # The comparison bench against other Ed25519 libraries needs a handful of
-# heavy C/asm-backed crates (openssl, sodiumoxide, aws-lc-rs, ring,
-# ed25519-dalek) that the correctness test suite and profiling
-# harness don't; keeping it a separate workspace member means `cargo test`
+# heavy C/asm-backed crates (openssl, sodiumoxide, aws-lc-rs, ring) that the
+# correctness tests and profiling harness do not need. Keeping it separate means `cargo test`
 # and `cargo bench --bench cold_profile_zip215` don't pull in that toolchain.
 members = ["benches-compare"]
 
@@ -45,10 +46,6 @@ codegen-units = 1
 
 [[bench]]
 name = "cold_profile_zip215"
-harness = false
-
-[[bench]]
-name = "cold_profile_dalek"
 harness = false
 
 [[bench]]

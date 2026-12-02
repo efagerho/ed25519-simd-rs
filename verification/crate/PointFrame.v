@@ -1,6 +1,6 @@
 From Coq Require Import ZArith List Bool Lia.
-From Machine Require Import execution.Blocks execution.ExecutionProperties memory.MemoryTrace memory.FlatMemory
- memory.MemoryGeometry memory.MemoryCoverage memory.Alignment abi.SysV.
+From Machine Require Import sym.regions.Blocks sym.regions.ExecutionProperties sym.regions.MemoryTrace sym.regions.FlatMemory
+ sym.regions.MemoryGeometry sym.regions.ByteExecution sym.regions.MemoryCoverage core.theory.Alignment sym.regions.VectorBuffer sym.regions.RegionResult.
 Import ListNotations. Local Open Scope Z_scope.
 
 Definition scratch := 0%nat.
@@ -21,7 +21,7 @@ Definition allowed_write pad c := match c with
 Definition entry_rsp loc pad := origin loc scratch+1288+pad.
 Definition point_placement loc size pad :=
  permitted_padding pad /\
- fits64 (origin loc point) 1280 /\ origin loc point mod 64=0 /\
+ fits64 (origin loc point) 1280 /\
  fits64 (origin loc scratch-16)(1312+pad) /\ origin loc scratch mod 64=0 /\
  fits64 (code_base loc) size /\ 0<=caller_pc loc<2^64 /\
  ~(code_base loc<=caller_pc loc<code_base loc+size) /\
@@ -48,6 +48,8 @@ Qed.
 Definition write_ok pad e := match destination e with
  | Some(VectorCell a)=>cell_inb point 1280 a || cell_inb scratch 1280 a
  | Some(ReturnSlot a)=>existsb(ptr_eq a)(private_slots pad) | None=>true end.
+Definition observe_frame pad(result:control*list event) := let '(c,es):=result in
+ (map(Blocks.gpr c)SysV.sysv_saved,forallb(write_ok pad)es && check_stack[(caller_slot pad,Caller)]es).
 Lemma write_ok_sound pad es : forallb(write_ok pad)es=true -> writes_only(allowed_write pad)es.
 Proof.
  rewrite forallb_forall;unfold writes_only;rewrite Forall_forall;intros H e I;specialize(H e I).
@@ -57,15 +59,44 @@ Proof.
 Qed.
 Lemma caller_byte_protected loc size pad k : point_placement loc size pad ->0<=k<8 ->
  ~writable_byte loc pad(entry_rsp loc pad+k).
-Proof. intros[Pad[_[_[_[_[_[_[_[OS _]]]]]]]]]K;pose proof(padding_range _ Pad);unfold disjoint in OS;unfold writable_byte,entry_rsp in *;lia. Qed.
-Lemma stack_limit loc pad x : permitted_padding pad -> origin loc scratch-16<=x<entry_rsp loc pad ->
- entry_rsp loc pad-1352<=x<entry_rsp loc pad.
-Proof. intros P R;pose proof(padding_range _ P);unfold entry_rsp in *;lia. Qed.
+Proof. intros[Pad[_[_[_[_[_[_[OS _]]]]]]]]K;pose proof(padding_range _ Pad);unfold disjoint in OS;unfold writable_byte,entry_rsp in *;lia. Qed.
 Lemma placement_alignment loc size pad : point_placement loc size pad ->
  Z.land(entry_rsp loc pad-8)(-64)-1280=origin loc scratch.
 Proof.
- intros[Pad[_[_[_[Aligned _]]]]].
+ intros[Pad[_[_[Aligned _]]]].
  unfold entry_rsp;replace(origin loc scratch+1288+pad-8)with(origin loc scratch+(1280+pad))by ring.
  rewrite aligned_region_and by exact Aligned.
  destruct Pad as[<- | [<- | [<- | [<- | []]]]];change(origin loc scratch+1280-1280=origin loc scratch);ring.
 Qed.
+
+(* Both point routines share the output and stack ABI. Cached addition also
+   requires its read-only operand to be disjoint from these regions. *)
+Definition point_mapped layout pad c := match c with
+ | VectorCell a => vector_ok layout a false=true
+ | ReturnSlot a => In a (private_slots pad) \/ a=caller_slot pad end.
+
+Lemma point_output_bytes extra loc pad d after :
+ ByteExecution.vector_reads loc (point_mapped (point_layout extra) pad) d after ->forall k,(k<160)%nat ->
+ ByteRanges.buffer_words after(origin loc point)k=words_at(memory d)point k.
+Proof.
+ intros Reads k K;unfold words_at;eapply read_buffer_vector;[exact Reads|].
+ unfold point_mapped,vector_ok,access,vector_address,point_layout,point,scratch;cbn [fst snd].
+   replace(64*Z.of_nat(k/8))with(Z.of_nat(k/8)*64)by ring.
+   rewrite Z.mod_mul,Z.div_mul by lia;cbn [Z.eqb Nat.eqb andb].
+   assert(C:((0<=?Z.of_nat(k/8))&&(Z.of_nat(k/8)<?20))=true).
+   { apply Bool.andb_true_iff;split;[apply Z.leb_le;lia|apply Z.ltb_lt].
+     pose proof(Nat.div_mod k 8 ltac:(lia));lia. }
+   rewrite C;reflexivity.
+Qed.
+
+Definition point_flat_frame layout (placed:placement->Z->Z->Prop) p size pad es (initial final:state) :=
+ placed_frame p (fun loc=>placed loc size pad) (point_mapped layout pad)
+   (fun loc=>writable_byte loc pad) (fun loc=>entry_rsp loc pad) es initial final.
+
+Definition point_memory_safe layout (placed:placement->Z->Z->Prop) p size pad (initial final:state) :=
+ frame_safe p layout (allowed_write pad) (caller_slot pad) (fun loc=>placed loc size pad)
+   (point_mapped layout pad) (fun loc=>writable_byte loc pad) (fun loc=>entry_rsp loc pad) initial final.
+
+Definition point_output_initialized layout p (initial final:state) :=
+ exists fuel es, record_path fuel p layout (fst initial)=Some(fst final,es) /\
+   forall loc k, 0<=k<1280 -> writes_at loc es (origin loc point+k).

@@ -1,29 +1,31 @@
 From Coq Require Import ZArith List Bool Lia.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
+From Machine.core Require State Instr.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Curve25519 Require Import FieldPolynomial.
 From Ed25519Simd.Pow2 Require Import Pow2Caller Pow2Spec.
-From Machine.symbolic Require Expressions.
+From ProofArithmetic.x86 Require KernelExpressions.
 Import ListNotations.
 Open Scope Z_scope.
 
-Definition rhs dst op := match op with
- | Load _ disp=>Some(V(rhs_index disp))
- | _=>Machine.symbolic.Expressions.rhs 51 dst op end.
-Lemma bits_ok load r dst op e :
+Definition rhs (i:instruction) := match i,reads i with
+ | Instr.VMOV _ _ _ _ _,[(_,disp)]=>Some(V(rhs_index disp))
+ | _,_=>KernelExpressions.rhs 51 i end.
+Lemma bits_ok load r i e :
  (forall disp, load 8%nat disp = r (rhs_index disp)) ->
- r 29%nat = radix-1 -> kernel_form op = true ->
- rhs dst op=Some e -> bits load r dst op = val r e.
+ r 29%nat = radix-1 -> kernel_form i = true ->
+ rhs i=Some e -> bits load r i = val r e.
 Proof.
  intros Mem Mask Form.
- assert(Operands:Machine.symbolic.Expressions.operand_ok 51 r op).
- { destruct op;cbn [kernel_form] in Form;cbn [Machine.symbolic.Expressions.operand_ok];
-   try exact Logic.I;try(now apply Nat.eqb_eq in Form).
-   apply Nat.eqb_eq in Form;subst b;rewrite Mask;reflexivity. }
- pose proof(Machine.symbolic.Expressions.rhs_ok 51 load r dst op e ltac:(lia) Operands)as Sound.
- destruct op;cbn [kernel_form] in Form;try discriminate;try exact Sound.
- cbn [rhs];intros [= <-];apply Nat.eqb_eq in Form;subst base;apply Mem.
+ assert(Operands:KernelExpressions.operand_ok 51 r i).
+ { destruct i;try exact Logic.I;destruct op,b;try exact Logic.I;
+   cbn [kernel_form KernelExpressions.operand_ok] in *;apply Nat.eqb_eq in Form;
+   [exact Form|subst;rewrite Mask;reflexivity]. }
+ pose proof(KernelExpressions.rhs_ok 51 load r i e ltac:(lia) Operands)as Sound.
+ destruct i;try exact Sound.
+ destruct src as [a|[g [ix|] d|rel]|m];try exact Sound.
+ cbn [rhs reads kernel_form bits operand_bits] in *;intros [= <-];apply Nat.eqb_eq in Form;rewrite Form;apply Mem.
 Qed.
 
 Record absword := W { term:expr; maximum:Z }.
@@ -63,29 +65,30 @@ Proof.
    + cbn [term maximum val]. rewrite E. pose proof (Z.mod_pos_bound (val r e) d H2); lia.
 Qed.
 Fixpoint arun (code:list instruction) (s:nat -> absword) :=
- match code with [] => s | (dst,op)::xs =>
- arun xs (match rhs dst op with Some e=>put s dst (abstract s e) | None=>s end) end.
+ match code with [] => s | i::xs =>
+ arun xs (match rhs i with Some e=>put s (destination i) (abstract s e) | None=>s end) end.
 Definition legal_instruction (i:instruction) :=
- let '(d,op):=i in Nat.ltb d 32 && negb (Nat.eqb d 29) && kernel_form op && match rhs d op with Some e=>legal e | None=>false end.
+ let d:=destination i in Nat.ltb d 32 && negb (Nat.eqb d 29) && kernel_form i && match rhs i with Some e=>legal e | None=>false end.
 Lemma run_ok env load code s r :
  (forall disp, load 8%nat disp = r (rhs_index disp)) ->
  r 29%nat=radix-1 ->
  (forall i, models env (s i) (r i)) ->
  forallb legal_instruction code = true ->
  forall j, models env (arun code s j) (run load code r j).
-Proof. revert s r; induction code as [|[d op] xs IH]; intros s r Mem Mask H G;
+Proof. revert s r; induction code as [|i xs IH]; intros s r Mem Mask H G;
  cbn [arun run]; auto. apply Bool.andb_true_iff in G as [A B].
- unfold legal_instruction in A. repeat rewrite Bool.andb_true_iff in A.
+ unfold legal_instruction in A. cbn zeta in A. repeat rewrite Bool.andb_true_iff in A.
  destruct A as [[[Reg D] Form] Legal]. apply Bool.negb_true_iff in D.
- destruct (rhs d op) as [e|] eqn:Translated;[|discriminate].
+ set (d:=destination i) in *.
+ destruct (rhs i) as [e|] eqn:Translated;[|discriminate].
  apply IH.
  - intro disp. unfold put. rewrite Mem.
    assert (E : Nat.eqb d (rhs_index disp) = false).
    { apply Nat.eqb_neq. apply Nat.ltb_lt in Reg. unfold rhs_index; lia. }
    now rewrite E.
  - unfold put; rewrite D; exact Mask.
- - intro i; unfold put; destruct (Nat.eqb d i); auto.
-   rewrite (bits_ok load r d op e) by assumption. apply abstract_ok; auto.
+ - intro k; unfold put; destruct (Nat.eqb d k); auto.
+   rewrite (bits_ok load r i e) by assumption. apply abstract_ok; auto.
  - exact B.
 Qed.
 

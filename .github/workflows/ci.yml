@@ -55,15 +55,11 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --no-deps --locked
 
-      - name: Link release binaries for the assembly audits
+      - name: Link the SIMD-0376 release executable for the assembly audits
         run: |
-          cargo build --locked --release --features asm --bench cold_profile_dalek \
-            --target x86_64-unknown-linux-gnu --message-format=json > "$RUNNER_TEMP/release-build.json"
-          # Keep both Rust-facing entries and the queue symbols used by their callee certificates.
-          cargo rustc --locked --release --features asm --bench cold_profile_dalek \
-            --target x86_64-unknown-linux-gnu --message-format=json -- \
-            -C link-arg=-Wl,--undefined=ed25519_simd_zip215_verify_batch,--undefined=ed25519_simd_zip215_push,--undefined=ed25519_simd_dalek_push \
-            > "$RUNNER_TEMP/policies-build.json"
+          cargo rustc --locked --release --features asm --bench cold_profile_zip215 \
+            --target x86_64-unknown-linux-gnu --message-format=json \
+            > "$RUNNER_TEMP/zip215-build.json"
 
       - name: Build shared Coq libraries
         run: |
@@ -77,17 +73,21 @@ jobs:
 
       - name: Verify release proofs, mutation rejection and machine conformance
         run: |
-          artifact=$(jq -r 'select(.target.name == "cold_profile_dalek" and .executable != null) | .executable' "$RUNNER_TEMP/release-build.json")
-          policy_elf=$(jq -r 'select(.target.name == "cold_profile_dalek" and .executable != null) | .executable' "$RUNNER_TEMP/policies-build.json")
-          test -x "$artifact" && test -x "$policy_elf"
+          release_elf=$(jq -r 'select(.target.name == "cold_profile_zip215" and .executable != null) | .executable' "$RUNNER_TEMP/zip215-build.json")
+          test -x "$release_elf"
           backend=xed
           if grep -qw avx512ifma /proc/cpuinfo && grep -qw avx512dq /proc/cpuinfo && grep -qw avx512bw /proc/cpuinfo && grep -qw avx512f /proc/cpuinfo; then
             backend=all
-          else
-            echo "Native comparison skipped on this runner (requires AVX-512F/BW/DQ/IFMA)."
           fi
           make -f .github/verification.mk -j4 --keep-going --output-sync=target verify \
-            RELEASE_ELF="$artifact" POLICY_ELF="$policy_elf" MACHINE_BACKEND="$backend"
+            RELEASE_ELF="$release_elf" MACHINE_BACKEND="$backend"
+          # The proofs and the XED checks above ran on any runner. The model's
+          # instruction semantics are compared with a CPU only by the native
+          # backend, so a run without it must not pass.
+          if [ "$backend" != all ]; then
+            echo "::error::No hardware comparison ran: this runner lacks AVX-512F/BW/DQ/IFMA. Re-run on a runner that has them."
+            exit 1
+          fi
 
       - name: Retain conformance reports, inputs, and release proof evidence
         if: always()
@@ -107,11 +107,8 @@ jobs:
             ${{ runner.temp }}/full-ladder-audit/
             ${{ runner.temp }}/key-table-audit/
             ${{ runner.temp }}/torsion-audit/
-            ${{ runner.temp }}/small-order-audit/
             ${{ runner.temp }}/decompress-r-audit/
             ${{ runner.temp }}/prepare-chunk-audit/
-            ${{ runner.temp }}/dalek-post-hash-audit/
-            ${{ runner.temp }}/dalek-recompress-audit/
             ${{ runner.temp }}/zip215-audit/
             ${{ runner.temp }}/verify-batch-audit/
             ${{ runner.temp }}/scalar-cases.jsonl

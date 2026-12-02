@@ -18,7 +18,8 @@ from proof_build import (GROUP_PROJECTS, check_object, compile_libraries, compon
                          compile_object, write_symbol_bytes)
 
 CALLEES = [("double4", "double4", "Double4"), ("cached_add", "add_cached", "CachedAdd")]
-MODULES = ["LinkedBytes", "PointMode", "Modes", "Callees", "PointTrace", "Schedule", "Audit", "Calls", "LeafHistory", "Execution", "History", "Object"]
+NATIVE_MODULES = ["LinkedBytes", "Callees", "Schedule", "Audit", "CallSites", "Wrapper"]
+MODULES = [*NATIVE_MODULES, "Object"]
 
 
 def read_symbol(elf, name):
@@ -55,7 +56,8 @@ def compile_ladder(elf, work):
     for module in MODULES[:-1]:
         subprocess.run(["coqc", *flags, "LadderStep/" + module + ".v"], cwd=work, check=True)
     subprocess.run(["coqc", *flags, "LadderStep/Object.v"], cwd=work, check=True)
-    subprocess.run(["coqc", *flags, "LadderStep/EntryTests.v"], cwd=work, check=True)
+    for name in ("EntryTests", "NativeTests"):
+        subprocess.run(["coqc", *flags, f"LadderStep/{name}.v"], cwd=work, check=True)
     symbols = [("ed25519_simd_ladder_step_ifma", wrapper_pc, wrapper)]
     sources = [VERIFY.parent / "src/wide/avx512ifma/ladder_step.S"]
     for name, symbol, _ in CALLEES:

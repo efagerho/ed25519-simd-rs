@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import memory.ByteMemory memory.FlatMemory execution.WordBounds.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.WordBounds.
 From Curve25519.group Require Import PrimeField Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.CachedAdd Require Audit.

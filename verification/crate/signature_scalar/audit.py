@@ -13,8 +13,9 @@ from elf import symbol_bytes, symbol_extent
 from evidence import write_evidence
 from proof_build import check_object, compile_libraries, component_flags, write_symbol_bytes
 
+READONLY_LITERALS = {"scalar_order": 32}
 SYMBOL = "ed25519_simd_prepare_signature_scalars"
-MODULES = ("Program", "Audit", "Inputs", "Arithmetic", "Words", "Execution", "Object", "EntryTests")
+MODULES = ("Program", "Audit", "Arithmetic", "Lanes", "Digits", "CoreReturn", "Object", "EntryTests")
 
 
 def extract(binary, dest):
@@ -28,7 +29,7 @@ def extract(binary, dest):
     if location is None:
         raise ValueError("missing RIP-relative order comparison")
     order = int(location[1], 16)
-    literals = symbol_bytes(binary, order, 32, readonly_data=True)
+    literals = symbol_bytes(binary, order, READONLY_LITERALS["scalar_order"], readonly_data=True)
     for module, addr, data in (("ObjectBytes", pc, raw), ("OrderBytes", order, literals)):
         path = dest / (module + ".v")
         write_symbol_bytes(path, data)

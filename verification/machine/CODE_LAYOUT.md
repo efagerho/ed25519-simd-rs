@@ -1,72 +1,86 @@
 # Machine model file layout
 
-To audit a block, follow its mnemonics in `IntelSyntax.v`, its branch displacements in `Assembly.v`, its encoded bytes in `ProgramLayout.v`, and its effect on machine state in `Blocks.v`. For an individual SIMD instruction, `Instructions.v` dispatches to the instruction family that defines its lane operation and encoding.
+Start with the core's [state](core/State.v), [decoder](core/Decode.v) and
+[step function](core/Step.v). For a theorem computed by a symbolic
+evaluator, the [symbolic proof guide](sym/README.md) describes how it
+is linked to a checked core run. Native probes check the observed hardware behavior.
+
+## Core machine
+
+| File | Contents |
+| --- | --- |
+| [core/](core/README.md) | State, instruction type, encoder, decoder and step function, with no proofs and no dependency on the files below. |
+| [ByteRanges](core/theory/ByteRanges.v) · [SysV](core/theory/SysV.v) | Flat byte ranges, little-endian words and the SysV return contract. |
+| [RegionResult](sym/regions/RegionResult.v) | The arithmetic and frame obligations for region-based routines. |
+| [core/theory/Basics.v](core/theory/Basics.v) | Canonical reads, the parser monad, decoder soundness and stability under appended bytes. |
+| [core/theory/RoundTrip.v](core/theory/RoundTrip.v) | `decode_encode`: decoding inverts encoding for every valid instruction. |
+| [core/theory/Runs.v](core/theory/Runs.v) | Iteration of a partial step function: composition, splitting and weakening, shared by `Step.run` and `Access.run`. |
+| [core/theory/Policy.v](core/theory/Policy.v) | A run under a memory policy is a run of the unchecked machine and leaves every other byte unchanged. |
+| [core/theory/Program.v](core/theory/Program.v) | `loaded`, `step_loaded` and the `stepping` tactic: step through loaded code with the instruction computed by the decoder. `listing` disassembles a text. |
+| [core/theory/Images.v](core/theory/Images.v) | Relocated symbol images, instruction fetch, literal loads and image preservation across confined runs. |
+| [core/theory/ImageMemory.v](core/theory/ImageMemory.v) | Constructs flat byte memory for disjoint linked images at a common load bias. |
+| [core/theory/MaskedStore.v](core/theory/MaskedStore.v) | Proves the exact bytes changed by each enabled qword lane of a masked store. |
+| [core/theory/BlockWalk.v](core/theory/BlockWalk.v) | Executes decoded basic blocks and follows nested calls to a checked return on the core. |
+| [core/theory/Search.v](core/theory/Search.v) | Searches a guarded core execution, distinguishes a stopped CPU from exhaustion of the instruction budget, and proves reachability or exclusion of the requested state predicate. |
+| [BranchTree.v](core/theory/BranchTree.v) | Computes a direct-branch tree from symbol bytes and proves a permission-checked run on the selected path. |
+| [core/theory/BlockAccess.v](core/theory/BlockAccess.v) | Checks every byte fetched from a decoded image and each data operand on the state that executes it. |
+| [core/theory/Symbolic.v](core/theory/Symbolic.v) | Steps a decoded block on a symbolic core state with the tactic `symbolic`: builds the checked run, rewrites reads, discharges read and store permissions; rules for sequencing and calls. |
+| [core/theory/RegisterCalls.v](core/theory/RegisterCalls.v) | Follows direct calls in register-only arithmetic. Each nested RET checks its concrete stack word and restores the caller’s stack pointer. |
+| [core/theory/SymbolicPacking.v](core/theory/SymbolicPacking.v) | Evaluates a block of qword permutations, masked subtractions and vector stores on symbolic qwords by computation and proves the checked run it describes. |
+| [core/theory/SymbolicRows.v](core/theory/SymbolicRows.v) | Evaluates a block of qword arithmetic, byte operations, permutations and row stores on a 64-byte row buffer as delayed expressions over the entry state, and proves the checked run and the lanes and bytes it reaches. |
+| [core/theory/SymbolicBlocks.v](core/theory/SymbolicBlocks.v) | Splits and moves `Symbolic` walks so a block shape is proved once at offset zero, and extends the `SymbolicPacking` interpreter to aligned 512-bit stores. |
+| [core/theory/SymbolicMasks.v](core/theory/SymbolicMasks.v) | Evaluates a register-only block of qword comparisons into opmasks, KORW, masked additions and blends one lane at a time, with RIP-relative broadcast operands, and proves the checked run and the lanes, opmask bits and RAX it reaches. |
+| [core/theory/ReadDependence.v](core/theory/ReadDependence.v) | Proves that changing bytes outside a checked run’s read and fetch permissions preserves every architectural result visible to the caller. |
+| [core/theory/GuardedRun.v](core/theory/GuardedRun.v) | Composes runs with stronger read and fetch permissions under a shared input condition. |
+| [sym/regions/RegionAccess.v](sym/regions/RegionAccess.v) | Maps region-relative vector operands and live stack slots to checked core reads, including memory operands inside IFMA fragments. |
+| [sym/assembly/Kernel.v](sym/assembly/Kernel.v) | Connects each decoded straight-line vector fragment to its per-lane arithmetic on actual register and memory inputs. |
+| [sym/assembly/KernelCalls.v](sym/assembly/KernelCalls.v) | Constructs the checked run of a register kernel split into procedures by direct calls and gives its lanes by the per-lane evaluator. |
+| [sym/regions/Buffers.v](sym/regions/Buffers.v) and [sym/regions/Operations.v](sym/regions/Operations.v) | Relate loads, stores, captured vector operands and scalar operations to the physical registers and byte memory. |
+| [sym/regions/Transfers.v](sym/regions/Transfers.v) | Connects conditional branches, calls, pushes, pops and returns to the live core stack. |
+| [sym/regions/RegionRun.v](sym/regions/RegionRun.v) and [sym/regions/RegionCore.v](sym/regions/RegionCore.v) | Lift a returning region trace and its ABI proofs to a permission-checked core run (`RegionRun`) and state the SysV return and the final bytes on the returned core state (`RegionCore`). |
+| [Symbolic proof families](sym/README.md) | The evaluators of the symbolic library and the theorem linking each to a checked core run. |
+
+[LocatedBlock](core/theory/LocatedBlock.v) proves a fetched run for a partial evaluator with RIP-relative operands. [StraightLine](core/theory/StraightLine.v) composes local instruction refinements while preserving the bytes of the remaining code. [BitWords](core/theory/BitWords.v) proves bounds, lane extraction, zero extension and concatenation for the bit packing shared by opmask instructions and symbolic circuits. [Octets](core/theory/Octets.v) proves the little-endian byte and qword conversions.
 
 ## Instructions
 
 | File | Contents |
 | --- | --- |
-| [X86.v](isa/X86.v) | Shared 64-bit truncation, EVEX prefixes, ModR/M fields, register encodings, and little-endian 32-bit fields. |
-| [Move.v](isa/Move.v) | Lane copy and encodings for register moves, loads, and stores, including SIB bytes and compressed displacements. |
-| [Arithmetic.v](isa/Arithmetic.v) | Wrapping qword addition, subtraction and multiplication for `vpaddq`, `vpsubq` and `vpmullq`, with their encoders. |
-| [Logic.v](isa/Logic.v) | Lane operations and encodings for `vpxorq` and `vpandq`. |
-| [Shift.v](isa/Shift.v) | Immediate left and logical right qword shifts and their encodings. |
-| [IFMA.v](isa/IFMA.v) | Low and high 52-bit multiply-add operations, accumulator wraparound, and register/memory encodings. |
-| [Instructions.v](isa/Instructions.v) | Typed vector operands and opcodes, operand validation, per-lane execution (`bits`, `run`), byte encoding (`encode`), and Intel text rendering (`asm_of`). |
+| [Instructions.v](sym/assembly/Instructions.v) | The vector-kernel forms of the core instruction type: one constructor function per form, the form and operand check (`encodable`), and per-lane execution (`bits`, `run`). |
+| [ScalarFacts.v](sym/assembly/ScalarFacts.v) | The register-file index of each general register (`gpr_index`) and the qword identities shared by the scalar operation lemmas. |
 
 ## Programs and execution
 
-To compose a callee with the caller’s next instructions, start at the cursor
-produced by `CALL`. Its log already includes the return-address push. Prove
-the callee’s write suffix from that cursor’s memory and use `CallReturn.checked`
-to resume at the observed return address. Use `Composition.option_result` for
-a caller block with a deterministic result. `Composition.sequence` passes
-each permitted result to the next proof. For an executable chain of optional
-steps, `LinkedRun.ensures_bind` applies the same rule directly to `bind`. For a block with an unspecified
-input, such as a mask-register bank, `Composition.each_input` requires a proof
-for every input. One choice suffices to exhibit a run.
+To compose a callee with the caller’s next instructions, apply the callee’s
+core contract at the `CALL` with `Symbolic.run_call`: the callee’s checked run
+is composed under the caller’s permissions and store policy, and the caller’s
+proof resumes on the returned core state at the saved address.
 
 | File | Contents |
 | --- | --- |
-| [IndexedLoad.v](isa/IndexedLoad.v) and [IndexedLoads.v](execution/IndexedLoads.v) | Encode scalar and indexed vector loads and evaluate register-only/load blocks against incoming byte memory. The access log records each full operand width. |
-| [MaskedWords.v](execution/MaskedWords.v) | Encodes and executes qword arithmetic and per-lane opmask operations with register or RIP-relative broadcast sources. |
-| [Packed.v](execution/Packed.v) | Encodes and executes unmasked qword and byte operations on registers and RDI-relative rows. Byte selection and the store overlay give the final flat-byte result. |
-| [ProgramLayout.v](isa/ProgramLayout.v) | Block bodies, terminators, shared vector fragments, and padding. `image` emits bytes. `valid_program` checks encodability, contiguous layout, and static control-flow targets. |
-| [LayoutProofs.v](execution/LayoutProofs.v) | Proves that successful layout validation locates block bytes in the image, gives unique fetches and non-overlapping blocks, resolves vector fragments, and establishes static targets. |
-| [Assembly.v](isa/Assembly.v) | Assembles addressed source blocks into a program. Collects vector fragments and computes call and jump displacements relative to the end of the instruction. |
-| [IntelSyntax.v](isa/IntelSyntax.v) | Coq notation for register names, memory operands, scalar and vector instructions, and named branch targets. Exposes `assemble` to listings that import the notation. |
-| [MachineState.v](execution/MachineState.v) | Region-relative pointers, vector-cell and return-slot permissions, PC, GPRs, ZF, ZMM registers, and memory. Defines the control and data components of `state` and their accessors. |
-| [Blocks.v](execution/Blocks.v) | Executes block bodies and terminators, produces stack events with each transfer, applies vector and memory effects, and defines `step`, `reaches`, and `returns`. Proves that a successful `path` witnesses a return and that the returned state is unique. Also exposes the layout and state definitions through `Machine.execution.Blocks`. |
+| [IndexedLoad.v](sym/assembly/IndexedLoad.v) and [IndexedOps.v](sym/packing/IndexedOps.v) | Name the core instructions of scalar and indexed vector loads and evaluate register-only/load blocks to terms over the incoming registers and byte memory (`IndexedOps`). The access log records each full operand width. |
+| [ProgramLayout.v](sym/assembly/ProgramLayout.v) | Names the core instructions of block bodies and terminators. Defines blocks, shared vector fragments, and padding. `image` emits the core encoding of each instruction. `valid_program` checks encodability, contiguous layout, and static control-flow targets. |
+| [Assembly.v](sym/assembly/Assembly.v) | Assembles addressed source blocks into a program. Collects vector fragments and computes call and jump displacements relative to the end of the instruction. |
+| [IntelSyntax.v](sym/assembly/IntelSyntax.v) | Coq notation for register names, memory operands, scalar and vector instructions, and named branch targets. Exposes `assemble` to listings that import the notation. |
+| [MachineState.v](sym/regions/MachineState.v) | Region-relative pointers, vector-cell and return-slot permissions, PC, GPRs, ZF, ZMM registers, and memory. Defines the control and data components of `state` and their accessors. |
+| [Blocks.v](sym/regions/Blocks.v) | Executes block bodies and terminators, produces stack events with each transfer, applies vector and memory effects, and defines `step`, `reaches`, and `returns`. Proves that a successful `path` witnesses a return and that the returned state is unique. Also exposes the layout and state definitions through `Machine.sym.regions.Blocks`. |
 
 ## Execution proofs
 
 | File | Contents |
 | --- | --- |
-| [Dependencies.v](execution/Dependencies.v) | Tracks which registers and loads can influence a vector result. Proves agreement on selected outputs and preservation of untouched registers. |
-| [VectorSequence.v](execution/VectorSequence.v) | Defines a single SIMD step with direct memory reads. Proves that stepping a fragment instruction by instruction agrees with its batched evaluation, including failed access checks. |
-| [Cutpoint.v](execution/Cutpoint.v) | Runs to the first matching state and relates the exact register, memory and ordered write result to ordinary instruction execution. A verified symbol exit covers every successful prefix fetched from memory. |
-| [CursorSegment.v](execution/CursorSegment.v) | Lifts decoded instructions into a cursor with a valid machine state and an exact local store history. The caller supplies the mapped image and the permitted write region. |
-| [ProcedureWords.v](execution/ProcedureWords.v) | Proves that instruction segments, wrapped calls and their compositions preserve machine-word bounds. |
-| [StoreHistory.v](execution/StoreHistory.v) | Tracks a write suffix, composes footprints and rejoins a callee’s local log to its caller’s log. |
-| [RegisterSpill.v](abi/RegisterSpill.v) | Relates a sequence of register pushes to saved stack words and proves which bytes it preserves. |
-| [Composition.v](execution/Composition.v) | Sequences proofs that a phase has an outcome and every permitted outcome meets its postcondition. It also accepts deterministic instruction blocks. |
-| [CallReturn.v](abi/CallReturn.v) | Lifts a callee’s observed return into caller states with the specified PC, stack, preserved registers, memory and exact write suffix. The continuation covers every well-formed completion of the volatile state. |
-| [StackFrame.v](abi/StackFrame.v) | Proves that the call instruction and a callee with a bounded stack footprint preserve disjoint byte ranges and little-endian reads, including the caller’s return word. |
-| [BlockSequence.v](execution/BlockSequence.v) | Defines instruction-by-instruction execution with PC advancement. Proves equivalence to a fetched block step and the empty, singleton, and split-block laws. |
-| [ExecutionProperties.v](execution/ExecutionProperties.v) | Proves memory preservation outside permitted writes and independence of the control trace and step failure from initial vector data. |
-| [MemoryTrace.v](memory/MemoryTrace.v) | Uses the common execution traversal to record vector effects and transfer events. Relates the trace to block execution and checks the order and addresses of live returns. |
-| [FlatMemory.v](memory/FlatMemory.v) | Replays vector stores and saved PCs in one little-endian byte memory. Proves agreement with tracked logical cells and preservation of every byte outside the write footprint. |
-| [PackedMemory.v](memory/PackedMemory.v) | Proves that each in-bounds packed row store implements a 64-byte flat-memory write, including a second store to the same row. |
-| [WordBounds.v](execution/WordBounds.v) | Unsigned qword invariants for scalar integer values, vector registers and memory. Proves preservation by instructions, blocks, executions and recorded vector-effect prefixes. |
-| [VectorBuffer.v](memory/VectorBuffer.v) | Qword indexing of logical vector memory and its eight-lane projection. |
-| [ByteMemory.v](memory/ByteMemory.v) | Little-endian byte decoding, exact word/vector read-write round trips, and construction of bounded logical data from bytes. Turns serialization agreement into exact reads and proves replay preserves byte bounds. |
-| [Lane.v](execution/Lane.v) | Exact lane projection of vector effects and preservation of qword bounds, parameterized by the program. |
-| [MemoryGeometry.v](memory/MemoryGeometry.v) | Region-relative vector alignment, disjointness, and reflected region-membership checks. |
-| [MemoryCoverage.v](memory/MemoryCoverage.v) | Checked vector-write coverage implies initialization of every byte in the output region. |
-| [ByteExecution.v](memory/ByteExecution.v) | Shared trace-frame and concrete-memory lifting proofs, including prefix reads, caller-byte preservation, and every stack pop. |
-| [ScalarRefinement.v](execution/ScalarRefinement.v) | Concrete qword scalar effects and stack transfers, their representation relation, operation/body/block refinement with explicit placement and byte-read premises, and preservation of concrete word bounds. |
-| [Alignment.v](memory/Alignment.v) | Relates clearing six low address bits to relative pointer alignment at a 64-byte-aligned region origin. |
-| [proofs/README.md](proofs/README.md) | States the open obligation to decode the model's bytes with an independent x86 ISA specification and prove agreement on register and memory effects. |
+| [Dependencies.v](sym/regions/Dependencies.v) | Tracks which registers and loads can influence a vector result. Proves agreement on selected outputs and preservation of untouched registers. |
+| [ExecutionProperties.v](sym/regions/ExecutionProperties.v) | Proves memory preservation outside permitted writes. |
+| [MemoryTrace.v](sym/regions/MemoryTrace.v) | Uses the common execution traversal to record vector effects and transfer events. Relates the trace to block execution and checks the order and addresses of live returns. |
+| [FlatMemory.v](sym/regions/FlatMemory.v) | Replays vector stores and saved PCs in one little-endian byte memory. Proves agreement with tracked logical cells and preservation of every byte outside the write footprint. |
+| [WordBounds.v](sym/regions/WordBounds.v) | Unsigned qword invariants for scalar integer values, vector registers and memory. Proves preservation by instructions, blocks, executions and recorded vector-effect prefixes. |
+| [VectorBuffer.v](sym/regions/VectorBuffer.v) | Qword indexing of logical vector memory and its eight-lane projection. |
+| [ByteMemory.v](sym/regions/ByteMemory.v) | Little-endian byte decoding, exact word/vector read-write round trips, and construction of bounded logical data from bytes. Turns serialization agreement into exact reads and proves replay preserves byte bounds. |
+| [Lane.v](sym/regions/Lane.v) | Exact lane projection of vector effects and preservation of qword bounds, parameterized by the program. |
+| [MemoryGeometry.v](sym/regions/MemoryGeometry.v) | Region-relative vector alignment, disjointness, and reflected region-membership checks. |
+| [MemoryCoverage.v](sym/regions/MemoryCoverage.v) | Checked vector-write coverage implies initialization of every byte in the output region. |
+| [ByteExecution.v](sym/regions/ByteExecution.v) | Shared trace-frame and concrete-memory lifting proofs, including prefix reads, caller-byte preservation, and every stack pop. |
+| [Alignment.v](core/theory/Alignment.v) | Relates clearing six low address bits to relative pointer alignment at a 64-byte-aligned region origin. |
 
 ## Conformance tests
 
@@ -75,16 +89,19 @@ for every input. One choice suffices to exhibit a run.
 | [tests/run.py](tests/run.py) | Command-line runner for Coq, Intel XED, and native comparisons. Selects cases and block probes, retains complete inputs in reports, and replays successful reports or failure records. |
 | [tests/case_data.py](tests/case_data.py) | Case schema, mnemonic operand forms, register initialization, and seeded random case generation. |
 | [tests/overflow.py](tests/overflow.py) | Generates arithmetic and IFMA boundary cases and all 256 immediate shift counts, with expected values computed in Python. |
-| [tests/Operands.v](tests/Operands.v) | Coq regression examples for load encodings, signed displacement rendering, and operand order. |
+| [tests/Operands.v](tests/Operands.v) | Coq regression examples for load encodings, minimum signed displacement encoding, and operand order. |
 | [tests/Representation.v](tests/Representation.v) | Regressions for noncanonical word rejection, high-bit little-endian decoding, unaligned vector writes and adjacent-byte preservation. |
-| [tests/Countdown.v](tests/Countdown.v) | Proves a countdown loop and a nested call for every positive 32-bit count, including both return addresses, stack restoration and the exact write log. |
 | [tests/Control.v](tests/Control.v) | Mnemonic call/return and conditional-branch probe, predicted scalar observations, and invalid control-flow and stack-access examples. |
 | [tests/Mixed.v](tests/Mixed.v) | Mnemonic loop combining vector arithmetic, load/store, and a scalar branch. Defines the initial state, memory permissions, and final observations. |
 | [tests/Prologue.v](tests/Prologue.v) | Stack and buffer probe for scalar moves, broadcasts, address calculations, vector loads and stores, and upper-lane clearing. |
 | [tests/Aligned.v](tests/Aligned.v) | Aligned-frame probe for saved RBP, register copies, restricted sign-extended imm32 moves, all four SysV stack padding cases and two nested calls. |
 | [tests/CallerForms.v](tests/CallerForms.v) | Compares a program's scalar and control-flow forms with those exercised by the native probes. |
-| [tests/model/Oracle.v](tests/model/Oracle.v) | Computes one instruction's encoded bytes and destination lanes. Proves preservation of other registers and formats numeric results for the runner. |
+| [tests/CoreProgram.v](tests/CoreProgram.v) | A straight-line program on the core machine, disassembled by `listing` and stepped with `stepping`. |
+| [tests/model/Oracle.v](tests/model/Oracle.v) | Computes one instruction's encoded bytes and destination lanes, by one step of the core machine, and requires the lane evaluator (`Instructions.run`) to give the same answer. Proves preservation of other registers and formats numeric results for the runner. |
 | [tests/model/backend.py](tests/model/backend.py) | Builds the Coq modules, evaluates batches of instruction cases and whole-program probes, and reads back their predictions. |
+| [tests/Differential.v](tests/Differential.v) | A seeded whole-machine entry state, one `Step.step` on an instruction's own bytes, and the entries of the observation that the step changed. |
+| [tests/differential.py](tests/differential.py) | Draws valid operands and an entry state for each constructor that falls through, runs the Coq step and the CPU, and compares every register, opmask, modeled flag and data byte. |
+| [tests/native/differential.S](tests/native/differential.S) · [tests/native/differential.c](tests/native/differential.c) | Loads a complete register state, enters the instruction bytes and captures the state they leave; reports a fault and continues. |
 | [tests/xed/build-kit.sh](tests/xed/build-kit.sh) | Builds a static Intel XED kit from pinned XED and mbuild revisions. |
 | [tests/xed/decode.c](tests/xed/decode.c) | Decodes supplied bytes with Intel XED and reports instruction length, operands, addressing, and EVEX attributes. |
 | [tests/xed/backend.py](tests/xed/backend.py) | Builds and invokes the XED driver and constructs the expected decoded fields for each typed instruction. |
@@ -113,10 +130,22 @@ for every input. One choice suffices to exhibit a run.
 
 | File | Contents |
 | --- | --- |
-| [_CoqProject](_CoqProject) | Maps this directory to the Coq namespace `Machine` and lists the model, proof, and test modules to build. |
+| [sym/_CoqProject](sym/_CoqProject) | Maps this directory to the Coq namespace `Machine` and lists the model and refinement modules to build. [core/_CoqProject](core/_CoqProject) and [tests/_CoqProject](tests/_CoqProject) build the core machine and the conformance programs as separate projects. |
 | [README.md](README.md) | Model scope, theorem summaries, conformance coverage, and commands for building, testing, and replaying a case. |
 | [CODE_LAYOUT.md](CODE_LAYOUT.md) | This file index. |
 
-[LinkedCalls.v](execution/LinkedCalls.v) executes straight-line linked callers on concrete registers and byte memory. It decodes relative call displacements and connects return states to the block interpreter and its recorded writes. [KnownRegisters.v](execution/KnownRegisters.v) proves that successful block execution preserves representability of the entry registers.
+[SysV.v](core/theory/SysV.v) defines the callee-saved GPRs and stack restoration (`returns_to`), stated on core states.
 
-[SysV.v](abi/SysV.v) defines the callee-saved GPRs and stack restoration. [CallFrame.v](abi/CallFrame.v) projects these guarantees to concrete registers and proves which caller bytes survive a call, including the write made by pushing its return address.
+## Additional source modules
+
+| Subject | Modules |
+| --- | --- |
+| Instruction representation and encoding | [Bits](core/Bits.v) · [Instr](core/Instr.v) · [Encode](core/Encode.v) |
+| Fetch and data-read permissions, erasure to the core and negative tests | [Access](core/Access.v) · [Permission theorems](core/theory/Permissions.v) · [Boundary cases](tests/Access.v) |
+| Register and memory reads, nested calls and weakening store policies | [Reads](core/theory/Reads.v) · [Memory](core/theory/Memory.v) · [Calls](core/theory/Calls.v) |
+| Instruction-level views of region traces | [LaneTrace](sym/regions/LaneTrace.v) · [TraceEquivalence](sym/regions/TraceEquivalence.v) |
+| Vector moves and scalar-register lane operations | [QwordRegister](sym/assembly/QwordRegister.v) · [VectorMoves](sym/assembly/VectorMoves.v) |
+| Symbolic expression language | [WordExpressions](../arithmetic/x86/WordExpressions.v) |
+| Byte-decoded mask paths, returned circuits and soundness | [Circuit](sym/Circuit.v) · [Circuit facts](sym/CircuitFacts.v) · [Walk](sym/Walk.v) · [WalkSound](sym/WalkSound.v) · [Wires](sym/Wires.v) |
+| Core and evaluator conformance fixtures | [BlockWalk](tests/BlockWalk.v) · [CoreProbes](tests/CoreProbes.v) · [ControlFlow](tests/ControlFlow.v) · [ExportCases](tests/ExportCases.v) · [Filter](tests/Filter.v) · [Indexed](tests/Indexed.v) · [Mask](tests/Mask.v) · [MaskStores](tests/MaskStores.v) · [MaskedWordProbe](tests/MaskedWordProbe.v) · [PackedRows](tests/PackedRows.v) |
+| Mask operations and return circuits | [LowerVector](sym/masks/LowerVector.v) · [MaskPrograms](sym/masks/MaskPrograms.v) · [MaskTrace](sym/masks/MaskTrace.v) |

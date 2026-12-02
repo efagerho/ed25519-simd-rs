@@ -5,8 +5,7 @@
 // 64-byte aligned. Both must be disjoint from each other and all inputs.
 // Return 1 on completion (including an empty batch), 0 on a bad output index.
 //
-// Stack offsets below are shared by both policy instantiations. Preparation
-// and scoring both take eight table pointers as the first field of their ABI.
+// Preparation and scoring both take eight table pointers as the first ABI field.
 // Reuse those pointers in place after saving the validity bytes.
 .equ .Lvb_digest,   0                 // 512 bytes, word-major
 .equ .Lvb_keys,     512               // ChunkInputs: keys, then signatures
@@ -14,22 +13,21 @@
 .equ .Lvb_messages, 640
 .equ .Lvb_lengths,  704
 .equ .Lvb_tables,   768               // PreparedLanes, then post-hash Inputs
-.equ .Lvb_lanes,    856               // PendingLanes: valid, indices, active
+.equ .Lvb_lanes,    856               // scatter metadata: eligible, indices, active
 .equ .Lvb_indices,  .Lvb_lanes + 8
 .equ .Lvb_active,   .Lvb_lanes + 72
 .equ .Lvb_identity, 936
 .equ .Lvb_base,     944
 .equ .Lvb_frame,    960
 
-.macro verify_batch name, prepare, decoded
-.pushsection .text.\name,"ax",@progbits
+.pushsection .text.ed25519_simd_zip215_verify_batch,"ax",@progbits
 .p2align 4
-.globl \name
-.hidden \name
-.type \name,@function
-\name:
+.globl ed25519_simd_zip215_verify_batch
+.hidden ed25519_simd_zip215_verify_batch
+.type ed25519_simd_zip215_verify_batch,@function
+ed25519_simd_zip215_verify_batch:
     test rsi, rsi
-    jz .Lvb_empty\@
+    jz .Lvb_empty
     push rbx
     push r12
     push r13
@@ -43,12 +41,12 @@
     mov r15, rcx                      // reusable chunk scratch
     mov [rsp + .Lvb_identity], r8
     mov [rsp + .Lvb_base], r9
-.Lvb_chunk\@:
+.Lvb_chunk:
     cmp r12, 8
-    jb .Lvb_tail\@
+    jb .Lvb_tail
     mov qword ptr [rsp + .Lvb_active], 8
     sub r12, 8
-.Lvb_stage\@:
+.Lvb_stage:
     // Each half-register holds one row's key, signature, message and length.
     vmovdqu ymm0, [rbx + 40*0]
     vmovdqu ymm1, [rbx + 40*1]
@@ -80,9 +78,9 @@
     lea rsi, [rsp + .Lvb_keys]
     mov rdx, [rsp + .Lvb_identity]
     lea rcx, [rsp + .Lvb_tables]
-    call \prepare
+    call ed25519_simd_prepare_chunk
     test eax, eax
-    jz .Lvb_reject\@
+    jz .Lvb_reject
 
     // Scatter always rejects ineligible lanes. Hash an empty message in
     // those lanes so they cannot extend the SIMD hash loop.
@@ -100,7 +98,6 @@
     lea rdi, [rsp + .Lvb_tables]
     mov rax, [rdi + 64]
     mov [rsp + .Lvb_lanes], rax
-    movzx edx, byte ptr [rdi + 72]    // R-valid mask
     mov rax, [rsp + .Lvb_base]
     mov [rdi + 64], rax
     lea rax, [r15 + 512]              // signed S digits
@@ -108,13 +105,13 @@
     lea rax, [rsp + .Lvb_digest]
     mov [rdi + 80], rax
     lea rsi, [r15 + 2304]             // decoded affine R
-    lea rcx, [rsp + .Lvb_lanes]
-    mov r8, r14
-    mov r9, r13
-    call \decoded
-    jmp .Lvb_next\@
+    lea rdx, [rsp + .Lvb_lanes]
+    mov rcx, r14
+    mov r8, r13
+    call ed25519_simd_zip215_decoded
+    jmp .Lvb_next
 
-.Lvb_reject\@:
+.Lvb_reject:
     // Preparation may have left partial outputs. Scatter zeros using only
     // the indices and active count recorded before preparation.
     mov qword ptr [rsp + .Lvb_lanes], 0
@@ -123,12 +120,12 @@
     mov rdx, r13
     xor eax, eax
     call ed25519_simd_zip215_scatter
-.Lvb_next\@:
+.Lvb_next:
     test eax, eax
-    jz .Lvb_done\@
+    jz .Lvb_done
     test r12, r12
-    jnz .Lvb_chunk\@
-.Lvb_done\@:
+    jnz .Lvb_chunk
+.Lvb_done:
     add rsp, .Lvb_frame
     pop r15
     pop r14
@@ -136,10 +133,10 @@
     pop r12
     pop rbx
     ret
-.Lvb_empty\@:
+.Lvb_empty:
     mov eax, 1
     ret
-.Lvb_tail\@:
+.Lvb_tail:
     // Pad the last chunk to eight rows, repeating the last live record.
     // The digest buffer is free until the call to SHA-512.
     mov [rsp + .Lvb_active], r12
@@ -149,7 +146,7 @@
     lea rbx, [rsp + .Lvb_digest]
     xor r12d, r12d
     xor ecx, ecx
-.Lvb_pad\@:
+.Lvb_pad:
     vmovdqu ymm0, [rsi]
     mov rax, [rsi + 32]
     vmovdqu [rbx + rcx], ymm0
@@ -159,12 +156,120 @@
     cmovb rsi, rax
     add ecx, 40
     cmp ecx, 320
-    jne .Lvb_pad\@
-    jmp .Lvb_stage\@
-.size \name,.-\name
+    jne .Lvb_pad
+    jmp .Lvb_stage
+.size ed25519_simd_zip215_verify_batch,.-ed25519_simd_zip215_verify_batch
 .popsection
-.endm
 
-verify_batch ed25519_simd_zip215_verify_batch, ed25519_simd_prepare_chunk, ed25519_simd_zip215_decoded
-verify_batch ed25519_simd_dalek_verify_batch, ed25519_simd_dalek_prepare_chunk, ed25519_simd_dalek_decoded
-.purgem verify_batch
+// The caller owns a temporary array of descriptors in processing order. The
+// pointed-to keys, signatures and messages remain read-only. Clear rejected
+// lanes before scalar preparation by selecting a signature with S >= L. The
+// cofactored kernel then uses its ordinary scalar rejection and scatter path.
+.pushsection .text.ed25519_simd_verify_batch,"ax",@progbits
+.p2align 4
+.globl ed25519_simd_verify_batch
+.hidden ed25519_simd_verify_batch
+.type ed25519_simd_verify_batch,@function
+ed25519_simd_verify_batch:
+    test rsi, rsi
+    jz .Lstrict_batch
+    push rdi                        // rows, restored for the tail call
+    push rdx                        // output
+    sub rsp, 8                      // SysV call alignment
+    mov r10, rdi                    // point classifier preserves R10 and R11
+    mov r11, rsi
+.Lstrict_row:
+    mov rdi, [r10]
+    call ed25519_simd_admissible_point
+    test eax, eax
+    jz .Lstrict_reject
+    mov rdi, [r10 + 8]
+    call ed25519_simd_admissible_point
+    test eax, eax
+    jnz .Lstrict_next
+.Lstrict_reject:
+    lea rax, [rip + .Lstrict_invalid_signature]
+    mov [r10 + 8], rax
+.Lstrict_next:
+    add r10, 40
+    dec r11
+    jnz .Lstrict_row
+    add rsp, 8
+    pop rdx
+    pop rdi
+.Lstrict_batch:
+    jmp ed25519_simd_zip215_verify_batch
+.Lstrict_invalid_signature:
+    .fill 64, 1, 0xff
+.size ed25519_simd_verify_batch,.-ed25519_simd_verify_batch
+.popsection
+
+// RDI reads exactly one point encoding. The decoder in the batch kernel
+// establishes curve membership. Among decodable points, the forbidden y
+// values are 0, 1, y8, p-y8, and p-1 or above. Both signs have the same order.
+.pushsection .text.ed25519_simd_admissible_point,"ax",@progbits
+.p2align 4
+.globl ed25519_simd_admissible_point
+.hidden ed25519_simd_admissible_point
+.type ed25519_simd_admissible_point,@function
+ed25519_simd_admissible_point:
+    // Word 1 distinguishes the four exceptional patterns on most inputs.
+    mov rdx, [rdi + 8]
+    test rdx, rdx
+    je .Lstrict_low
+    cmp rdx, -1
+    je .Lstrict_high
+    movabs rax, 0xf098eff289f4c345
+    cmp rdx, rax
+    je .Lstrict_order8a
+    movabs rax, 0x0f67100d760b3cba
+    cmp rdx, rax
+    je .Lstrict_order8b
+.Lstrict_yes:
+    mov eax, 1
+    ret
+
+// Word 3 includes the x sign. Doubling it discards exactly that bit.
+.Lstrict_low:
+    cmp qword ptr [rdi], 1
+    ja .Lstrict_yes
+    cmp qword ptr [rdi + 16], 0
+    jne .Lstrict_yes
+    mov rax, [rdi + 24]
+    shl rax, 1
+    jne .Lstrict_yes
+.Lstrict_no:
+    xor eax, eax
+    ret
+.Lstrict_high:
+    cmp qword ptr [rdi], -20
+    jb .Lstrict_yes
+    cmp qword ptr [rdi + 16], -1
+    jne .Lstrict_yes
+    mov rax, [rdi + 24]
+    shl rax, 1
+    cmp rax, -2
+    je .Lstrict_no
+    jmp .Lstrict_yes
+
+.macro order8_rest lo, mid, hi
+    movabs rax, \lo
+    cmp rax, [rdi]
+    jne .Lstrict_yes
+    movabs rax, \mid
+    cmp rax, [rdi + 16]
+    jne .Lstrict_yes
+    mov rax, [rdi + 24]
+    shl rax, 1
+    movabs rdx, (\hi << 1)
+    cmp rax, rdx
+    je .Lstrict_no
+    jmp .Lstrict_yes
+.endm
+.Lstrict_order8a:
+    order8_rest 0xb027b2c28f95e826, 0x3933c6d305acdfd5, 0x05fc536d880238b1
+.Lstrict_order8b:
+    order8_rest 0x4fd84d3d706a17c7, 0xc6cc392cfa53202a, 0x7a03ac9277fdc74e
+.purgem order8_rest
+.size ed25519_simd_admissible_point,.-ed25519_simd_admissible_point
+.popsection

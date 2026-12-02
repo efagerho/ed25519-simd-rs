@@ -1,5 +1,8 @@
+From Machine.core Require Bits.
 From Coq Require Import ZArith List.
-From Machine Require Import isa.X86 isa.Instructions execution.MaskTrace.
+From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace.
+From Machine Require sym.assembly.VectorMoves.
+From Machine.core Require State Instr Encode.
 From Curve25519 Require Import Radix51.
 From Ed25519Simd.Decode Require Import Kernels Power.
 From Curve25519 Require Import Radix51Digits DecompressionRadix51.
@@ -13,53 +16,55 @@ Definition fixed (bs:list Z) : fragment := fun _=>bs.
 Fixpoint emit (fs:list fragment) pc := match fs with []=>[] | f::rest=>
  let bytes:=f pc in bytes++emit rest (pc+Z.of_nat(length bytes)) end.
 Definition group fs : fragment := emit fs.
-Definition alu d op := fixed (encode (d,op)).
 Definition invoke dst : fragment := fun pc=>call pc dst.
 Definition rip f dst : fragment := fun pc=>f (dst-pc-10).
 Definition broadcast r := rip (fun d=>MaskTrace.encoding (RipBroadcast r d)).
 Definition field_mem store b off := fixed (rows store b off).
-Definition aligned (store:bool) r b d := fixed(rm_memory 1 1 (if store then 0x7f else 0x6f) r 0 b d).
-Definition lea_rhs off := fixed([0x4c;0x8d;0x87]++le32 off).
+(* Instructions are core instructions; their bytes are the core encoder's. *)
+Definition ins (i:Instr.instr) : fragment := fixed (Encode.encode i).
+Definition zmem b d := VectorMoves.core_mem 64 (Z.to_nat b) d.
+Definition aligned (store:bool) r b d :=
+ ins (if store then Instr.VMOVstore true (zmem b d) 0 r else Instr.VMOV true r 0 false (Instr.VMem (zmem b d))).
+Definition lea_rhs off := fixed([0x4c;0x8d;0x87]++Bits.le_bytes 4 off).
 Definition short op dest : fragment := fun pc=>[op;(dest-pc-2) mod 256].
-Definition mask_bytes mask (bs:list Z) := firstn 3 bs ++ [nth 3 bs 0+mask] ++ skipn 4 bs.
 Definition constants helper := group(map (fun i=>broadcast (28+i)%nat (helper+0xde0+8*Z.of_nat i)) (seq 0 4)).
 
-Definition shuffle d a b imm := fixed(rr 3 1 0x43 d a b++[imm]).
-Definition perm d i r := fixed(rr 2 1 0x7e d i r).
-Definition indices r := rip (fun d=>prefix 1 1 (Z.of_nat r) 0 5++[0x6f;modrm 0 (Z.of_nat r) 5]++le32 d).
-Definition join d b c := fixed(rr 1 1 0xeb d b c).
+Definition shuffle d a b imm := ins (Instr.VSHUFI64X2 d a b imm).
+Definition perm d i r := ins (Instr.VBIN Instr.VPERMT2Q d 0 false i (Instr.VReg r)).
+Definition indices r := rip (fun d=>Encode.encode (Instr.VMOV true r 0 false (Instr.VMem (Instr.RipRel d)))).
+Definition join d b c := ins (Instr.VBIN Instr.VPORQ d 0 false b (Instr.VReg c)).
 Definition word_loads base table := group (
- map (fun i=>alu i (Load base (64*Z.of_nat i))) (seq 0 4) ++
+ map (fun i=>ins (Load i base (64*Z.of_nat i))) (seq 0 4) ++
  [shuffle 4 0 1 136;shuffle 5 2 3 136;shuffle 6 0 1 221;shuffle 7 2 3 221;
- indices 8 table;indices 9 (table+64);alu 0 (Copy 4);perm 0 8 5;perm 4 9 5;
- alu 2 (Copy 6);perm 2 8 7;perm 6 9 7]).
-Definition y_limbs := group ([alu 1 (Shr 0 51);alu 5 (Shl 4 13);join 1 1 5;
- alu 4 (Shr 4 38);alu 5 (Shl 2 26);join 4 4 5;alu 3 (Shr 2 25);alu 5 (Shl 6 39);
- join 3 3 5;alu 2 (And 4 29);alu 4 (Shr 6 12)]++
- map (fun i=>alu i (And i 29)) [0;1;3;4]%nat).
-Definition unpack_code := group [word_loads 6 0xb00; fixed(rr 2 2 0x39 2 0 6);
+ indices 8 table;indices 9 (table+64);ins (Copy 0 4);perm 0 8 5;perm 4 9 5;
+ ins (Copy 2 6);perm 2 8 7;perm 6 9 7]).
+Definition y_limbs := group ([ins (Shr 1 0 51);ins (Shl 5 4 13);join 1 1 5;
+ ins (Shr 4 4 38);ins (Shl 5 2 26);join 4 4 5;ins (Shr 3 2 25);ins (Shl 5 6 39);
+ join 3 3 5;ins (And 2 4 29);ins (Shr 4 6 12)]++
+ map (fun i=>ins (And i i 29)) [0;1;3;4]%nat).
+Definition unpack_code := group [word_loads 6 0xb00; ins (Instr.VPMOVQ2M 2 6);
  fixed(MaskTrace.encoding(KmovEax 2));y_limbs].
 Definition scale i := let a:=if Nat.eqb i 0 then 5%nat else i in
  let hi:=(15+i)%nat in let lo:=(10+i)%nat in
- [alu hi (Xor hi hi);alu hi (Madd true a 26);alu lo (Mul a 25);alu lo (And lo 29)].
+ [ins (Xor hi hi hi);ins (Madd hi true a 26);ins (Mul lo a 25);ins (And lo lo 29)].
 Definition save_diff i := let lo:=(10+i)%nat in
- (if Nat.eqb i 0 then [alu i (Add i 30)] else [alu lo (Add lo (14+i));alu i (Add i 31)])++
- [aligned true lo 7 (64*Z.of_nat i);alu i (Sub i lo)].
-Definition scaling helper := group ([broadcast 25 (helper+0xe18);alu 26 (Add 25 25);
- rip (rip_bcst 1 1 0xfb 5 0) 0xb80]++flat_map scale (seq 0 5)++
- [alu 10 (Madd false 19 28)]++flat_map save_diff (seq 0 5)).
-Definition ones := group [alu 10 (And 1 2);alu 11 (And 3 4);alu 10 (And 10 11);
+ (if Nat.eqb i 0 then [ins (Add i i 30)] else [ins (Add lo lo (14+i));ins (Add i i 31)])++
+ [aligned true lo 7 (64*Z.of_nat i);ins (Sub i i lo)].
+Definition scaling helper := group ([broadcast 25 (helper+0xe18);ins (Add 26 25 25);
+ rip (fun d=>Encode.encode (Instr.VBIN Instr.VPSUBQ 5 0 false 0 (Instr.VBcst (Instr.RipRel d)))) 0xb80]++flat_map scale (seq 0 5)++
+ [ins (Madd 10 false 19 28)]++flat_map save_diff (seq 0 5)).
+Definition ones := group [ins (And 10 1 2);ins (And 11 3 4);ins (And 10 10 11);
  fixed(MaskTrace.encoding(CompareQ 1 10 29))].
-Definition test k := rip (fun d=>mask_bytes 1 (rip_bcst 2 1 0x29 k 0 d)).
-Definition parity_step i := [alu 20 (Shr 20 51);alu 20 (Add 20 i)].
+Definition test k := rip (fun d=>Encode.encode (Instr.VPCMPEQQ k 1 0 (Instr.VBcst (Instr.RipRel d)))).
+Definition parity_step i := [ins (Shr 20 20 51);ins (Add 20 20 i)].
 Definition select_root row := group ([fixed [0xc5;0xf8;0x44;0xe4]]++
- map (fun i=>fixed(mask_bytes 4 (rm_memory 1 1 0x6f i 0 7 (row+64*Z.of_nat i)))) (seq 0 5)).
-Definition sign_mask := group ([alu 20 (Add 0 28)]++flat_map parity_step (seq 1 4)++
- [alu 20 (Shr 20 51);alu 20 (Xor 0 20);rip (rip_bcst 2 1 0x27 3 20) 0xb80;
+ map (fun i=>ins (Instr.VMOV true i 4 false (Instr.VMem (zmem 7 (row+64*Z.of_nat i))))) (seq 0 5)).
+Definition sign_mask := group ([ins (Add 20 0 28)]++flat_map parity_step (seq 1 4)++
+ [ins (Shr 20 20 51);ins (Xor 20 0 20);rip (fun d=>Encode.encode (Instr.VPTESTMQ 3 20 (Instr.VBcst (Instr.RipRel d)))) 0xb80;
  fixed [0xc4;0xc1;0x78;0x92;0xe1;0xc5;0xe4;0x47;0xdc]]).
-Definition change_sign := group ([broadcast 20 0xba0;alu 21 (Add 29 29)]++
- map (fun i=>fixed(mask_bytes 3 (encode(i,Sub (if Nat.eqb i 0 then 20 else 21) i)))) (seq 0 5)).
-Definition set_one row := group ([broadcast 0 0xb80;aligned true 0 7 row;alu 10 (Xor 10 10)]++
+Definition change_sign := group ([broadcast 20 0xba0;ins (Add 21 29 29)]++
+ map (fun i=>ins (Instr.VBIN Instr.VPSUBQ i 3 false (if Nat.eqb i 0 then 20 else 21)%nat (Instr.VReg i))) (seq 0 5)).
+Definition set_one row := group ([broadcast 0 0xb80;aligned true 0 7 row;ins (Xor 10 10 10)]++
  map (fun i=>aligned true 10 7 (row+64*Z.of_nat i)) (seq 1 4)).
 
 (* A field slot is a column of five 64-byte rows at RDI + 320*slot.

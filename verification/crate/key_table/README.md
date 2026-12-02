@@ -36,20 +36,28 @@ preserve bytes outside the requested extent. [Public contract](coq/Audit.v) ·
    [Byte expansions](coq/Image.v) · [Field kernels](coq/Fields.v) ·
    [Lane and store semantics](coq/Pack.v) · [Caller execution](coq/Execution.v)
 3. **Check the production call boundary.** The `native_eight` field starts
-   at the linked builder symbol with RDX equal to eight. Its executor reads
-   RSP, RDI and RSI from the incoming CPU. Check the disjoint buffers, stack
-   placement, code mappings and alignment premises. The result restores
-   the six SysV callee-saved registers, advances the 64-bit RSP by eight and
-   returns to the word read at entry RSP. The returned write log extends
-   the caller’s log with the actual stores, including nested calls. Each
-   store lies in the 2,424-byte private stack, the point, or the eight tables.
-   The signed entries are read from the returned byte memory. The caller
-   can choose the three buffer addresses independently.
+   on the core with RIP at the linked builder and RDX equal to eight.
+   Check the RDI point, RSI table destination, RSP alignment and four mapped
+   images. The first 91 instructions may fetch only from the builder and
+   have no permission to read data. At the resulting state all eight
+   zero-digit entries already contain the cached identity. Execution resumes
+   on that state through all eight field and packing passes. Fetches and
+   reads are checked inside the product and carry helpers and the seven
+   cached additions. The epilogue reads six saved registers and the return
+   address from the caller’s 56-byte stack area. [Entry](coq/IdentityAccess.v) ·
+   [Field passes](coq/FieldNative.v) · [Packed stores](coq/PackingNative.v) ·
+   [Cached addition](coq/AddCall.v) · [Return](coq/ReturnNative.v) · [Composition](coq/BuilderNative.v)
+   Each store must lie in the 2,424-byte
+   private stack, the point, or the eight tables. The six SysV callee-saved
+   registers are restored and RET consumes the caller’s return word.
+   Read `signed_value` on the returned bytes for the limb bounds and the
+   Edwards multiple for each lane and digit. The entry fixture instantiates
+   this contract with nonzero initial table bytes. [Entry fixture](coq/EntryTests.v)
    [Callable theorem](coq/NativeBuilder.v) · [Signed memory entries](coq/NativeTable.v) ·
    [Shared machine and memory assumptions](../../README.md#shared-audit-surface)
-4. **Check the single-table boundary separately.** The `table_execution`
+4. **Check the single-table boundary separately.** The `single_table`
    field checks the grouped control flow, table writes and arithmetic for
-   RDX equal to one or eight. For the lane-zero, single-table path, the
+   RDX equal to one. For the lane-zero, single-table path, the
    correspondence of that grouped execution with the native caller and its
    register restoration remains an audit obligation.
    [Grouped execution](coq/Execution.v) · [Frame geometry](coq/Frame.v)

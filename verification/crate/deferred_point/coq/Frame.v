@@ -1,6 +1,6 @@
 From Coq Require Import List Bool ZArith Lia.
-From Machine Require Import execution.Blocks execution.ExecutionProperties execution.WordBounds
-  memory.MemoryTrace memory.FlatMemory memory.MemoryCoverage memory.ByteMemory memory.ByteExecution abi.SysV.
+From Machine Require Import sym.regions.Blocks sym.regions.ExecutionProperties sym.regions.WordBounds
+  sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.MemoryCoverage sym.regions.ByteMemory sym.regions.ByteExecution sym.regions.RegionResult.
 From Ed25519Simd Require Import PointFrame.
 From Ed25519Simd.Double4 Require Double4ABI Double4Memory FrameProof Double4Bytes ReadFootprint.
 From Ed25519Simd.CachedAdd Require CachedAddABI CachedAddMemory FrameProof CachedAddBytes ReadFootprint.

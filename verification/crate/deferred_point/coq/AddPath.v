@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith.
-From Machine Require Import isa.Instructions execution.Blocks.
+From Machine Require Import sym.assembly.Instructions sym.regions.Blocks.
 From Ed25519Simd.CachedAdd Require Import CachedAddABI.
 From Ed25519Simd.Point Require Import DoublePath Add AddBytes.
 Import ListNotations. Local Open Scope Z_scope.

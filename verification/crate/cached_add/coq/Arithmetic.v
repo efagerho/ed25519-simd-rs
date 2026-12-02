@@ -1,5 +1,6 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia Ring.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Curve25519 Require Import Field Radix51.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.CachedAdd Require Import Program CachedAddABI Kernels Lane Control Bounds KernelCalls Calls Routing CachedAddSpec.
@@ -14,8 +15,8 @@ Proof.
    do 5 (destruct i as [|i]; [exact (B eq_refl)|]);lia. }
  unfold R;rewrite(prefix_segment j full true 0 19 s ltac:(lia)).
  destruct full;do 5(destruct i as[|i];[
- match type of Input with 0 <= ?v < split => change(Arithmetic.vpaddq v v=2*v) end;
- unfold Arithmetic.vpaddq,X86.low64;rewrite Z.land_ones by lia;
+ match type of Input with 0 <= ?v < split => change(Bits.vpaddq v v=2*v) end;
+ unfold Bits.vpaddq,Bits.w64;rewrite ?Z.land_ones by lia;
  rewrite Z.mod_small by(unfold split in Input;lia);ring|]);lia.
 Qed.
 Lemma affine_z_value j full s : Bounds.input_bounds true s ->

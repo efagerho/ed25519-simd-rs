@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia Ring.
-From Machine Require Import memory.VectorBuffer.
+From Machine Require Import sym.regions.VectorBuffer.
 From Curve25519 Require Import Field Radix51 Edwards.
 Import ListNotations. Open Scope Z_scope.
 
@@ -64,6 +64,13 @@ Proof. intros E S J;unfold field_at,limbs,cell;repeat rewrite E by lia;reflexivi
 Lemma point_values_ext a b j :
  (forall k,(k<160)%nat ->a k=b k) ->(j<8)%nat ->point_values a j=point_values b j.
 Proof. intros E J;unfold point_values,point_from_fields,word_coordinate;repeat rewrite(field_at_ext a b)by (auto;lia);reflexivity. Qed.
+Lemma scalar_cache_ext (f g:nat->Z) (aff:bool) : (forall i,(i<(if aff then 15 else 20))%nat -> f i=g i) ->
+ scalar_cache aff f=scalar_cache aff g.
+Proof.
+ intros H;unfold scalar_cache,cache_from_fields;destruct aff;f_equal;
+ try match goal with |- Some _=Some _=>f_equal end; apply limbs_ext;intros;apply H;lia.
+Qed.
+
 Lemma cache_values_ext (affine:bool) a b j :
  (forall k,(k<(if affine then 120 else 160))%nat -> a k=b k) -> (j<8)%nat ->
  cache_values affine a j=cache_values affine b j.

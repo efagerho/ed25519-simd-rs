@@ -2,10 +2,7 @@ use super::*;
 use crate::edwards::IDENTITY_TABLE;
 use crate::scalar::Radix16;
 use crate::wide::avx512ifma::ChunkScratch;
-use crate::{
-    DalekPolicy, PUBLIC_KEY_LEN, SIGNATURE_LEN, VerificationPolicy, VerifyInput, VerifyPolicy,
-    Zip215Policy,
-};
+use crate::{PUBLIC_KEY_LEN, SIGNATURE_LEN, VerifyInput};
 use core::mem::offset_of;
 
 #[repr(C)]
@@ -21,7 +18,7 @@ struct ScratchFields {
     r_bytes: EncodedPointChunk,
     s_digits: [Radix16; LANES],
     key_work: WidePoint,
-    /// Decoded R retains the original Y limbs for strict scoring.
+    /// Decoded affine R used during scoring.
     r: WidePoint,
     tables: [PointTable; LANES],
 }
@@ -31,7 +28,6 @@ struct ScratchFields {
 struct PreparedLanes<'a> {
     tables: [&'a PointTable; LANES],
     valid: [bool; LANES],
-    r_valid: u8,
 }
 
 // Offsets and strides consumed by prepare_chunk.S.
@@ -48,7 +44,7 @@ const _: () = {
     assert!(offset_of!(ScratchFields, r) == 2304 && offset_of!(ScratchFields, tables) == 3584);
     assert!(size_of::<ScratchFields>() == size_of::<ChunkScratch>());
     assert!(offset_of!(PreparedLanes, tables) == 0 && offset_of!(PreparedLanes, valid) == 64);
-    assert!(offset_of!(PreparedLanes, r_valid) == 72 && size_of::<PreparedLanes>() == 80);
+    assert!(size_of::<PreparedLanes>() == 72);
 };
 
 unsafe extern "C" {
@@ -58,15 +54,9 @@ unsafe extern "C" {
         identity: &PointTable,
         lanes: *mut PreparedLanes<'_>,
     ) -> u32;
-    fn ed25519_simd_dalek_prepare_chunk(
-        scratch: *mut u8,
-        inputs: &ChunkInputs<'_>,
-        identity: &PointTable,
-        lanes: *mut PreparedLanes<'_>,
-    ) -> u32;
 }
 
-fn prepare_chunk<'a, P: VerificationPolicy>(
+fn prepare_chunk<'a>(
     inputs: &[VerifyInput<'_>; LANES],
     scratch: &'a mut MaybeUninit<ScratchFields>,
 ) -> Option<(&'a ScratchFields, PreparedLanes<'a>)> {
@@ -75,16 +65,12 @@ fn prepare_chunk<'a, P: VerificationPolicy>(
         signatures: inputs.each_ref().map(|input| &input.signature),
     };
     let mut selected = MaybeUninit::uninit();
-    let prepare = match P::POLICY {
-        VerifyPolicy::Zip215 => ed25519_simd_prepare_chunk,
-        VerifyPolicy::Dalek => ed25519_simd_dalek_prepare_chunk,
-    };
     // SAFETY: the inputs remain readable for the call. Both outputs are
     // aligned, exclusive and disjoint. Success initializes every field,
     // including 0/1 eligibility bytes and references into scratch or identity.
     // A rejected chunk may leave partial outputs and exposes neither.
     unsafe {
-        let ready = prepare(
+        let ready = ed25519_simd_prepare_chunk(
             scratch.as_mut_ptr().cast(),
             &lanes,
             &IDENTITY_TABLE,
@@ -94,11 +80,8 @@ fn prepare_chunk<'a, P: VerificationPolicy>(
     }
 }
 
-fn check_lanes<P: VerificationPolicy>(
-    inputs: &[VerifyInput<'_>; LANES],
-    scratch: &mut MaybeUninit<ScratchFields>,
-) {
-    let (chunk, lanes) = prepare_chunk::<P>(inputs, scratch).unwrap();
+fn check_lanes(inputs: &[VerifyInput<'_>; LANES], scratch: &mut MaybeUninit<ScratchFields>) {
+    let (chunk, lanes) = prepare_chunk(inputs, scratch).unwrap();
     let keys = inputs.each_ref().map(|i| i.public_key);
     let encodings = inputs
         .each_ref()
@@ -114,19 +97,12 @@ fn check_lanes<P: VerificationPolicy>(
     assert_eq!(chunk.public_keys, keys);
     assert_eq!(chunk.r_bytes, encodings);
     assert_eq!(chunk.s_digits, digits);
-    assert_eq!(lanes.r_valid, r_mask);
     for (actual, expected) in coordinates(&chunk.r).into_iter().zip(coordinates(&r)) {
         assert_eq!(wide_rows(actual), wide_rows(expected));
     }
-    for j in 0..LANES {
+    for (j, table) in tables.iter().enumerate() {
         let key_ok = a_mask & (1 << j) != 0;
-        let weak = keys[j] == [0; 32]; // the only small-order key in this fixture
-        assert_eq!(
-            lanes.valid[j],
-            key_ok
-                && (s_mask & r_mask) & (1 << j) != 0
-                && (P::POLICY == VerifyPolicy::Zip215 || !weak)
-        );
+        assert_eq!(lanes.valid[j], key_ok && (s_mask & r_mask) & (1 << j) != 0);
         let selected = lanes.tables[j];
         assert_eq!(core::ptr::eq(selected, &IDENTITY_TABLE), !key_ok);
         if key_ok {
@@ -135,11 +111,7 @@ fn check_lanes<P: VerificationPolicy>(
                     let (plus, minus, z2, t2d) = table.select_signed_cached_ref(digit).coords();
                     [plus, minus, z2, t2d].map(|field| field.loose_limbs())
                 };
-                assert_eq!(
-                    limbs(selected),
-                    limbs(&tables[j]),
-                    "lane {j}, digit {digit}"
-                );
+                assert_eq!(limbs(selected), limbs(table), "lane {j}, digit {digit}");
             }
         }
     }
@@ -173,8 +145,7 @@ fn prepared_chunk_matches_component_outputs_in_every_lane() {
 
     let mut scratch = Box::<ScratchFields>::new_uninit();
     for _ in 0..LANES {
-        check_lanes::<Zip215Policy>(&inputs, &mut scratch);
-        check_lanes::<DalekPolicy>(&inputs, &mut scratch);
+        check_lanes(&inputs, &mut scratch);
         inputs.rotate_left(1);
     }
 }
@@ -188,17 +159,17 @@ fn empty_preparations_do_not_expose_stale_scratch() {
     };
     let mut inputs = [base; LANES];
     let mut scratch = Box::<ScratchFields>::new_uninit();
-    assert!(prepare_chunk::<DalekPolicy>(&inputs, &mut scratch).is_some());
+    assert!(prepare_chunk(&inputs, &mut scratch).is_some());
 
     for input in &mut inputs {
         input.signature[32..].fill(0xff);
     }
-    assert!(prepare_chunk::<Zip215Policy>(&inputs, &mut scratch).is_none());
+    assert!(prepare_chunk(&inputs, &mut scratch).is_none());
     for input in &mut inputs {
         input.signature = base.signature;
         input.public_key = [2; 32];
     }
-    assert!(prepare_chunk::<Zip215Policy>(&inputs, &mut scratch).is_none());
+    assert!(prepare_chunk(&inputs, &mut scratch).is_none());
     // Each mask has passing lanes, but no lane passes all three checks.
     for (j, input) in inputs.iter_mut().enumerate() {
         *input = base;
@@ -208,12 +179,10 @@ fn empty_preparations_do_not_expose_stale_scratch() {
             _ => input.signature[..32].fill(2),
         }
     }
-    assert!(prepare_chunk::<Zip215Policy>(&inputs, &mut scratch).is_none());
-    assert!(prepare_chunk::<DalekPolicy>(&inputs, &mut scratch).is_none());
+    assert!(prepare_chunk(&inputs, &mut scratch).is_none());
     for input in &mut inputs {
         *input = base;
         input.public_key = [0; 32];
     }
-    assert!(prepare_chunk::<DalekPolicy>(&inputs, &mut scratch).is_none());
-    assert!(prepare_chunk::<Zip215Policy>(&inputs, &mut scratch).is_some());
+    assert!(prepare_chunk(&inputs, &mut scratch).is_some());
 }

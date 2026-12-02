@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Export memory.VectorBuffer.
-From Machine Require Import execution.Blocks execution.WordBounds.
+From Machine Require Export sym.regions.VectorBuffer.
+From Machine Require Import sym.regions.Blocks sym.regions.WordBounds.
 Import ListNotations. Open Scope Z_scope.
 From Ed25519Simd Require Export PointFrame.
 Definition cached := 2%nat.

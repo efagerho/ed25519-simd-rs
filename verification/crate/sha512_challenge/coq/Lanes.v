@@ -148,3 +148,16 @@ Proof.
   rewrite Nat.sub_0_r. rewrite load_blocks by (auto; lia).
   rewrite padded_size by auto. rewrite (Nat.mul_comm 128 (S (last_block (msgs j)))), Nat.div_mul by lia. reflexivity.
 Qed.
+
+(* Reference chaining state after a prefix of blocks. A lane publishes that
+   state precisely on its last block, even while other lanes continue. *)
+Definition prefix_state msg n:=fold_left compress (map (load_block msg) (seq 0 n)) Spec.initial.
+Lemma prefix_succ msg n : prefix_state msg (S n)=compress (prefix_state msg n) (load_block msg n).
+Proof. unfold prefix_state;rewrite seq_S,map_app,fold_left_app;reflexivity. Qed.
+Lemma prefix_digest msg : 64<=length msg ->
+ digest_bytes (prefix_state msg (S(last_block msg)))=sha512 msg.
+Proof.
+ intros L;unfold sha512,prefix_state;rewrite load_blocks by (auto;lia);rewrite padded_size by auto.
+ replace (128*S(last_block msg)/128) with (S(last_block msg)) by (rewrite Nat.mul_comm,Nat.div_mul by lia;reflexivity).
+ reflexivity.
+Qed.

@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Strings.Byte Lia Ring.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory memory.FlatMemory.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory.
 From ProofArithmetic Require Import Radix.
 From SHA512 Require Facts Spec.
 From Ed25519Simd.Scalar Require ScalarSpec.
@@ -57,7 +57,7 @@ Qed.
 
 (* The reducer consumes the very same 64 bytes in little-endian scalar order. *)
 Lemma sha_to_scalar s after j : (j<8)%nat -> Output.challenge_digests s after ->
- ScalarSpec.lane_input (buffer_words after (regs s 7%nat)) j =
+ ScalarSpec.lane_input (buffer_words after (State.reg s State.RDI)) j =
  little_endian (Spec.sha512 (Output.challenge_input s j)).
 Proof.
   intros J Digests. rewrite scalar_digest. unfold little_endian, digest_cell.

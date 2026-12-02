@@ -58,7 +58,7 @@ def instruction(op, args):
             base, disp = address(dst)
             return f"Store {register(src)} {bases[base]} ({disp})"
         base, disp = address(src)
-        return f"Vector ({register(dst)}%nat,Load {bases[base]} ({disp}))"
+        return f"Vector (Load {register(dst)} {bases[base]} ({disp}))"
     if op in ("vpcmpeqq", "korw"):
         coq = "CompareQ" if op == "vpcmpeqq" else "OrMask"
         return coq + " " + " ".join(str(register(v)) for v in operands)
@@ -75,7 +75,8 @@ def instruction(op, args):
     if op in VECTOR_OPS:
         args = [int(v, 0) if v.startswith("0x") or v.isdigit() else register(v)
                 for v in operands[1:]]
-        return f"Vector ({register(dst)}%nat,{VECTOR_OPS[op]} {' '.join(map(str, args))})"
+        constructor, *fixed = VECTOR_OPS[op].split()
+        return f"Vector ({' '.join(map(str, [constructor, register(dst), *fixed, *args]))})"
     raise ValueError(f"unsupported instruction {op} {args}")
 
 
@@ -143,6 +144,6 @@ def linked_program(binary, symbols, dest):
         definitions.append(f"Definition {definition} := [\n" + ";\n".join(parts) + "\n].\n")
     (dest / "Program.v").write_text(
         "From Coq Require Import List ZArith.\n"
-        "From Machine Require Import isa.Instructions execution.MaskTrace.\n"
+        "From Machine Require Import sym.assembly.Instructions sym.masks.MaskTrace.\n"
         "Import ListNotations. Open Scope Z_scope.\n" + "".join(definitions))
     return [(name, start, raw) for name, start, raw, _ in regions]

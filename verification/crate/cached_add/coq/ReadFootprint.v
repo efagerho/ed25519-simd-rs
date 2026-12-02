@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace execution.ExecutionProperties.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.ExecutionProperties.
 From Ed25519Simd.CachedAdd Require Import Program CachedAddABI CachedAddMemory Control FrameProof.
 Import ListNotations. Open Scope Z_scope.
 Definition cache_reads_bounded affine a := negb(Nat.eqb(fst a)cached) ||

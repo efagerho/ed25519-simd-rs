@@ -31,14 +31,23 @@ Object.assembled_cached_add_correct : Audit.cached_add_contract ObjectBytes.symb
    the concrete entries for both flags and each permitted stack alignment.
    [Memory contract](coq/CachedAddMemory.v) · [Shared point frame](../PointFrame.v) · [Entry witnesses](coq/EntryTests.v)
 
+The public theorem's `core_return` field runs from the ABI entry through
+RET under `Access.run`. The fetch permission covers the linked addition symbol. Data reads are confined to the accumulator, the staged operand at the selected affine or projective size, and the placed stack frame through the caller’s return word. It reads the inputs from entry memory and checks
+the output in returned memory. The store policy covers the output and the
+private stack frame at every instruction. RIP returns to the original
+stack word, RSP advances by eight, and the SysV saved registers retain
+their entry values. [Core contract](coq/Audit.v) · [Execution proof](../../machine/sym/regions/RegionRun.v)
+
 Apply the [crate audit procedure](../README.md#what-to-audit) to this symbol.
 
 ## Contract
 
 RDI points to an initialized, exclusive 1,280-byte point containing X, Y, Z, T
 at offsets 0, 320, 640, 960. RSI points to read-only staged fields
-`Y2-X2`, `Y2+X2`, `2*d*T2`, and optionally `2*Z2`. Both buffers are aligned to
-64 bytes and disjoint from each other, code, and the private stack area.
+`Y2-X2`, `Y2+X2`, `2*d*T2`, and optionally `2*Z2`. The buffers are disjoint
+from each other, code, and the private stack area. The theorem does not
+require either buffer to be 64-byte aligned: the routine reads and writes
+them with unaligned moves and aligns only its own frame.
 Each field contains five vectors of eight unsigned qwords, weighted by
 `2^(51*i)` within each lane. For the arithmetic guarantee, each X and Y limb
 may range from zero through `300·2^52 − 1`. Each Z, T and cache limb must be

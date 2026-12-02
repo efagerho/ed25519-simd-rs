@@ -4,11 +4,8 @@
 batch verification. It verifies signatures and reports the result for each input
 element; it does not provide signing APIs or handle private key material.
 
-The implementation is designed to be acceptance-compatible with
-[`solana-ed25519`]. The tests include differential checks against
-`solana-ed25519` for both supported verification policies and for edge cases
-such as small-order points, non-canonical encodings, and scalar-boundary
-signatures.
+The verifier implements the signature acceptance rules in Solana’s
+[SIMD-0376 proposal]. It checks each signature independently in an eight-lane batch.
 
 Formal verification of this crate is a work in progress. See the [verification overview](verification/README.md).
 
@@ -58,7 +55,7 @@ standard-library code before any `ed25519-simd` API is called. Running the
 binary on a host without the required CPU and OS support may therefore
 terminate with an illegal-instruction fault (`SIGILL`) at any point.
 
-Both verification policies use assembly in every build, including
+The verifier uses assembly in every build, including
 `--no-default-features`. The `asm` feature is retained for compatibility.
 The per-routine `verify-asm-*` features check the selected Coq proofs at
 build time and embed those routines' certified bytes. The ladder-step proof
@@ -73,47 +70,27 @@ around side channels that can leak secret scalar bits through timing, memory
 access, or microarchitectural behavior. Verification only handles public inputs,
 which makes the crate a narrower and more auditable component.
 
-## Verification Policies
+## Verification rules
 
-The verifier supports two compile-time policy types:
-
-- `Zip215Policy` (or the `Zip215Verifier` alias) is the default. It performs the ZIP-215 cofactored
-  check and accepts non-canonical point encodings according to the
-  `verify_zebra` / batch verifier behavior.
-- `DalekPolicy` (or the `DalekVerifier` alias) performs the strict Dalek-style
-  check: `R` must be canonical, and neither the public key nor `R` may be a
-  small-order point.
-
-Both policies reject non-canonical `S` scalars (`S >= L`).
-
-The `Dalek` policy name means "match `solana-ed25519`'s `verify_dalek` entry
-point", not "match the `Dalek` row in ed25519-speccheck". Speccheck's Dalek row
-describes the acceptance set of the Dalek implementation it tested, which
-accepts some small-order and non-canonical edge cases. `solana-ed25519`'s
-`verify_dalek` behavior is stricter for this crate's compatibility target: it
-requires canonical `R` and rejects small-order public keys and `R` points. The
-speccheck fixtures in this repository therefore use speccheck's fixed
-expectations for ZIP-215, but use `solana-ed25519` itself as the oracle for the
-Dalek policy.
-
-Selecting the policy in the verifier's type lets a normal application contain
-only the chosen verification path. If an application truly
-needs to select the policy at runtime, `RuntimeVerifier` is an explicit wrapper
-that includes both monomorphized implementations.
+`Verifier` requires canonical encodings of both the public key A and the signature
+point R, successful decoding of both points, and a fully reduced scalar S < L.
+It rejects either point if multiplying it by eight gives the identity. It hashes
+the original R, A and message bytes and checks `[8][S]B = [8]R + [8][h]A`.
+Points with a torsion component can satisfy this equation.
 
 ## Batch Verification
 
 A `Verifier` decodes public keys alongside the signature points and rebuilds their
 multiplication tables in reusable scratch space for each SIMD chunk.
-Both policies share the read-only basepoint table embedded in the library.
+The verifier uses the read-only basepoint table embedded in the library.
 
 ```rust,no_run
-use ed25519_simd::{VerifyInput, Zip215Verifier};
+use ed25519_simd::{VerifyInput, Verifier};
 # let public_key = [0u8; 32];
 # let signature = [0u8; 64];
 # let message: &[u8] = b"hello";
 
-let mut verifier = Zip215Verifier::new();
+let mut verifier = Verifier::new();
 
 let inputs = [VerifyInput {
     public_key,
@@ -128,7 +105,7 @@ verifier.verify_batch(&inputs, &mut out);
 
 Each output entry corresponds to the input at the same index, so callers can see
 which signatures passed or failed. `out` must be the same length as `inputs`;
-`verify_batch` panics otherwise. Use `DalekVerifier::new()` for the strict policy.
+`verify_batch` panics otherwise.
 
 ## SIMD Path
 
@@ -150,32 +127,27 @@ are logical array positions—the compiler chooses the physical `zmm` registers.
 
 ## Benchmark Snapshot
 
-The following numbers are Criterion estimates in microseconds per signature for
+The following numbers predate the SIMD-0376 point checks. They are Criterion estimates in microseconds per signature for
 distinct-key batches.
 
 All rows were measured on an AMD EPYC 9555P with rustc 1.95.0, pinned to CPU 4.
 The comparison uses `solana-ed25519` 0.2.4. Criterion used its default 3-second
 warm-up, 5-second measurement target, and 100 samples.
 
-The comparison benches live in the `benches-compare` workspace member. Each
-policy has a self-only executable (`zip215_cold_self` or `dalek_cold_self`).
-The `zip215_cold` and `dalek_cold` executables retain the full comparison matrix.
-These commands refresh this crate's distinct-key rows:
+The `benches-compare` workspace member provides `zip215_cold` for backend
+comparisons and `zip215_cold_self` for this crate alone. These commands refresh this crate's distinct-key rows:
 
 ```sh
 cd benches-compare
-for bench in zip215_cold_self dalek_cold_self
+for filter in \
+  'distinct_keys/msg_len_1/ed25519_simd' \
+  'distinct_keys/msg_len_1024/ed25519_simd' \
+  'distinct_keys/msg_len_mixed/ed25519_simd'
 do
-  for filter in \
-    'distinct_keys/msg_len_1/ed25519_simd' \
-    'distinct_keys/msg_len_1024/ed25519_simd' \
-    'distinct_keys/msg_len_mixed/ed25519_simd'
-  do
-    taskset -c 4 env \
-      RUSTFLAGS="-C target-cpu=native -C target-feature=+avx512f,+avx512bw,+avx512dq,+avx512ifma" \
-      cargo bench --bench "$bench" -- \
-        "$filter" --noplot --discard-baseline
-  done
+  taskset -c 4 env \
+    RUSTFLAGS="-C target-cpu=native -C target-feature=+avx512f,+avx512bw,+avx512dq,+avx512ifma" \
+    cargo bench --bench zip215_cold_self -- \
+      "$filter" --noplot --discard-baseline
 done
 ```
 
@@ -184,11 +156,7 @@ Message length 1:
 | Backend | 8 | 16 | 32 | 64 |
 |---|---:|---:|---:|---:|
 | ed25519-simd Zip215 | 2.92 | 2.92 | 2.92 | 2.92 |
-| ed25519-simd Dalek | 2.92 | 2.94 | 2.94 | 2.92 |
 | solana-ed25519 Zip215 batch[^batch-api] | 13.22 | 12.23 | 11.77 | 11.55 |
-| solana-ed25519 Dalek loop | 23.59 | 23.55 | 23.57 | 23.57 |
-| ed25519-dalek batch[^batch-api] | 14.30 | 13.24 | 12.66 | 12.42 |
-| ed25519-dalek loop | 20.19 | 20.15 | 20.16 | 20.16 |
 | aws-lc-rs parsed loop | 22.62 | 22.59 | 22.61 | 22.61 |
 | ring loop | 30.67 | 30.58 | 30.59 | 31.57 |
 | sodiumoxide loop | 35.58 | 35.48 | 35.48 | 35.51 |
@@ -199,11 +167,7 @@ Message length 1024:
 | Backend | 8 | 16 | 32 | 64 |
 |---|---:|---:|---:|---:|
 | ed25519-simd Zip215 | 3.11 | 3.13 | 3.12 | 3.12 |
-| ed25519-simd Dalek | 3.11 | 3.11 | 3.11 | 3.11 |
 | solana-ed25519 Zip215 batch[^batch-api] | 14.15 | 13.13 | 12.69 | 12.56 |
-| solana-ed25519 Dalek loop | 24.52 | 24.59 | 24.59 | 24.62 |
-| ed25519-dalek batch[^batch-api] | 15.22 | 14.17 | 13.61 | 13.37 |
-| ed25519-dalek loop | 21.08 | 21.16 | 21.16 | 21.19 |
 | aws-lc-rs parsed loop | 23.74 | 23.73 | 23.73 | 23.72 |
 | ring loop | 31.59 | 31.65 | 31.67 | 32.70 |
 | sodiumoxide loop | 36.57 | 36.67 | 36.73 | 36.81 |
@@ -214,48 +178,21 @@ Mixed message lengths:
 | Backend | 8 | 16 | 32 | 64 |
 |---|---:|---:|---:|---:|
 | ed25519-simd Zip215 | 2.97 | 2.96 | 2.97 | 2.96 |
-| ed25519-simd Dalek | 2.97 | 2.96 | 2.97 | 2.95 |
 | solana-ed25519 Zip215 batch[^batch-api] | 13.31 | 12.30 | 11.87 | 11.65 |
-| solana-ed25519 Dalek loop | 23.65 | 23.73 | 23.73 | 23.74 |
-| ed25519-dalek batch[^batch-api] | 14.51 | 13.40 | 12.88 | 12.61 |
-| ed25519-dalek loop | 20.22 | 20.29 | 20.30 | 20.30 |
 | aws-lc-rs parsed loop | 22.77 | 22.80 | 22.81 | 22.78 |
 | ring loop | 30.54 | 30.70 | 30.70 | 31.67 |
 | sodiumoxide loop | 35.42 | 35.61 | 35.62 | 35.68 |
 | openssl loop | 58.63 | 59.24 | 59.11 | 59.18 |
 
-[^batch-api]: The batch APIs for `solana-ed25519` and `ed25519-dalek` return a
-    single pass/fail result for the whole batch. They do not identify exactly
+[^batch-api]: The batch API for `solana-ed25519` returns a
+    single pass/fail result for the whole batch. It does not identify exactly
     which signatures in the batch were invalid.
-
-### Hot Key Repeats
-
-To rerun only this crate's hot-key cases:
-
-```sh
-cd benches-compare
-for bench in zip215_cold_self dalek_cold_self
-do
-  taskset -c 4 env \
-    RUSTFLAGS="-C target-cpu=native -C target-feature=+avx512f,+avx512bw,+avx512dq,+avx512ifma" \
-    cargo bench --bench "$bench" -- \
-      'hot_keys/distinct_4/ed25519_simd' --noplot --discard-baseline
-done
-```
-
-This scenario cycles through 4 distinct keys to fill each batch and reuses
-the same `Verifier` across benchmark iterations.
-
-| Backend | 8 | 16 | 32 | 64 |
-|---|---:|---:|---:|---:|
-| ed25519-simd Zip215 | 2.93 | 2.92 | 2.91 | 2.91 |
-| ed25519-simd Dalek | 2.92 | 2.92 | 2.92 | 2.92 |
 
 ## Compatibility Target
 
-Compatibility with [`solana-ed25519`] is a design constraint, not just a
-benchmark target. The benchmark compares throughput against `solana-ed25519`,
-while the tests compare accept/reject decisions against the matching verifier
-entry points.
+The integration tests use the published SIMD-0376 vectors. Differential tests combine
+independent point decompression, canonical recompression and small-order checks
+with the cofactored equation from [`solana-ed25519`].
 
+[SIMD-0376 proposal]: https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0376-verify-strict.md
 [`solana-ed25519`]: https://crates.io/crates/solana-ed25519

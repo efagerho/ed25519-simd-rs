@@ -1,5 +1,6 @@
+From Machine.core Require Bits.
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks isa.Instructions execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.assembly.Instructions sym.regions.WordBounds.
 From Ed25519Simd.Scalar Require Import Program ScalarSpec ScalarMath Product Reduction Montgomery Borrow.
 Import ListNotations. Open Scope Z_scope.
 Lemma mask_B x : Z.land x(B-1)=x mod B.
@@ -18,9 +19,10 @@ Proof.
  let c:=eval vm_compute in code in change code with c.
  assert(Cases:i=0%nat \/ i=1%nat \/ i=2%nat \/ i=3%nat \/ i=4%nat)by lia.
  destruct Cases as[-> | [-> | [-> | [-> | ->]]]];
- cbv [run bits put fst snd Nat.eqb Logic.vpxorq Logic.vpandq Arithmetic.vpsubq Shift.vpsrlq];
+ cbv [run bits operand_bits destination Step.vbin_lane put Nat.eqb Bits.vpsubq Bits.vpsrlq];
+ change (Z.of_nat (Z.to_nat 63)) with 63;
  rewrite ?C26,?C27,?C28,?C29,?C30;
- unfold X86.low64;rewrite !Z.land_ones,!Z.shiftr_div_pow2 by lia;
+ unfold Bits.w64;rewrite ?Z.land_ones,!Z.shiftr_div_pow2 by lia;
  change(2^52)with B;change(2^64)with W;
  repeat rewrite subtract_twice;
  cbv [select diff borrow_at borrow modulus_digit];

@@ -49,3 +49,6 @@ Proof.
    apply Z.mod_unique with (q:=1); [left; lia|ring].
  - assert (borrow=1) as -> by lia. symmetry; apply Z.mod_small; lia.
 Qed.
+
+(* Qword i of a little-endian integer. *)
+Definition qword_chunk x i := (x/2^(64*Z.of_nat i)) mod 2^64.

@@ -13,7 +13,6 @@ and can be checked independently of the machine model.
 | [SignedRadix16.v](SignedRadix16.v) | Reconstructs a canonical scalar from 64 signed digits in `[-8,7]` after adding the radix-16 bias. |
 | [Edwards.v](Edwards.v) | The coordinate formulas for doubling, cached addition, and the ladder step. |
 | [Torsion.v](Torsion.v) | The determinant, mixed-subtraction numerators, and four field zero tests for one lane of the ZIP-215 equation check. |
-| [SmallOrderFilter.v](SmallOrderFilter.v) | Every exact small-order root passes the 64-bit rejection filter for bounded projective X and Y. |
 | [PrimeField.v](group/PrimeField.v), [Affine.v](group/Affine.v) | The prime field and the affine Edwards group law. |
 | [SignedMultiple.v](group/SignedMultiple.v) | Integer scalar multiplication, addition of signed coefficients, and scaling a signed multiple. |
 | [Representation.v](group/Representation.v) | How XYZ, extended, and cached coordinates represent group elements. |
@@ -44,3 +43,5 @@ representations, `torsion_shortcut_iff` proves that
 different scales. If the determinant vanishes in every lane, each lane
 therefore satisfies the ZIP-215 equation. The linked assembly certificate
 connects both branch outcomes to the returned mask. [Shortcut theorem](group/Cofactor.v) · [Assembly theorem](../crate/torsion/README.md)
+
+[PointAdmission.v](group/PointAdmission.v) proves that screening the unsigned encoded y coordinate gives exactly canonical compression and non-small order for every decodable point. [PointWords.v](group/PointWords.v) proves the equivalent screen on four little-endian qwords.

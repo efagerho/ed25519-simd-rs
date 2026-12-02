@@ -20,7 +20,6 @@ mod ladder;
 mod ladder_step;
 mod point;
 mod prepare_chunk;
-mod recompress;
 mod torsion;
 
 const BASEPOINT_COMPRESSED: [u8; POINT_ENCODING_LEN] =
@@ -560,29 +559,4 @@ fn wide_multiscalar_matches_nontrivial_basepoint_relation() {
     let combined = mul_s_base_minus_k_public::<true>(&BASEPOINT_TABLE, &prepared);
     // 2B - 1B = B exercises both signed-digit inputs and both tables.
     assert_eq!(combined.compress(), [BASEPOINT_COMPRESSED; LANES]);
-}
-
-#[test]
-fn dalek_key_filter_preserves_eligibility_for_every_lane_mask() {
-    unsafe extern "C" {
-        fn ed25519_simd_dalek_filter_keys(tables: *const *const CachedPoint, valid: *mut bool);
-    }
-    let regular = decode_public_key_table(&BASEPOINT_COMPRESSED).unwrap();
-    // y=0 represents an order-four point, so [8]A is the identity.
-    let small = decode_public_key_table(&[0; 32]).unwrap();
-    for mask in 0..=u8::MAX {
-        let entries: [_; LANES] = core::array::from_fn(|j| {
-            if mask & (1 << j) != 0 {
-                small.entries_ptr()
-            } else {
-                regular.entries_ptr()
-            }
-        });
-        for initial in [0xff_u8, 0xa5] {
-            let mut valid = mask_to_lanes(initial);
-            // SAFETY: all eight tables have an initialized [8]A entry.
-            unsafe { ed25519_simd_dalek_filter_keys(entries.as_ptr(), valid.as_mut_ptr()) };
-            assert_eq!(valid, mask_to_lanes(initial & !mask));
-        }
-    }
 }

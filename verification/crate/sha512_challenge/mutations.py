@@ -17,12 +17,16 @@ def run(binary, audit, work):
     # Anchor each text edit to an actual instruction in this image. The first
     # occurrence suffices for instructions repeated across the unrolled body.
     edits = [
+        ("immediate return", 0, "55 48 89 e5", 0),
         ("smaller stack frame", 0, "48 81 ec c0 02 00 00", 3),
         ("wrong rotation", 0, "62 b1 b5 40 72 c4 0e", 6),
         ("wrong choice truth table", 0, "62 23 d5 40 25 e6 ca", 6),
         ("swapped transpose selection", 0, "62 13 bd 40 43 c2 88", 6),
         ("different K-loop branch target", 0, "49 39 d2 0f 85", 5),
+        ("reversed full-row branch", 0, "c5 f8 98 c9 75", 4),
+        ("reversed exhausted-row branch", 0, "4c 29 c1 72", 3),
         ("different masked tail load", 0, "62 11 7f ca 6f 04 02", 3),
+        ("reversed final-block branch", 0, "c5 f8 98 ed 74", 4),
         ("different final store mask", 0, "62 61 fe 4c 7f 07", 3),
         ("wrong shuffle-mask byte", 1, "07 06 05 04", 0),
         ("wrong padding threshold", 1, "50 00 00 00 00 00 00 00", 0),
@@ -37,7 +41,8 @@ def run(binary, audit, work):
         with mutant.open("r+b") as dest:
             start = load_offset(dest, address, len(data), readonly_data=bool(index))
             dest.seek(start + offset)
-            dest.write(bytes([data[offset] ^ 1]))
+            value = 0xC3 if label == "immediate return" else data[offset] ^ 1
+            dest.write(bytes([value]))
         damaged = extract(mutant)
         for name, (_, pc, raw) in zip(("Code", "Literals"), damaged):
             write_input(work / (name + ".v"), pc, raw)
@@ -55,10 +60,22 @@ Qed.
         for name in ("Code", "Literals", "Counterexample"):
             subprocess.run(["coqc", *flags(audit), "-Q", ".", "Mutations", name + ".v"],
                            cwd=work, check=True)
-        if label == "wrong rotation":
-            shutil.copyfile(HERE / "coq/RotationMutant.v", work / "RotationMutant.v")
-            subprocess.run(["coqc", *flags(audit), "-Q", ".", "Mutations", "RotationMutant.v"],
+        witness = {"immediate return": "EarlyReturnMutant", "wrong rotation": "RotationMutant", "reversed exhausted-row branch": "BorrowMutant",
+                   "reversed final-block branch": "LoopMutant", "reversed full-row branch": "FullRowMutant", "swapped transpose selection": "TransposeMutant",
+                   "different final store mask": "PublishMutant"}.get(label)
+        fixture = None
+        if witness in ("BorrowMutant", "FullRowMutant", "LoopMutant"):
+            fixture = "RowFixture.v"
+        elif witness in ("TransposeMutant", "PublishMutant", "EarlyReturnMutant"):
+            fixture = "ShaImage.v"
+        if fixture:
+            shutil.copyfile(HERE / "coq" / fixture, work / fixture)
+            subprocess.run(["coqc", *flags(audit), "-Q", ".", "Mutations", fixture],
                            cwd=work, check=True)
+        if witness:
+            filename = witness + ".v"
+            shutil.copyfile(HERE / "coq" / filename, work / filename)
+            subprocess.run(["coqc", *flags(audit), "-Q", ".", "Mutations", filename], cwd=work, check=True)
         print(f"Proved the public contract false for {label}", flush=True)
 
 

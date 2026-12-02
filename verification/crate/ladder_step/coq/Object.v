@@ -1,32 +1,32 @@
+(* The public ladder-step theorem: the wrapper's checked run and the
+   composition of the five callee specifications into the ladder formula
+   and its group meaning. *)
 From Coq Require Import List ZArith Lia.
+From Machine.core Require Import Bits State.
+From Machine.core.theory Require Import Basics Program.
+From Machine Require Import sym.regions.FlatMemory sym.regions.RegionCore.
+From Ed25519Simd Require Import Wide51 PointResults.
+From Curve25519 Require Import Edwards.
 From Curve25519.group Require Import Representation.
-From Machine Require Import memory.FlatMemory execution.LinkedCalls abi.CallHistory.
-From Ed25519Simd.LadderStep Require Import LinkedBytes Callees Schedule Audit Calls Execution.
+From Ed25519Simd.CachedAdd Require Import CachedAddABI.
+From Ed25519Simd.LadderStep Require Import LinkedBytes Callees Audit.
+From Ed25519Simd.LadderStep Require Import Wrapper.
+Local Open Scope Z_scope.
 
 Theorem assembled_ladder_step_correct : ladder_contract.
 Proof.
- constructor.
- - vm_compute; reflexivity.
- - exact double_binding.
- - exact add_binding.
- - exact linked_regions_separate.
- - intros slide scratch pad point cache full s Place W SP Pt Cache Mode B Odd Base Even.
-   destruct (execute _ _ _ _ _ _ _ Place W SP Pt Cache Mode B Odd Base Even)
-     as [out [_ [Run [Stack [Saved [Frame [Bounds [Values T]]]]]]]].
-   pose proof(CallHistory.project _ _ (fun a e r f (H:checked_call slide scratch pad point a e r f)=>proj1 H)
-     _ _ _ _ _ _ Run) as Plain.
-   cbv zeta; exists out; rewrite SP; constructor.
-   + exact Plain.
-   + intros ip other Other; eapply runs_unique; [apply dispatch_unique|exact Other|exact Plain].
-     assert (double4_pc<>cached_pc) by (vm_compute;discriminate);lia.
-   + now rewrite SP.
-   + exact Saved.
-   + exact Frame.
-   + exact Bounds.
-   + exact Values.
-   + exact T.
-   + intros j P O Bp E Lane Repr OddCache BaseCache EvenCache.
-     eapply represents_equivalent; [exact (Values j Lane)|].
-     now apply ladder_represents.
+ intros slide sc pad full s pt cache Place Code PC SP Flag Bound Odd Base Even.
+ destruct (wrapper slide sc pad pt cache full Place s Code PC SP eq_refl eq_refl Flag)
+   as (k & t & Run & Ret & w1 & w2 & w3 & w4 & D1 & A2 & D3 & A4 & A5).
+ exists k,t;split;[exact Run|split;[exact Ret|]].
+ assert (V:has_value (words s pt) (fun j=>point_values (words s pt) j)) by (intros j J c C;reflexivity).
+ destruct (double_values false _ _ _ V Bound D1) as [B1 V1].
+ destruct (add_values false false false _ _ _ _ V1 (handoff_bounds _ _ B1) Odd A2) as [B2 V2].
+ destruct (double_values false _ _ _ V2 (strict_loose _ B2) D3) as [B3 V3].
+ destruct (add_values false true true _ _ _ _ V3 (handoff_bounds _ _ B3) Base A4) as [B4 V4].
+ destruct (add_values false full false _ _ _ _ V4 (handoff_bounds _ _ B4) Even A5) as [B5 V5].
+ split;[exact B5|split;[exact V5|split;[exact (proj1 A5)|]]].
+ intros j P O Bp E Lane Repr OddCache BaseCache EvenCache.
+ eapply represents_equivalent;[exact (V5 j Lane)|].
+ now apply ladder_represents.
 Qed.
-Print Assumptions assembled_ladder_step_correct.

@@ -1,24 +1,17 @@
-//! Acceptance tests against solana-ed25519's ZIP-215 and Dalek verifiers.
+//! Acceptance tests against independent point screening and solana-ed25519’s cofactored equation.
 
 mod support;
 
 use curve25519::ed_sigs::VerificationKeyBytes;
-use ed25519_simd::{
-    DalekVerifier, PUBLIC_KEY_LEN, RuntimeVerifier, SIGNATURE_LEN, VerifyInput, VerifyPolicy,
-    Zip215Verifier,
-};
+use ed25519_simd::{Verifier, VerifyInput};
 use rand::{RngCore, SeedableRng, rngs::StdRng};
-use support::{
-    Case, hex_array, signing_key_from_index, solana_ed25519_verify_dalek,
-    solana_ed25519_verify_zebra, verify,
-};
+use support::{Case, hex_array, signing_key_from_index, simd0376_reference, verify};
 
 /// Stresses the SIMD distinct-key decode/table path against solana-ed25519.
 #[test]
 fn distinct_key_decode_build_stress() {
     let mut rng = StdRng::seed_from_u64(0x5151_5151_5151_5151);
-    let mut zip = Zip215Verifier::new();
-    let mut dalek = DalekVerifier::new();
+    let mut verifier = Verifier::new();
 
     for _ in 0..400 {
         let len = (rng.next_u64() % 257) as usize;
@@ -45,20 +38,12 @@ fn distinct_key_decode_build_stress() {
         let inputs: Vec<VerifyInput<'_>> = cases.iter().map(|c| c.input()).collect();
 
         let mut out = vec![false; 8];
-        zip.verify_batch(&inputs, &mut out);
+        verifier.verify_batch(&inputs, &mut out);
         for (i, input) in inputs.iter().enumerate() {
             assert_eq!(
                 out[i],
-                solana_ed25519_verify_zebra(input.public_key, input.signature, input.message),
+                simd0376_reference(input.public_key, input.signature, input.message),
                 "zip215 stress lane {i}"
-            );
-        }
-        dalek.verify_batch(&inputs, &mut out);
-        for (i, input) in inputs.iter().enumerate() {
-            assert_eq!(
-                out[i],
-                solana_ed25519_verify_dalek(input.public_key, input.signature, input.message),
-                "dalek stress lane {i}"
             );
         }
     }
@@ -66,74 +51,56 @@ fn distinct_key_decode_build_stress() {
 
 #[test]
 fn repeated_and_distinct_key_batches_match_solana_ed25519() {
-    for policy in [VerifyPolicy::Zip215, VerifyPolicy::Dalek] {
-        for &size in &[8usize, 9, 16, 24, 31, 32] {
-            for trial in 0..6u64 {
-                let mut rng = StdRng::seed_from_u64(
-                    0xba7c_0000 + policy as u64 * 0x100_0000 + trial * 911 + size as u64,
-                );
-                let uniform_key = trial % 2 == 0;
-                let len = (rng.next_u64() % 200) as usize;
-                let shared_key = rng.next_u64();
+    for &size in &[8usize, 9, 16, 24, 31, 32] {
+        for trial in 0..6u64 {
+            let mut rng = StdRng::seed_from_u64(0xba7c_0000 + trial * 911 + size as u64);
+            let uniform_key = trial % 2 == 0;
+            let len = (rng.next_u64() % 200) as usize;
+            let shared_key = rng.next_u64();
 
-                let mut cases = Vec::with_capacity(size);
-                for lane in 0..size {
-                    let mut message = vec![0u8; len];
-                    rng.fill_bytes(&mut message);
-                    let key_index = if uniform_key {
-                        shared_key
-                    } else {
-                        rng.next_u64()
-                    };
-                    let signing_key = signing_key_from_index(key_index);
-                    let public_key = <[u8; 32]>::from(VerificationKeyBytes::from(&signing_key));
-                    let mut signature = signing_key.sign(&message).to_bytes();
-                    match rng.next_u64() % 8 {
-                        0 => {
-                            let byte = (rng.next_u64() % 64) as usize;
-                            signature[byte] ^= 1 << (rng.next_u64() % 8);
-                        }
-                        1 if policy == VerifyPolicy::Dalek => {
-                            signature[..32].copy_from_slice(&[0u8; 32]);
-                        }
-                        2 if policy == VerifyPolicy::Dalek && lane == 0 => {
-                            signature[..32].fill(0);
-                            signature[0] = 1;
-                        }
-                        _ => {}
+            let mut cases = Vec::with_capacity(size);
+            for lane in 0..size {
+                let mut message = vec![0u8; len];
+                rng.fill_bytes(&mut message);
+                let key_index = if uniform_key {
+                    shared_key
+                } else {
+                    rng.next_u64()
+                };
+                let signing_key = signing_key_from_index(key_index);
+                let public_key = <[u8; 32]>::from(VerificationKeyBytes::from(&signing_key));
+                let mut signature = signing_key.sign(&message).to_bytes();
+                match rng.next_u64() % 8 {
+                    0 => {
+                        let byte = (rng.next_u64() % 64) as usize;
+                        signature[byte] ^= 1 << (rng.next_u64() % 8);
                     }
-                    cases.push(Case {
-                        public_key,
-                        signature,
-                        message,
-                    });
+                    1 => {
+                        signature[..32].copy_from_slice(&[0u8; 32]);
+                    }
+                    2 if lane == 0 => {
+                        signature[..32].fill(0);
+                        signature[0] = 1;
+                    }
+                    _ => {}
                 }
-
-                let inputs: Vec<VerifyInput<'_>> = cases.iter().map(Case::input).collect();
-                let expected: Vec<bool> = inputs
-                    .iter()
-                    .map(|input| match policy {
-                        VerifyPolicy::Zip215 => solana_ed25519_verify_zebra(
-                            input.public_key,
-                            input.signature,
-                            input.message,
-                        ),
-                        VerifyPolicy::Dalek => solana_ed25519_verify_dalek(
-                            input.public_key,
-                            input.signature,
-                            input.message,
-                        ),
-                    })
-                    .collect();
-
-                let mut verifier = RuntimeVerifier::with_policy(policy);
-                let mut out = vec![false; inputs.len()];
-                verifier.verify_batch(&inputs, &mut out);
-                assert_eq!(
-                    out, expected,
-                    "{policy:?}, size={size}, uniform_key={uniform_key}"
-                );
+                cases.push(Case {
+                    public_key,
+                    signature,
+                    message,
+                });
             }
+
+            let inputs: Vec<VerifyInput<'_>> = cases.iter().map(Case::input).collect();
+            let expected: Vec<bool> = inputs
+                .iter()
+                .map(|input| simd0376_reference(input.public_key, input.signature, input.message))
+                .collect();
+
+            let mut verifier = Verifier::new();
+            let mut out = vec![false; inputs.len()];
+            verifier.verify_batch(&inputs, &mut out);
+            assert_eq!(out, expected, "size={size}, uniform_key={uniform_key}");
         }
     }
 }
@@ -141,63 +108,54 @@ fn repeated_and_distinct_key_batches_match_solana_ed25519() {
 /// Exercises per-lane validity masking across keys, `R`, and `s`.
 #[test]
 fn per_lane_masking_matches_solana_ed25519_under_heavy_garbage() {
-    use ed25519_simd::VerifyPolicy::{Dalek, Zip215};
+    for &size in &[1usize, 8, 9, 16, 17, 32, 33, 64] {
+        for trial in 0..8u64 {
+            let mut rng = StdRng::seed_from_u64(0x6a11_0000 + trial * 1009 + size as u64 * 7);
+            let len = (rng.next_u64() % 96) as usize;
 
-    for &policy in &[Zip215, Dalek] {
-        for &size in &[1usize, 8, 9, 16, 17, 32, 33, 64] {
-            for trial in 0..8u64 {
-                let mut rng = StdRng::seed_from_u64(
-                    0x6a11_0000 + trial * 1009 + size as u64 * 7 + policy as u64,
-                );
-                let len = (rng.next_u64() % 96) as usize;
+            let mut cases: Vec<Case> = Vec::with_capacity(size);
+            for _ in 0..size {
+                let mut message = vec![0u8; len];
+                rng.fill_bytes(&mut message);
+                let signing_key = signing_key_from_index(rng.next_u64());
+                let mut public_key = <[u8; 32]>::from(VerificationKeyBytes::from(&signing_key));
+                let mut signature = signing_key.sign(&message).to_bytes();
 
-                let mut cases: Vec<Case> = Vec::with_capacity(size);
-                for _ in 0..size {
-                    let mut message = vec![0u8; len];
-                    rng.fill_bytes(&mut message);
-                    let signing_key = signing_key_from_index(rng.next_u64());
-                    let mut public_key = <[u8; 32]>::from(VerificationKeyBytes::from(&signing_key));
-                    let mut signature = signing_key.sign(&message).to_bytes();
-
-                    match rng.next_u64() % 10 {
-                        0 => rng.fill_bytes(&mut public_key),
-                        1 => public_key = [0u8; 32],
-                        2 => rng.fill_bytes(&mut signature[..32]),
-                        3 => signature[..32].copy_from_slice(&[0xff; 32]),
-                        4 => rng.fill_bytes(&mut signature[32..]),
-                        5 => signature[32..].copy_from_slice(&[0xff; 32]),
-                        6 => signature = [0u8; 64],
-                        7 => {
-                            let b = (rng.next_u64() % 64) as usize;
-                            signature[b] ^= 1 << (rng.next_u64() % 8);
-                        }
-                        _ => {}
+                match rng.next_u64() % 10 {
+                    0 => rng.fill_bytes(&mut public_key),
+                    1 => public_key = [0u8; 32],
+                    2 => rng.fill_bytes(&mut signature[..32]),
+                    3 => signature[..32].copy_from_slice(&[0xff; 32]),
+                    4 => rng.fill_bytes(&mut signature[32..]),
+                    5 => signature[32..].copy_from_slice(&[0xff; 32]),
+                    6 => signature = [0u8; 64],
+                    7 => {
+                        let b = (rng.next_u64() % 64) as usize;
+                        signature[b] ^= 1 << (rng.next_u64() % 8);
                     }
-                    cases.push(Case {
-                        public_key,
-                        signature,
-                        message,
-                    });
+                    _ => {}
                 }
+                cases.push(Case {
+                    public_key,
+                    signature,
+                    message,
+                });
+            }
 
-                let inputs: Vec<VerifyInput<'_>> = cases.iter().map(|c| c.input()).collect();
-                let solana_ed25519: Vec<bool> = inputs
-                    .iter()
-                    .map(|i| match policy {
-                        Zip215 => solana_ed25519_verify_zebra(i.public_key, i.signature, i.message),
-                        Dalek => solana_ed25519_verify_dalek(i.public_key, i.signature, i.message),
-                    })
-                    .collect();
+            let inputs: Vec<VerifyInput<'_>> = cases.iter().map(|c| c.input()).collect();
+            let solana_ed25519: Vec<bool> = inputs
+                .iter()
+                .map(|i| simd0376_reference(i.public_key, i.signature, i.message))
+                .collect();
 
-                let mut verifier = RuntimeVerifier::with_policy(policy);
-                let mut out = vec![false; inputs.len()];
-                verifier.verify_batch(&inputs, &mut out);
-                for idx in 0..inputs.len() {
-                    assert_eq!(
-                        out[idx], solana_ed25519[idx],
-                        "lane {idx} (policy={policy:?}, size={size}, trial={trial}) disagrees"
-                    );
-                }
+            let mut verifier = Verifier::new();
+            let mut out = vec![false; inputs.len()];
+            verifier.verify_batch(&inputs, &mut out);
+            for idx in 0..inputs.len() {
+                assert_eq!(
+                    out[idx], solana_ed25519[idx],
+                    "lane {idx} (size={size}, trial={trial}) disagrees"
+                );
             }
         }
     }
@@ -205,8 +163,6 @@ fn per_lane_masking_matches_solana_ed25519_under_heavy_garbage() {
 
 #[test]
 fn edge_case_grid_matches_solana_ed25519() {
-    use ed25519_simd::VerifyPolicy::{Dalek, Zip215};
-
     let points: [(&str, [u8; 32]); 18] = [
         (
             "id_canon",
@@ -299,13 +255,6 @@ fn edge_case_grid_matches_solana_ed25519() {
     ];
     let message: &[u8] = b"taming the many eddsas";
 
-    /// Signature of a reference verifier used as a policy oracle.
-    type Oracle = fn([u8; PUBLIC_KEY_LEN], [u8; SIGNATURE_LEN], &[u8]) -> bool;
-    let policies: [(VerifyPolicy, Oracle); 2] = [
-        (Zip215, solana_ed25519_verify_zebra),
-        (Dalek, solana_ed25519_verify_dalek),
-    ];
-
     for (a_name, a) in &points {
         for (r_name, r) in &points {
             for (s_name, s) in &scalars {
@@ -319,14 +268,12 @@ fn edge_case_grid_matches_solana_ed25519() {
                     message,
                 };
 
-                for (policy, oracle) in policies {
-                    let expected = oracle(*a, sig, message);
-                    assert_eq!(
-                        verify(policy, input),
-                        expected,
-                        "A={a_name}, R={r_name}, S={s_name}, {policy:?}"
-                    );
-                }
+                let expected = simd0376_reference(*a, sig, message);
+                assert_eq!(
+                    verify(input),
+                    expected,
+                    "A={a_name}, R={r_name}, S={s_name}"
+                );
             }
         }
     }

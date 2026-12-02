@@ -1,5 +1,7 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls execution.WordBounds execution.WordSemantics memory.FlatMemory.
+From Machine.core Require Bits State.
+From Machine.core.theory Require Basics.
+From Machine Require Import sym.regions.WordBounds sym.regions.FlatMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Return.
 From Ed25519Simd.VerifyBatch Require CallerSpills Prologue IndexStores ChunkRows.
 Local Open Scope Z_scope.
@@ -11,7 +13,6 @@ Class t := { first:nat; before:bytes }.
 Definition initial:t:={| first:=0; before:=fun _=>0 |}.
 #[global] Existing Instance initial | 100.
 Definition at_memory i m:t:={| first:=i; before:=m |}.
-Definition at_row i:=at_memory i (fun _=>0).
 
 Section Window.
 Context `{w:t}.
@@ -24,7 +25,7 @@ Definition protected e x:=match first with O=>stack_slot e x | S _=>stack_slot e
 Definition expected e x:=match first with O=>Return.saved_memory e x | S _=>
  if ((sp e-40<=?x)&&(x<?sp e))%bool then Return.saved_memory e x else before x end.
 Definition saved e (m:bytes):=forall x,protected e x -> m x=expected e x.
-Definition saved_caller e s:=saved e (mem s) /\ regs s 5%nat=regs e 5%nat.
+Definition saved_caller e s:=saved e (State.byte s) /\ State.reg s State.RBP=State.reg e State.RBP.
 
 Lemma cases e x:protected e x -> stack_slot e x \/ earlier e x.
 Proof. unfold protected;destruct first;auto. Qed.
@@ -69,10 +70,10 @@ Qed.
 Definition remaining e:=match first with O=>Scatter.count e | S _=>(Scatter.count e-first)%nat end.
 Definition row e j:=ChunkRows.lane first (remaining e) j.
 Definition active e:=Nat.min (remaining e) 8.
-Definition next_count e:=match first with O=>Prologue.rows_left(regs e 6%nat)
+Definition next_count e:=match first with O=>Prologue.rows_left(State.reg e State.RSI)
  | S _=>Z.of_nat(remaining e-8) end.
-Definition next_descriptor e v:=(8<remaining e)%nat -> v=word(regs e 7%nat+(40*Z.of_nat first+320)).
-Definition index e j:=descriptor (mem e) (regs e 7%nat) (row e j) 32.
+Definition next_descriptor e v:=(8<remaining e)%nat -> v=Bits.w64(State.reg e State.RDI+(40*Z.of_nat first+320)).
+Definition index e j:=descriptor (State.byte e) (State.reg e State.RDI) (row e j) 32.
 Definition metadata e:=IndexStores.metadata (Rows.frame e) (Z.of_nat(active e)) (index e).
 
 Lemma rest e:remaining e=(Scatter.count e-first)%nat.
@@ -81,15 +82,13 @@ Lemma live_row e j:(0<remaining e)%nat -> (row e j<Scatter.count e)%nat.
 Proof. unfold row,ChunkRows.lane;rewrite rest;lia. Qed.
 Lemma own_row e j:(j<remaining e)%nat -> row e j=(first+j)%nat.
 Proof. unfold row,ChunkRows.lane;intros;rewrite Nat.min_l by lia;reflexivity. Qed.
-Lemma relative_range e j:(0<remaining e)%nat -> (j<8)%nat ->
- (first<=row e j<first+active e)%nat.
-Proof. unfold row,ChunkRows.lane,active;lia. Qed.
 Lemma total e:(0<remaining e)%nat -> (first+remaining e=Scatter.count e)%nat.
 Proof. rewrite rest;lia. Qed.
-Lemma live_count e:well_formed e -> next_count e=Z.of_nat(remaining e-8).
+Lemma live_count e:next_count e=Z.of_nat(remaining e-8).
 Proof.
- intros [W _];unfold next_count,remaining;destruct first;[|reflexivity].
- unfold Prologue.rows_left,Scatter.count;specialize(W 6%nat);rewrite (word_fits _ W).
- destruct(Z.ltb_spec (regs e 6%nat) 8);[lia|];rewrite word_fits by (unfold word64 in *;lia);lia.
+ unfold next_count,remaining;destruct first;[|reflexivity].
+ unfold Prologue.rows_left,Scatter.count;pose proof (Return.reg_range e State.RSI) as W.
+ rewrite (Basics.w64_small (State.reg e State.RSI)) by exact W.
+ destruct(Z.ltb_spec (State.reg e State.RSI) 8);[lia|];rewrite Basics.w64_small by lia;lia.
 Qed.
 End Window.

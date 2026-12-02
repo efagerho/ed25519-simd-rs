@@ -31,6 +31,13 @@ Object.assembled_symbol_correct : Audit.pow2_contract ObjectBytes.symbol_bytes
    `valid_placement`. The return advances RSP by eight and preserves the SysV
    saved registers. [Permissions and write footprint](coq/Pow2Memory.v) · [Entry layout](coq/Pow2ABI.v)
 
+The public theorem's `core_return` field runs from the ABI entry through
+RET under `Access.run`. The fetch permission covers the linked exponentiation symbol. Data reads are confined to its two 320-byte inputs, 640-byte output, and 1,944-byte stack mapping including the return word. It reads the inputs from entry memory and checks
+the output in returned memory. The store policy covers the output and the
+private stack frame at every instruction. RIP returns to the original
+stack word, RSP advances by eight, and the SysV saved registers retain
+their entry values. [Core contract](coq/Audit.v) · [Execution proof](../../machine/sym/regions/RegionRun.v)
+
 Apply the [crate audit procedure](../README.md#what-to-audit) to this symbol.
 The [instruction notes](machine-semantics.md) illustrate the shared model on
 this implementation.
@@ -87,7 +94,7 @@ To inspect the instructions, open `pow2-audit/Pow2/Program.v` next to
 The assembly listing includes the instruction bytes, and each mnemonic in
 `Program.v` is Coq notation for a typed instruction. To compare with the
 linked bytes, disassemble the same ELF.
-[Intel notation](../../machine/isa/IntelSyntax.v)
+[Intel notation](../../machine/sym/assembly/IntelSyntax.v)
 
 ```bash
 objdump -d -M intel --disassemble=ed25519_simd_pow2_ifma "$elf"

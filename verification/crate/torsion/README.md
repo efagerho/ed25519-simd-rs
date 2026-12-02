@@ -23,17 +23,14 @@ early return and batches in which only some lanes pass. [Public contract and lan
    `X_P Y_R − Y_P X_R` to zero in every lane. If all eight comparisons pass,
    the full test's X numerator vanishes in every lane. Any other comparison
    mask runs the full check for all eight lanes. [Equations](../../curve25519/Torsion.v) · [Group proof](../../curve25519/group/Cofactor.v)
-3. Follow `run_correct` into the mask-dependent machine. It starts at byte
-   zero of the linked symbol, permits 20 readable vector rows per argument,
-   and checks all four incoming SysV alignments with 1,032 bytes of private
-   stack. Both paths return through the incoming caller slot after restoring
-   RBP. Reads of RIP-relative constants come from the certified image.
-   The functional theorem uses read-only input qwords and a tagged stack.
-   The native return theorem reads both operands from the caller’s byte memory.
-   It derives the return PC, EAX, and final memory from the selected path and
-   proves that every store prefix preserves both inputs and the linked symbol.
-   [Native return](coq/Native.v) The model and its
-   remaining refinement obligations are documented centrally. [Shared trust boundary](../../README.md#shared-audit-surface) · [Machine](../../machine/execution/MaskTrace.v)
+3. Follow `core_return` from the first byte of the symbol through RET.
+   The read policy permits the symbol (including RIP-relative constants),
+   both 20-row point buffers, 1,032 bytes of private stack, and the caller’s
+   eight-byte return slot. The four incoming SysV alignments cover both
+   branch paths. RAX contains the result, RET consumes the caller’s return
+   word, and the other general registers are restored. Every instruction
+   fetch stays in the linked symbol and every store stays in the private stack.
+   [Native return](coq/Object.v) · [Walker](../../machine/sym/Walk.v) · [Soundness](../../machine/sym/WalkSound.v) · [Shared trust boundary](../../README.md#shared-audit-surface)
 4. Check the ELF identity, symbol extent and retained bytes. Coq checks
    every instruction encoding and every literal byte, including alignment
    padding. As a separate source check, the audit reassembles the source

@@ -3,11 +3,10 @@ mod support;
 use core::convert::TryInto;
 
 use curve25519::ed_sigs::VerificationKeyBytes;
-use ed25519_simd::{SIGNATURE_LEN, VerifyInput, VerifyPolicy};
+use ed25519_simd::{SIGNATURE_LEN, VerifyInput};
 use serde_json::Value;
 use support::{
-    Case, hex_array, hex_vec, signing_key_from_index, solana_ed25519_verify_dalek,
-    solana_ed25519_verify_zebra, verify, verify_batch,
+    Case, hex_array, hex_vec, signing_key_from_index, simd0376_reference, verify, verify_batch,
 };
 
 const L_BYTES: [u8; 32] = [
@@ -29,26 +28,16 @@ fn mixed_batch_fillers() -> Vec<Case> {
         .collect()
 }
 
-fn assert_vector_paths(
-    name: &str,
-    policy: VerifyPolicy,
-    input: VerifyInput<'_>,
-    expected: bool,
-    fillers: &[Case],
-) {
-    assert_eq!(verify(policy, input), expected, "{name}, single {policy:?}");
+fn assert_vector_paths(name: &str, input: VerifyInput<'_>, expected: bool, fillers: &[Case]) {
+    assert_eq!(verify(input), expected, "{name}, single");
 
     let mut inputs = vec![input];
     inputs.extend(fillers.iter().map(Case::input));
-    assert_eq!(
-        verify_batch(policy, &inputs)[0],
-        expected,
-        "{name}, mixed batch {policy:?}"
-    );
+    assert_eq!(verify_batch(&inputs)[0], expected, "{name}, mixed batch");
 }
 
 #[test]
-fn wycheproof_fixed_length_vectors_match_both_policies() {
+fn wycheproof_fixed_length_vectors_match_simd0376() {
     let suite: Value =
         serde_json::from_str(include_str!("vectors/ed25519_wycheproof.json")).unwrap();
     let mut checked = 0usize;
@@ -71,17 +60,17 @@ fn wycheproof_fixed_length_vectors_match_both_policies() {
                 signature,
                 message: &message,
             };
-            let expected = match test["result"].as_str().unwrap() {
-                "valid" => true,
-                "invalid" => false,
-                other => panic!("unexpected Wycheproof result {other}"),
-            };
 
             let name = format!("Wycheproof tcId={} flags={:?}", test["tcId"], test["flags"]);
-            assert_vector_paths(&name, VerifyPolicy::Dalek, input, expected, &fillers);
 
-            let zip215_oracle = solana_ed25519_verify_zebra(public_key, signature, &message);
-            assert_vector_paths(&name, VerifyPolicy::Zip215, input, zip215_oracle, &fillers);
+            let reference = simd0376_reference(public_key, signature, &message);
+            let expected = match test["result"].as_str() {
+                Some("valid") => true,
+                Some("invalid") => false,
+                verdict => panic!("{name}, unexpected fixture verdict {verdict:?}"),
+            };
+            assert_eq!(reference, expected, "{name}, SIMD-0376 reference");
+            assert_vector_paths(&name, input, expected, &fillers);
             checked += 1;
         }
     }
@@ -91,18 +80,13 @@ fn wycheproof_fixed_length_vectors_match_both_policies() {
 }
 
 #[test]
-fn speccheck_vectors_match_zip215_and_dalek_policies() {
+fn speccheck_vectors_match_simd0376() {
     let cases: Value =
         serde_json::from_str(include_str!("vectors/ed25519_speccheck.json")).unwrap();
     let cases = cases.as_array().unwrap();
 
-    // Dalek rejects small/mixed-order cases accepted by ZIP-215; both reject
-    // noncanonical S. Cross-check solana-ed25519 to guard the fixture.
-    let zip215_expected = [
-        true, true, true, true, true, true, false, false, false, true, true, true,
-    ];
-    let dalek_expected = [
-        false, false, false, true, false, false, false, false, false, false, false, false,
+    let expected = [
+        false, false, false, true, true, true, false, false, false, false, false, false,
     ];
     let fillers = mixed_batch_fillers();
 
@@ -118,30 +102,12 @@ fn speccheck_vectors_match_zip215_and_dalek_policies() {
         };
 
         assert_eq!(
-            solana_ed25519_verify_zebra(public_key, signature, &message),
-            zip215_expected[idx],
-            "speccheck vector {idx} solana-ed25519 ZIP-215 fixture expectation mismatch"
-        );
-        assert_eq!(
-            solana_ed25519_verify_dalek(public_key, signature, &message),
-            dalek_expected[idx],
-            "speccheck vector {idx} solana-ed25519 Dalek fixture expectation mismatch"
+            simd0376_reference(public_key, signature, &message),
+            expected[idx],
+            "speccheck vector {idx} SIMD-0376 fixture expectation mismatch"
         );
         let name = format!("speccheck vector {idx}");
-        assert_vector_paths(
-            &name,
-            VerifyPolicy::Zip215,
-            input,
-            zip215_expected[idx],
-            &fillers,
-        );
-        assert_vector_paths(
-            &name,
-            VerifyPolicy::Dalek,
-            input,
-            dalek_expected[idx],
-            &fillers,
-        );
+        assert_vector_paths(&name, input, expected[idx], &fillers);
     }
 }
 
@@ -164,12 +130,7 @@ fn signatures_malleated_by_adding_group_order_are_rejected() {
     }
 
     for (idx, case) in cases.iter().enumerate() {
-        for policy in [VerifyPolicy::Zip215, VerifyPolicy::Dalek] {
-            assert!(
-                verify(policy, case.input()),
-                "{policy:?} rejected valid case {idx}"
-            );
-        }
+        assert!(verify(case.input()), "rejected valid case {idx}");
 
         let mut malleated = case.signature;
         add_group_order_to_s(&mut malleated);
@@ -179,12 +140,7 @@ fn signatures_malleated_by_adding_group_order_are_rejected() {
             message: &case.message,
         };
 
-        for policy in [VerifyPolicy::Zip215, VerifyPolicy::Dalek] {
-            assert!(
-                !verify(policy, input),
-                "{policy:?} accepted S+L malleated signature {idx}"
-            );
-        }
+        assert!(!verify(input), "accepted S+L malleated signature {idx}");
     }
 }
 

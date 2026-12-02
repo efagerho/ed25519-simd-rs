@@ -1,7 +1,7 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import execution.Blocks memory.MemoryTrace memory.FlatMemory execution.ExecutionProperties execution.WordBounds.
+From Machine Require Import sym.regions.Blocks sym.regions.MemoryTrace sym.regions.FlatMemory sym.regions.ExecutionProperties sym.regions.WordBounds.
 From Ed25519Simd.Scalar Require Import Program ScalarABI ScalarMemory Control.
-From Machine Require Import memory.MemoryCoverage memory.ByteExecution.
+From Machine Require Import sym.regions.MemoryCoverage sym.regions.ByteExecution.
 Import ListNotations. Open Scope Z_scope.
 Lemma placement_separates loc size : valid_placement loc size ->separated loc allowed_write mapped.
 Proof.
@@ -57,7 +57,7 @@ Proof.
 Qed.
 Theorem scalar_frame_correct size initial final :
  valid_scalar_entry initial ->returns scalar_program abi_layout initial final ->
- registers_preserved initial final /\memory_safe scalar_program size initial final /\
+ RegionResult.preserves_sysv initial final /\memory_safe scalar_program size initial final /\
  output_initialized scalar_program initial final.
 Proof.
  destruct initial as[c d];intros[[incoming Init]_]Returns;cbn [fst]in Init;subst c.
@@ -71,8 +71,8 @@ Proof.
  pose proof(control_checked incoming)as Control;rewrite P in Control;cbn [observe]in Control.
  injection Control as PC SP R3 R5 R12 R13 R14 R15 Ops.
  split.
- - unfold registers_preserved, SysV.preserves_sysv;cbn [fst];apply ext_in_map.
-   change(map(gpr last)saved_registers=map(gpr incoming)saved_registers);cbn;congruence.
+ - unfold RegionResult.preserves_sysv;cbn [fst];apply ext_in_map.
+   change(map(gpr last)SysV.sysv_saved=map(gpr incoming)SysV.sysv_saved);cbn;congruence.
  - split.
    + exists 100%nat,es;split;[exact R|];split;[exact W|];split;[exact B|];now apply trace_frame.
    + exists 100%nat,es;split;[exact R|];apply output_trace_covered;exact Ops.

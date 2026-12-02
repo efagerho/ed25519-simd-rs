@@ -11,10 +11,7 @@ from crate.post_hash.check_mutations import compile_module, mutate
 CASES = (
     ("omit candidate T", "candidate", "41 b9 01 00 00 00", "41 b9 00 00 00 00"),
     ("ignore input validity", "scatter", "41 20 c2", "41 08 c2"),
-    ("flush after seven chunks", "push", "83 f8 08", "83 f8 07"),
-    ("accept mismatched second chunk", "check_r", "41 21 c5", "41 09 c5"),
-    ("skip unresolved chunk", "flush", "42 80 3c 2c ff 74", "42 80 3c 2c ff 75"),
-    ("ignore decoder validity", "decoded", "44 21 e0", "44 09 e0"),
+    ("scatter to the metadata pointer", "decoded", "4c 89 f6", "4c 89 ee"),
 )
 
 
@@ -36,17 +33,6 @@ def check(elf, audit, work):
             compile_local(name)
         compile_local("Object", reject=True)
         print(f"Public ZIP-215 theorem rejected mutation: {description}", flush=True)
-
-    # A mutation of the grouped semantics can keep the bytes identical.
-    # The path proof must still reject giving an unchecked byte to scatter.
-    source = dest / "Schedule.v"
-    original = source.read_text()
-    before = "go (full i) false i pair stack writes"
-    assert original.count(before) == 1
-    source.write_text(original.replace(before, "go (negb (full i)) false i pair stack writes"))
-    compile_local("Schedule", reject=True)
-    print("Queue proof rejected inverted exact-match semantics", flush=True)
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -1,5 +1,5 @@
 From Coq Require Import List Bool ZArith Strings.String.
-From Machine Require Import execution.Blocks isa.IntelSyntax tests.model.Oracle.
+From Machine Require Import sym.regions.Blocks sym.assembly.IntelSyntax tests.model.Oracle.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -68,8 +68,8 @@ Definition aligned_report inputs := String.concat "|"%string
  (numbers (image aligned_probe) :: map (fun seed=>numbers (aligned_result seed)) inputs).
 
 Example immediate32_domain :
- valid_op aligned_probe(MovRaxImm32 0)=true /\
- valid_op aligned_probe(MovRaxImm32 2147483647)=true /\
- valid_op aligned_probe(MovRaxImm32 (-1))=false /\
- valid_op aligned_probe(MovRaxImm32 2147483648)=false.
+ valid_instr (MovRaxImm32 0)=true /\
+ valid_instr (MovRaxImm32 2147483647)=true /\
+ valid_instr (MovRaxImm32 (-1))=false /\
+ valid_instr (MovRaxImm32 2147483648)=false.
 Proof. vm_compute;repeat split;reflexivity. Qed.

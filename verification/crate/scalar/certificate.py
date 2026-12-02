@@ -9,7 +9,7 @@ from proof_build import certify_modules
 PROOF_MODULES = (
     "ScalarSpec", "ScalarMath", "Symbolic", "Product", "Unpack", "Reduction", "Montgomery",
     "Borrow", "Finish", "Calculate", "ScalarABI", "Lane", "Control", "Routing",
-    "ScalarMemory", "FrameProof", "ScalarBytes", "Logical", "Audit", "EntryTests",
+    "ScalarMemory", "FrameProof", "ScalarBytes", "Logical", "Audit", "Native", "EntryTests",
 )
 
 

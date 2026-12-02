@@ -1,5 +1,5 @@
 From Coq Require Import ZArith List Bool Lia FSets.FMapPositive.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
 From Curve25519.group Require Import Affine SignedMultiple Representation.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.KeyTable Require Import Pack Image Rows Advance.

@@ -1,6 +1,7 @@
 From Coq Require Import List ZArith Bool.
-From Machine Require Import isa.ProgramLayout.
-From Machine Require execution.Blocks.
+From Machine Require Import sym.assembly.ProgramLayout.
+From Machine Require sym.regions.Blocks.
+From Machine.core Require State Instr Encode Step.
 From Machine Require tests.Control tests.Mixed tests.Prologue tests.Aligned.
 Import ListNotations.
 Open Scope Z_scope.
@@ -8,43 +9,39 @@ Open Scope Z_scope.
 (* For coverage, distinguish opcode, encoded length, GPR and address base,
    displacement sign (including zero), and branch direction. ZMM indices and
    immediate values share a form. Vector fragments have their own row tests. *)
-Definition form := ((operation + exit) * nat)%type.
-Definition scalar_form op :=
-  match op with
-  | Mov32 r _ => Mov32 r 0
-  | MovAbsRax _ => MovAbsRax 0
-  | MovRaxImm32 _ => MovRaxImm32 0
-  | BroadcastRax _ => BroadcastRax 0
-  | AdjustRsp sub _ => AdjustRsp sub 0
-  | LeaR8Rsp d => LeaR8Rsp (Z.sgn d)
-  | Test32 r _ => Test32 r 0 | Cmp32Imm8 r _ => Cmp32Imm8 r 0
-  | DecEcx => DecEcx
-  | LoadZmm _ base d => LoadZmm 0 base (Z.sgn d)
-  | StoreZmm _ base d => StoreZmm 0 base (Z.sgn d)
-  | VectorCode id => VectorCode id
-  | ZeroUpper => ZeroUpper
-  | MovReg d s => MovReg d s
-  | AlignRsp64 => AlignRsp64
-  | LeaR8Rsi d => LeaR8Rsi (Z.sgn d)
+Definition form := (Instr.instr * nat)%type.
+Definition address_form n (a : Instr.addr) := match a with
+  | Instr.Mem base index d => Instr.Mem base index (Instr.Disp32 (Z.sgn (Step.disp_value n d)))
+  | Instr.RipRel d => Instr.RipRel (Z.sgn d) end.
+Definition normalize (i : Instr.instr) :=
+  match i with
+  | Instr.MOVri32 r _ => Instr.MOVri32 r 0
+  | Instr.MOVri64 r _ => Instr.MOVri64 r 0
+  | Instr.MOVrsi r _ => Instr.MOVrsi r 0
+  | Instr.VPBROADCASTQr _ r => Instr.VPBROADCASTQr 0 r
+  | Instr.ALUri op w r _ e => Instr.ALUri op w r 0 e
+  | Instr.LEA dst a => Instr.LEA dst (address_form 1 a)
+  | Instr.TESTri r _ => Instr.TESTri r 0
+  | Instr.VMOV aligned _ k zero (Instr.VMem a) => Instr.VMOV aligned 0 k zero (Instr.VMem (address_form 64 a))
+  | Instr.VMOVstore aligned a k _ => Instr.VMOVstore aligned (address_form 64 a) k 0
+  | Instr.CALL d => Instr.CALL (Z.sgn d)
+  | Instr.JMP short d => Instr.JMP short (Z.sgn d)
+  | Instr.JCC c short d => Instr.JCC c short (Z.sgn d)
+  | _ => i
   end.
 
-Definition op_forms p op : list form :=
+Definition instr_form (i : Instr.instr) : form := (normalize i, length (Encode.encode i)).
+Definition op_forms op : list form :=
   match op with
   | VectorCode _ => []
-  | _ => [(inl (scalar_form op), length (op_bytes p op))]
+  | Plain i => [instr_form i]
   end.
-Definition exit_forms e : list form :=
-  let f := match e with
-    | Next => Next | Ret => Ret | PushRbp => PushRbp | PopRbp => PopRbp
-    | CallRel32 d => CallRel32 (Z.sgn d)
-    | JneRel8 d => JneRel8 (Z.sgn d) | JeRel8 d => JeRel8 (Z.sgn d)
-    | JmpRel8 d => JmpRel8 (Z.sgn d) | JmpRel32 d => JmpRel32 (Z.sgn d)
-    end in
-  match e with Next => [] | _ => [(inr f, length (exit_bytes e))] end.
+Definition exit_forms (e : option Instr.instr) : list form :=
+  match e with Some i => [instr_form i] | None => [] end.
 
-Definition block_forms p b := flat_map (op_forms p) (body b) ++ exit_forms (terminator b).
+Definition block_forms (b : block) := flat_map op_forms (body b) ++ exit_forms (terminator b).
 Definition caller_forms p := flat_map (fun section =>
-  match section with Code b => block_forms p b | Padding _ => [] end) (sections p).
+  match section with Code b => block_forms b | Padding _ => [] end) (sections p).
 
 (* Count forms only in blocks reached and successfully executed by a probe
    on its default inputs. Stop collecting when control returns to its caller. *)
@@ -54,7 +51,7 @@ Fixpoint exercised fuel p l c : list form :=
       match lookup (sections p) pc with
       | Some b =>
           match Blocks.block_control p l b c with
-          | Some (next, _) => block_forms p b ++ exercised n p l next
+          | Some (next, _) => block_forms b ++ exercised n p l next
           | None => [] end
       | None => [] end
   | _, _ => []

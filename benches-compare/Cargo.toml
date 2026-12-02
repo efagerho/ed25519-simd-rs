@@ -12,7 +12,6 @@ ed25519-simd = { path = ".." }
 aws-lc-rs = "1.17"
 criterion = "0.8"
 curve25519 = { package = "solana-ed25519", version = "0.2.4" }
-ed25519-dalek = { version = "2.2", features = ["batch"] }
 openssl = "0.10"
 rand = "0.8"
 ring = "0.17"
@@ -23,13 +22,5 @@ name = "zip215_cold"
 harness = false
 
 [[bench]]
-name = "dalek_cold"
-harness = false
-
-[[bench]]
 name = "zip215_cold_self"
-harness = false
-
-[[bench]]
-name = "dalek_cold_self"
 harness = false

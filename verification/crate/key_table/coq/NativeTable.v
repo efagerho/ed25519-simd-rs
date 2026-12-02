@@ -1,5 +1,6 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls memory.ByteMemory.
+From Machine Require Import sym.regions.ByteMemory.
+From Machine.core.theory Require Basics.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Decode Require Decode.
@@ -39,19 +40,16 @@ Proof.
 Qed.
 
 Lemma cache_ext a b : (forall i,(i<20)%nat -> a i=b i) -> scalar_cache false a=scalar_cache false b.
-Proof.
- intro E;unfold scalar_cache,cache_from_fields;f_equal;try match goal with |-Some _=Some _=>f_equal end;
- apply Radix51.limbs_ext;intros;apply E;lia.
-Qed.
+Proof. apply (scalar_cache_ext _ _ false). Qed.
 
 Lemma preserve base w before after :
- preserved (fun x=>base<=x<base+21760) before after -> contents base w before -> contents base w after.
+ (forall x,base<=x<base+21760 -> after x=before x) -> contents base w before -> contents base w after.
 Proof.
  intros Keep [Center Rows].
  assert (Eq:forall d sign j i,0<=d<=8 -> (j<8)%nat -> (i<20)%nat ->
    stored base d sign after j i=stored base d sign before j i).
- { intros d sign j i D J I;unfold stored;apply preserved_read with (outside:=fun x=>base<=x<base+21760);
-    [exact Keep|intros b B;change (0<=b<8) in B;destruct sign;lia]. }
+ { intros d sign j i D J I;unfold stored,read_word;apply Basics.read_le_ext;intros b B;apply Keep.
+   change (0<=b<8) in B;destruct sign;lia. }
  split;[intros j i J I;rewrite Eq by lia;apply Center;assumption|].
  intros B d sign j D J;destruct(Rows B d sign j D J) as [Bound Rep].
  split;[intros i I;rewrite Eq by lia;apply Bound,I|].
@@ -59,10 +57,13 @@ Proof.
 Qed.
 
 (* The consumer indexes a lane-major array with the signed digit biased by 8. *)
-Theorem signed_entry base w m j d : contents base w m -> cache_bounds false w ->
- (j<8)%nat -> -8<=d<=8 -> let row i:=read_word m (slot base j d i) in
+Definition signed_value w j d (row:nat->Z) :=
  (forall i,(i<20)%nat -> 0<=row i<2^52) /\
  forall P,seed w j P -> represents_cache (scalar_cache false row) (scale d P).
+
+Theorem signed_entry base w m j d : contents base w m -> cache_bounds false w ->
+ (j<8)%nat -> -8<=d<=8 -> let row i:=read_word m (slot base j d i) in
+ signed_value w j d row.
 Proof.
  intros [Center Rows] Bound J D row.
  assert (Slot:forall k sign, d=(if sign:bool then k else -k) ->

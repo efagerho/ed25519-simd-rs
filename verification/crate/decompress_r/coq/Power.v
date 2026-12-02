@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From ProofArithmetic Require Export AdditionChain.
-From Machine Require Import isa.Instructions.
+From Machine Require Import sym.assembly.Instructions.
 From Curve25519 Require Import Field Radix51.
 From Curve25519.group Require Decompression.
 From Ed25519Simd.Decode Require Import Kernels.

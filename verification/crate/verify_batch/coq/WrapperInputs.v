@@ -1,7 +1,8 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import execution.LinkedCalls memory.FlatMemory memory.ByteMemory.
+From Machine.core Require State.
+From Machine Require Import sym.regions.FlatMemory sym.regions.ByteMemory.
 From Ed25519Simd.VerifyBatch Require Import Policy Rows Return.
-From Ed25519Simd.VerifyBatch Require CallerSpills TailCopy.
+From Ed25519Simd.VerifyBatch Require CallerSpills.
 From Ed25519Simd.VerifyBatch Require BatchWindow.
 Local Open Scope Z_scope.
 
@@ -14,7 +15,7 @@ Context `{iteration:BatchWindow.t}.
 Record layout e m:Prop:=Layout {
  tables:CallerSpills.table_arguments e m;
  message:forall kind j,(j<8)%nat -> read_word m (address e kind j)=
-  descriptor (mem e) (regs e 7%nat) (BatchWindow.row e j) (field kind)
+  descriptor (State.byte e) (State.reg e State.RDI) (BatchWindow.row e j) (field kind)
 }.
 Definition needed e x:=span (Rows.frame e+640) 128 x \/ span (Rows.frame e+936) 16 x.
 Lemma preserve e m m':preserved (needed e) m m' -> layout e m -> layout e m'.

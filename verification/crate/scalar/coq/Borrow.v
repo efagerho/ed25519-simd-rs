@@ -1,5 +1,5 @@
 From Coq Require Import List ZArith Lia Ring.
-From Machine Require Import isa.Instructions execution.WordBounds.
+From Machine Require Import sym.assembly.Instructions sym.regions.WordBounds.
 From Ed25519Simd.Scalar Require Import ScalarSpec ScalarMath.
 Import ListNotations. Open Scope Z_scope.
 Definition borrow d := (d mod W)/2^63.

@@ -12,7 +12,7 @@ CARRY_MODULES = (
 )
 PROOF_MODULES = (
     *CARRY_MODULES, "CachedAddMemory", "Calls", "Routing", "CachedAddSpec", "Arithmetic",
-    "Logical", "FrameProof", "CachedAddBytes", "ReadFootprint", "Audit", "EntryTests",
+    "Logical", "FrameProof", "CachedAddBytes", "ReadFootprint", "Audit", "Native", "EntryTests",
 )
 
 

@@ -29,12 +29,20 @@ Object.assembled_double4_correct : Audit.double4_contract ObjectBytes.symbol_byt
    saved RBP, the two private return slots, and all four permitted padding
    values. [Assembly](../../../src/wide/avx512ifma/double4.S) · [Shared point frame](../PointFrame.v) · [Entry witnesses](coq/EntryTests.v)
 
+The public theorem's `core_return` field runs from the ABI entry through
+RET under `Access.run`. The fetch permission covers the linked doubling symbol. Data reads are confined to the 1,280-byte point and the placed stack frame through the last byte of the caller’s return word. It reads the inputs from entry memory and checks
+the output in returned memory. The store policy covers the output and the
+private stack frame at every instruction. RIP returns to the original
+stack word, RSP advances by eight, and the SysV saved registers retain
+their entry values. [Core contract](coq/Audit.v) · [Execution proof](../../machine/sym/regions/RegionRun.v)
+
 Apply the [crate audit procedure](../README.md#what-to-audit) to this symbol.
 
 ## What the theorem guarantees
 
-RDI points to an exclusive, initialized, 64-byte-aligned `WidePoint` occupying
-1,280 bytes. X, Y, Z and T start at offsets 0, 320, 640 and 960. Each coordinate
+RDI points to an exclusive, initialized `WidePoint` occupying 1,280 bytes.
+The theorem does not require the point to be 64-byte aligned: the routine
+uses unaligned moves on it and aligns only its own frame. X, Y, Z and T start at offsets 0, 320, 640 and 960. Each coordinate
 has five vectors of eight little-endian qwords. Limb `i` of lane `j` has
 offset `64*i + 8*j` within its coordinate and weight `2^(51*i)`.
 

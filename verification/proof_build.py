@@ -12,7 +12,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 LIBRARIES = (("arithmetic", "ProofArithmetic"), ("machine", "Machine"),
              ("curve25519", "Curve25519"), ("crate", "Ed25519Simd"))
-SHARED_PROJECTS = ("arithmetic", "curve25519", "machine", "machine/symbolic", "crate")
+# The x86 core and symbolic certificates build independently of the arithmetic library.
+SHARED_PROJECTS = ("arithmetic", "curve25519", "machine/core", "machine/sym", "machine/tests",
+                   "arithmetic/x86", "crate")
 GROUP_PROJECTS = (*SHARED_PROJECTS, "curve25519/group")
 MASK_PROJECTS = (*GROUP_PROJECTS, "crate/field51")
 ED25519_FLAGS = ["-Q", "ed25519", "Ed25519"]
@@ -20,9 +22,9 @@ SHARED_ENV = "ED25519_SIMD_COQ_LIBRARIES"
 COMPONENTS = {"deferred_point": "Point", "sha512_challenge": "Sha512Challenge",
               "prepare_chunk": "PrepareChunk", "signature_scalar": "SignatureScalar", "pow2": "Pow2", "double4": "Double4", "cached_add": "CachedAdd",
               "scalar": "Scalar", "ladder_step": "LadderStep", "torsion": "Torsion",
-              "small_order": "SmallOrder", "radix16": "Radix16", "stage_round": "StageRound",
-              "full_ladder": "FullLadder", "decompress_r": "Decode", "dalek_recompress": "Dalek",
-              "zip215": "Zip215", "key_table": "KeyTable", "dalek_post_hash": "DalekPostHash"}
+              "radix16": "Radix16", "stage_round": "StageRound",
+              "full_ladder": "FullLadder", "decompress_r": "Decode",
+              "zip215": "Zip215", "key_table": "KeyTable"}
 
 
 # The release statement is independent of the theorem implementation in Object.v.
@@ -32,7 +34,6 @@ PUBLIC_THEOREMS = {
     "prepare_chunk": ("assembled_prepare_chunk_correct", "prepare_chunk_contract"),
     "signature_scalar": ("assembled_signature_scalar_correct", "signature_scalar_contract"),
     "key_table": ("assembled_key_table_correct", "key_table_contract"),
-    "dalek_post_hash": ("assembled_dalek_post_hash_correct", "dalek_post_hash_contract"),
     "zip215": ("assembled_zip215_correct", "zip215_contract"),
     "pow2": ("assembled_symbol_correct", "pow2_contract"),
     "double4": ("assembled_double4_correct", "double4_contract"),
@@ -41,16 +42,22 @@ PUBLIC_THEOREMS = {
     "stage_round": ("assembled_stage_round_correct", "stage_contract"),
     "radix16": ("assembled_digest_to_radix16_correct", "digest_contract"),
     "ladder_step": ("assembled_ladder_step_correct", "ladder_contract"),
+    "deferred_ladder_step": ("assembled_deferred_ladder_step_correct", "ladder_contract"),
     "full_ladder": ("assembled_full_ladder_correct", "full_ladder_contract"),
-    "small_order": ("assembled_small_order_correct", "small_order_contract"),
-    "dalek_recompress": ("assembled_dalek_recompress_correct", "recompress_contract"),
+    "deferred_full_ladder": ("assembled_deferred_full_ladder_correct", "full_ladder_contract"),
     "decompress_r": ("assembled_decode_correct", "decode_contract"),
     "torsion": ("assembled_torsion_correct", "torsion_contract"),
 }
 
 
+def public_namespace(component):
+    if component in ("deferred_ladder_step", "deferred_full_ladder"):
+        component = component.removeprefix("deferred_")
+    return COMPONENTS[component]
+
+
 def public_statement(component):
-    namespace = "Ed25519Simd." + COMPONENTS[component]
+    namespace = "Ed25519Simd." + public_namespace(component)
     theorem, contract = PUBLIC_THEOREMS[component]
     expected = f"{namespace}.Audit.{contract}"
     if component in ("sha512_challenge", "signature_scalar"):
@@ -60,20 +67,14 @@ def public_statement(component):
     elif component == "key_table":
         for module in ("KeyTable.ObjectBytes", "Decode.DecoderBytes", "Decode.HelperBytes", "KeyTable.CachedBytes"):
             expected += f" Ed25519Simd.{module}.address Ed25519Simd.{module}.symbol_bytes"
-    elif component == "dalek_recompress":
-        for module in ("Dalek.ObjectBytes", "Decode.DecoderBytes", "Decode.HelperBytes", "SmallOrder.EntryBytes"):
-            expected += f" Ed25519Simd.{module}.address Ed25519Simd.{module}.symbol_bytes"
     elif component == "decompress_r":
         for module in ("DecoderBytes", "HelperBytes"):
             expected += f" {namespace}.{module}.address {namespace}.{module}.symbol_bytes"
         expected += f" {namespace}.PowAddress.address Ed25519Simd.Pow2.ObjectBytes.symbol_bytes"
-    elif component == "small_order":
-        for module in ("EntryBytes", "HelperBytes"):
-            expected += f" {namespace}.{module}.address {namespace}.{module}.symbol_bytes"
     elif component == "radix16":
         expected += (f" {namespace}.LinkedBytes.wrapper_pc {namespace}.LinkedBytes.symbol_bytes"
                      f" {namespace}.LinkedBytes.reducer_pc Ed25519Simd.Scalar.ObjectBytes.symbol_bytes")
-    elif component not in ("deferred_point", "ladder_step", "full_ladder", "zip215", "dalek_post_hash", "prepare_chunk"):
+    elif component not in ("deferred_point", "deferred_ladder_step", "deferred_full_ladder", "ladder_step", "full_ladder", "zip215", "prepare_chunk"):
         expected += f" {namespace}.ObjectBytes.symbol_bytes"
     return f"{namespace}.Object.{theorem}", expected
 
@@ -209,9 +210,9 @@ def certify_modules(raw, work, modules, object_source, projects=SHARED_PROJECTS)
 
 
 def check_object(work, flags, component):
-    namespace = "Ed25519Simd." + COMPONENTS[component]
+    namespace = "Ed25519Simd." + public_namespace(component)
     theorem, expected = public_statement(component)
-    checked = Path(COMPONENTS[component]) / "Checked.v"
+    checked = Path(public_namespace(component)) / "Checked.v"
     (work / checked).write_text(f"Require {namespace}.Object.\n"
                                 f"Definition checked : {expected} := {theorem}.\n"
                                 "Print Assumptions checked.\n")

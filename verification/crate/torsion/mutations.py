@@ -40,7 +40,7 @@ def run_case(work, audit, case):
     write_symbol_bytes(dest / "ObjectBytes.v", raw)
     # The changed ELF must still have a valid Coq listing for its own bytes.
     (dest / "Binding.v").write_text(
-        "From Machine Require Import execution.MaskTrace.\n"
+        "From Machine Require Import sym.masks.MaskTrace.\n"
         "From Ed25519Simd.Torsion Require Import Program ObjectBytes.\n"
         "Example bound : bytes code = symbol_bytes /\\ well_formed code = true.\n"
         "Proof. vm_compute; split; reflexivity. Qed.\n")

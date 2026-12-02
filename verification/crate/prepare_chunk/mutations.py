@@ -5,7 +5,7 @@ import shutil
 import tempfile
 
 from audit import ENTRIES, FLAGS
-from crate.post_hash.build import symbol_inputs
+from evidence import symbol_inputs
 from crate.post_hash.check_mutations import compile_module, mutate
 
 CASES = (
@@ -18,8 +18,6 @@ CASES = (
     ("shift the R mask by seven", "Common", "c1 e8 08", "c1 e8 07"),
     ("select the next lane's table", "Common", "00 0e a0 18", "a0 18 a0 18"),
     ("emit 255 for true", "Common", "62 f2 7d 48 1c c0", "90 90 90 90 90 90"),
-    ("skip weak-key filtering on success", "Strict", "85 c0 74 16", "85 c0 75 16"),
-    ("invert the strict return", "Strict", "0f 95 c0", "0f 94 c0"),
 )
 
 
@@ -44,13 +42,13 @@ def check(elf, audit, work):
         compile_module(work, FLAGS, ns, "Object", reject=True)
         print(f"Public preparation theorem rejected mutation: {description}", flush=True)
 
-    # Exercise the meaning independently of the byte comparison. Keep both
-    # ELF images intact and invert the public eligibility-byte specification.
+    # Exercise the meaning independently of the byte comparison. Keep the
+    # ELF image intact and invert the public eligibility-byte specification.
     _, modules = symbol_inputs(elf, dest, ENTRIES)
     for name in modules:
         compile_module(work, FLAGS, ns, name)
     source = dest / "Audit.v"
-    expected = "m (selected p+64+Z.of_nat j)=1 <-> accepts mode p j"
+    expected = "m (selected p+64+Z.of_nat j)=1 <-> accepts p j"
     original = source.read_text()
     if original.count(expected) != 1:
         raise ValueError("missing public eligibility-byte specification")
@@ -61,12 +59,12 @@ def check(elf, audit, work):
 
     # Leave the linked call and the scalar program intact. Require RET to
     # land one byte inside the following TEST instruction.
-    expected = "ip=word (scalar_next common_pc slide)"
+    expected = "rip t=Bits.w64(slide+common_pc+65)"
     if original.count(expected) != 1:
         raise ValueError("missing scalar return specification")
-    source.write_text(original.replace(expected, "ip=word (scalar_next common_pc slide+1)"))
+    source.write_text(original.replace(expected, "rip t=Bits.w64(slide+common_pc+66)"))
     compile_module(work, FLAGS, ns, "Audit")
-    compile_module(work, FLAGS, ns, "Object", reject=True)
+    compile_module(work, FLAGS, ns, "Object", reject=True, diagnostic="while it is expected to have type")
     print("Public preparation theorem rejected an off-by-one scalar return", flush=True)
 
 
