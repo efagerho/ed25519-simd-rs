@@ -2,7 +2,8 @@
    Advance one Edwards addition per row, starting at the lowest signed digit. *)
 From Coq Require Import List ZArith Bool Lia.
 From Coqprime.elliptic Require GZnZ.
-From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory.
+From Machine Require Import sym.regions.ByteMemory.
+From Machine.core Require State.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.FullLadder Require Import Operands.
 From Curve25519 Require Import Edwards.
@@ -56,23 +57,23 @@ Qed.
 Definition contents aff P rows :=
  Z.of_nat(length rows)=2*radius aff+1 /\ checked aff P (scale (-radius aff) P) rows=true.
 Definition static_table e a aff P := forall d,legal_index aff d ->
- let row i:=read_word (mem e) (a+(if aff then 120*(136+d) else 160*(8+d))+8*Z.of_nat i) in
+ let row i:=State.load 8 e (a+(if aff then 120*(136+d) else 160*(8+d))+8*Z.of_nat i) in
  (forall i,(i<(if aff then 15 else 20))%nat -> 0<=row i<2^52) /\
  represents_cache (scalar_cache aff row) (scale d P).
-Definition constants e := static_table e (regs e 9%nat) true generator /\
-                          static_table e (regs e 8%nat) false identity.
+Definition constants e := static_table e (State.reg e State.R9) true generator /\
+                          static_table e (State.reg e State.R8) false identity.
 
 Definition mapped_table e bias r pc aff rows :=
- regs e r=bias+pc /\ forall d, FullLadder.Operands.legal_index aff d ->
+ State.reg e r=bias+pc /\ forall d, FullLadder.Operands.legal_index aff d ->
  forall i,(i<width aff)%nat ->
- read_word (mem e) (regs e r+(if aff then 120*(136+d) else 160*(8+d))+8*Z.of_nat i)=
+ State.load 8 e (State.reg e r+(if aff then 120*(136+d) else 160*(8+d))+8*Z.of_nat i)=
  nth i (nth (Z.to_nat(radius aff+d)) rows []) 0.
 Definition mapped e bias :=
- mapped_table e bias 9 BaseTable.address true BaseTable.rows /\
- mapped_table e bias 8 IdentityTable.address false IdentityTable.rows.
+ mapped_table e bias State.R9 BaseTable.address true BaseTable.rows /\
+ mapped_table e bias State.R8 IdentityTable.address false IdentityTable.rows.
 
 Lemma loaded_table e bias r pc aff P rows : contents aff P rows -> mapped_table e bias r pc aff rows ->
- static_table e (regs e r) aff P.
+ static_table e (State.reg e r) aff P.
 Proof.
  intros [N Checked] [_ M] d D. set (k:=Z.to_nat(radius aff+d)).
  assert (B:(k<length rows)%nat /\ Z.of_nat k=radius aff+d).
@@ -80,7 +81,7 @@ Proof.
  pose proof (checked_nth aff P rows (-radius aff) k Checked (proj1 B)) as C.
  replace (-radius aff+Z.of_nat k) with d in C by lia.
  destruct (row_sound _ _ _ C) as [Bound Reps].
- cbv zeta;set (f:=fun i=>read_word _ _) in *.
+ cbv zeta;set (f:=fun i=>State.load 8 _ _) in *.
  assert (Eq:forall i,(i<width aff)%nat -> f i=nth i (nth k rows []) 0) by (apply M,D).
  split;[intros;rewrite Eq;apply Bound || assumption;assumption|].
  erewrite scalar_cache_ext;[exact Reps|exact Eq].

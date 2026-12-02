@@ -1,29 +1,32 @@
 (* PUSH/CALL, the scalar reducer, POP, packed digit stores and RET share
    one stack and one byte memory. *)
 From Coq Require Import ZArith List Bool Lia.
-From Machine Require Import sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.MemoryGeometry sym.regions.RegionResult
- sym.cursors.LinkedCalls sym.regions.WordBounds.
+From Machine Require Import sym.regions.MemoryGeometry.
+From Machine Require sym.regions.FlatMemory.
 From Machine.core Require Import Bits State Instr Encode Decode Step.
-From Machine.core.theory Require Import Basics Reads Program Memory Policy Images Calls BlockWalk.
-From Machine Require Import sym.cursors.Related sym.cursors.Correspond.
-From Machine Require sym.regions.RegionABI sym.regions.RegionAccess sym.cursors.StateView sym.packing.BlockPipeline sym.packing.PackedSim.
+From Machine.core.theory Require Import Basics Reads Program Memory Policy Images Calls.
+From Machine.core.theory Require SymbolicRows.
+From Machine.core.theory Require SysV.
+From Machine.core.theory Require Import ByteRanges.
+From Machine Require sym.regions.RegionCore sym.regions.RegionAccess.
 From Machine.core.theory Require Permissions BlockAccess.
 Module G := Machine.core.Access.
 Module GA := Machine.core.theory.Permissions.
 From Curve25519 Require Import SignedRadix16.
 From Ed25519Simd.Scalar Require Import ScalarSpec.
 From Ed25519Simd.Scalar Require Audit ScalarMemory Object ObjectBytes.
-From Ed25519Simd.Radix16 Require Import LinkedBytes Program Audit Execution Packing Routing.
+From Ed25519Simd.Radix16 Require Import LinkedBytes.
+From Ed25519Simd.Radix16 Require Import Program Audit Packing Routing.
 Import ListNotations. Local Open Scope Z_scope.
 Module C := Machine.core.theory.Program.
-Module P := Packed.
+Module R := SymbolicRows.
 Module N := Ed25519Simd.Scalar.Audit.
-Module H := RegionABI.
+Module H := RegionCore.
 Local Notation pc := wrapper_pc.
 Local Notation target := reducer_pc.
 Definition code := LinkedBytes.symbol_bytes.
 Definition helper := Ed25519Simd.Scalar.ObjectBytes.symbol_bytes.
-Definition bodybytes := flat_map P.encode tail.
+Definition bodybytes := R.code_bytes tail.
 Definition rel := target-(pc+6).
 Lemma save_bytes : Decode.decode code=Some(1%nat,PUSH RDI).
 Proof. vm_compute;reflexivity. Qed.
@@ -36,7 +39,9 @@ Proof. vm_compute;reflexivity. Qed.
 Lemma lengths : size code=7+Z.of_nat(length bodybytes)+1 /\ 0<size helper /\
  disjoint pc (size code) target (size helper).
 Proof. vm_compute;intuition discriminate. Qed.
-Lemma packing_checked : BlockPipeline.checked false 8 (BlockPipeline.Pack tail)=true.
+Lemma packing_checked : forallb (R.checked false 8) tail=true.
+Proof. vm_compute;reflexivity. Qed.
+Lemma loaded_rows : forallb (fun op=>match R.loaded_row op with Some r=>(r<?5)%nat|None=>true end) tail=true.
 Proof. vm_compute;reflexivity. Qed.
 
 Local Notation outer := Audit.store_policy.
@@ -55,7 +60,7 @@ Local Ltac geom :=
  destruct (bounds _ _ (or_introl eq_refl)) as [? [? [? ?]]];
  destruct (bounds _ _ (or_intror (or_introl eq_refl))) as [? [? [? ?]]];
  destruct lengths as [? [? ?]];unfold a,b in *;
- unfold fits64,disjoint,word64 in *;lia.
+ unfold fits64,disjoint in *;lia.
 Let perm:=Audit.permissions c a code b helper.
 Lemma wrapper_fetch : BlockAccess.executable (G.executable perm) a [(0,code)].
 Proof.
@@ -130,7 +135,7 @@ Proof. exact (GA.run_erases _ _ _ _ _ prologue_checked). Qed.
 
 Lemma child_place : ScalarMemory.valid_placement (N.layout invoked) (size helper).
 Proof.
- unfold ScalarMemory.valid_placement,N.layout;cbn [origin code_base caller_pc ScalarABI.output ScalarABI.input ScalarABI.stack Nat.eqb].
+ unfold ScalarMemory.valid_placement,N.layout;cbn [FlatMemory.origin FlatMemory.code_base FlatMemory.caller_pc ScalarABI.output ScalarABI.input ScalarABI.stack Nat.eqb].
  rewrite invoked_pc,return_slot,invoked_sp,!original_arg by discriminate;fold src dst.
  repeat split;try geom.
  replace (sp-16) with (sp+(-1)*16) by ring;rewrite Z.mod_add by lia;apply Place.
@@ -138,10 +143,10 @@ Qed.
 
 Lemma preserves_saved : load 8 invoked (sp-8)=dst.
 Proof.
- rewrite <-saved_word;unfold invoked,Calls.enter;rewrite load_with_pc,load_set_reg,<-!H.reads_any.
- apply preserved_read with(outside:=fun x=>sp-8<=x<sp);[|intros k K;change (0<=k<8) in K;lia].
- intros x X;unfold byte,with_mem,write_mem;cbn [State.mem];rewrite slot1.
- replace ((sp-16<=?x)&&(x<?sp-16+8)) with false;[reflexivity|].
+ rewrite <-saved_word;unfold invoked,Calls.enter;rewrite load_with_pc,load_set_reg.
+ apply load_ext;intros k K.
+ unfold byte,with_mem,write_mem;cbn [State.mem];rewrite slot1.
+ replace ((sp-16<=?sp-8+Z.of_nat k)&&(sp-8+Z.of_nat k<?sp-16+8)) with false;[reflexivity|].
  symmetry;apply andb_false_iff;right;apply Z.ltb_ge;lia.
 Qed.
 Lemma reducer_allows : includes (outer c) (N.policy (N.layout invoked)).
@@ -192,14 +197,27 @@ Proof.
    + change (w64(w64(reg back RSP+8))=sp);rewrite w64_idem,Stack;replace (sp-8+8) with sp by ring;apply w64_idem.
    + reflexivity.
 Qed.
-Lemma packed_gprs s r : r<>RAX -> regs (P.execute 8 tail s) (gn r)=regs s (gn r).
-Proof. destruct r;intros N;try contradiction;reflexivity. Qed.
-Local Opaque P.execute.
+(* The digit bytes of one lane from the limbs the reducer left in the rows. *)
+Lemma lane_digits e st t x j : R.agrees 8 e st t -> st=R.run tail -> (j<8)%nat ->
+ lane_output (limb_words e) j=x -> (forall i,(i<5)%nat->0<=limb_words e (8*i+j)%nat<B) -> 0<=x<L ->
+ let ds:=signed_digits (byte t) (reg e RDI) j in Forall (fun d=> -8<=d<8) ds /\ number 16 ds=x.
+Proof.
+ intros A E J V Bounds Range ds.
+ assert (Digit:forall k,(k<64)%nat->signed_byte (byte t (reg e RDI+64*Z.of_nat j+Z.of_nat k))=digit x k).
+ { intros k K;destruct (routed j k J K) as [v [Store Byte]].
+   change (reg e RDI+64*Z.of_nat j+Z.of_nat k) with (R.addr e j+Z.of_nat k).
+   rewrite (R.stored_byte 8 e st t j v k A J K) by (subst st;exact Store).
+   rewrite Byte,expected_digit by assumption;rewrite V,signed_encoding;[reflexivity|apply digit_range]. }
+ unfold ds,signed_digits;rewrite (map_ext_in _ (digit x)) by (intros k K;apply Digit;apply in_seq in K;lia).
+ split;[apply Forall_forall;intros d I;apply in_map_iff in I as [k [<- _]];apply digit_range|].
+ apply reconstruct;exact Range.
+Qed.
+
 Lemma body_run back n : G.run (N.permissions (N.layout invoked) helper) (N.policy (N.layout invoked)) n invoked=Some back ->
  rip back=load 8 invoked (reg invoked RSP) -> reg back RSP=w64(reg invoked RSP+8) ->
  (forall g,g<>RAX -> g<>RSP -> reg back g=reg invoked g) ->
  scalar_spec (H.words invoked (reg invoked RSI)) (H.words back (reg invoked RDI)) ->
- exists k t,G.run perm (outer c) k c=Some t /\ H.returns_to c t /\
+ exists k t,G.run perm (outer c) k c=Some t /\ SysV.returns_to c t /\
  forall j,(j<8)%nat -> let ds:=signed_digits (byte t) dst j in
  Forall (fun d=> -8<=d<8) ds /\ number 16 ds=lane_input (H.words c src) j mod L.
 Proof.
@@ -224,81 +242,62 @@ Proof.
    assert (OK:G.span_ok (G.readable perm) (reg back RSP) 8=true) by (rewrite Stack;apply stack_read;lia).
    exact (GA.single_span _ _ _ OK). }
  pose proof (GA.run_erases _ _ _ _ _ BeforeChecked) as Before.
- set (st:=StateView.cpu up). set (p:=BlockPipeline.policy 8 st).
- assert (Sub:includes (outer c) p).
- { intros x Yes;apply allows;left;apply BlockPipeline.allowed in Yes.
-   change (reg up RDI<=x<reg up RDI+512) in Yes;rewrite D in Yes;exact Yes. }
- assert (Win:BlockPipeline.window 8 st (a+7) (bodybytes++encode RET) up).
- { constructor;[exact PC|apply suffix_at;exact (Images.loaded_after _ _ _ _ _ _ Before M wrapper_ro)| |].
-   - rewrite length_app,Nat2Z.inj_add;change (Z.of_nat (length (encode RET))) with 1;geom.
-   - intros i I.
-     change (~(reg up RDI<=a+7+Z.of_nat i<reg up RDI+512));rewrite D.
-     apply Nat2Z.inj_lt in I;rewrite length_app,Nat2Z.inj_add in I;change (Z.of_nat(length(encode RET))) with 1 in I;geom. }
- destruct (BlockPipeline.execute_view 8 false (BlockPipeline.Pack tail) up (a+7) ltac:(discriminate)
-   ltac:(change (fits64 (reg up RDI) 512);rewrite D;apply Place) packing_checked
-   (BlockPipeline.front _ _ _ _ _ _ Win))
-   as (k & last & Stores & Guarded & AtLast & WF & RL).
- change (Step.run p k up=Some last) in Stores.
- change (related (P.execute 8 tail st) None (State.kmasks up) last) in RL.
- change (well_formed (P.execute 8 tail st)) in WF.
+ assert (Text:C.loaded up (a+7) (bodybytes++encode RET)) by (apply suffix_at;exact (Images.loaded_after _ _ _ _ _ _ Before M wrapper_ro)).
+ assert (Body:C.loaded up (a+7) (R.code_bytes tail)).
+ { intros i I;change (i<length bodybytes)%nat in I;rewrite (Text i) by (rewrite length_app;lia);apply app_nth1,I. }
+ destruct (R.execute false 8 tail perm (outer c) up (a+7) packing_checked Body
+   ltac:(geom) ltac:(change (a+7+Z.of_nat (length bodybytes)<=2^64);geom)
+   ltac:(rewrite PC;reflexivity)
+   ltac:(intros i I;change (i<length bodybytes)%nat in I;unfold R.base;rewrite D;split;
+     [geom|apply RegionAccess.byte_region with (base:=a) (size:=size code);[now left|geom]])
+   ltac:(intros x op Op Read;unfold R.reads_row in Read;
+     pose proof (proj1 (forallb_forall _ _) loaded_rows op Op) as Row;cbv beta in Row;
+     destruct (R.loaded_row op) as [row|];[|discriminate];apply Nat.ltb_lt in Row;
+     apply GA.within_spec in Read;unfold R.addr,R.base in Read;rewrite D in Read;
+     apply RegionAccess.byte_region with (base:=dst) (size:=320);[now right;left|lia])
+   ltac:(discriminate) ltac:(unfold R.base;rewrite D;geom) ltac:(unfold R.base;rewrite D;geom)
+   ltac:(unfold R.base;rewrite D;intros x X;apply allows;left;exact X))
+   as (t1 & Tail & _ & AtLast & Agree).
+ assert (PackedChecked:G.run perm (outer c) (((2+n)+1)+length tail) c=Some t1) by (eapply GA.run_append;eassumption).
+ pose proof (GA.run_erases _ _ _ _ _ PackedChecked) as Ran.
  set (lastpc:=a+7+Z.of_nat(length bodybytes)).
- pose proof (BlockPipeline.after _ _ _ _ _ _ _ _ Win Stores AtLast) as End.
- change (BlockPipeline.window 8 st lastpc (encode RET) last) in End.
- destruct End as [LastPC RetBytes [Lower Upper] _].
- assert (Region:G.run perm p k up=Some last).
- { apply Guarded.
-   - intros j J;apply RegionAccess.byte_region with (base:=a) (size:=size code);[now left|].
-     cbn [flat_map] in J;rewrite app_nil_r in J;change (j<length bodybytes)%nat in J;geom.
-   - split;[|exact I]. intros x InRow;apply existsb_exists in InRow as [op [Present Read]].
-     assert (Rows:forallb (fun op=>match P.loaded_row op with Some r=>(r<?5)%nat|None=>true end) tail=true) by reflexivity.
-     apply forallb_forall with (x:=op) in Rows;[|exact Present];unfold PackedSim.reads_row in Read.
-     destruct (P.loaded_row op) as [row|];try discriminate.
-     apply Nat.ltb_lt in Rows;unfold GA.within in Read.
-     apply andb_true_iff in Read as [Lo Hi];apply Z.leb_le in Lo;apply Z.ltb_lt in Hi.
-     change (reg up RDI+64*Z.of_nat row<=x) in Lo;change (x<reg up RDI+64*Z.of_nat row+64) in Hi;
-     rewrite D in Lo,Hi;apply RegionAccess.byte_region with (base:=dst) (size:=320);[now right;left|lia]. }
- assert (PackedChecked:G.run perm (outer c) (((2+n)+1)+k) c=Some last).
- { eapply GA.run_append;[exact BeforeChecked|eapply GA.run_weaken;[exact Sub| | |exact Region];auto]. }
- pose proof (GA.run_erases _ _ _ _ _ PackedChecked) as Packed.
- assert (LastSP:reg last RSP=sp).
- { rewrite (rd_reg _ _ _ _ WF RL),packed_gprs by discriminate;exact S. }
- assert (Link:load 8 last sp=load 8 c sp).
- { apply (Policy.load_after _ _ _ _ Packed 8 _);intros x X;apply not_true_is_false;rewrite allows;fold sp dst;geom. }
- assert (RetStep:Step.step (outer c) last=exec (outer c) RET (lastpc+1) last).
- { apply (C.step_encoded (outer c) last lastpc RET [] eq_refl RetBytes).
-   rewrite LastPC;apply w64_small;change (lastpc+1<=2^64) in Upper;lia. }
- set (t:=with_pc (set_reg last RSP (w64(reg last RSP+8))) (load 8 last (reg last RSP))).
- exists ((((2+n)+1)+k)+1)%nat,t;split.
+ assert (LastSP:reg t1 RSP=sp) by (rewrite (R.other_ok _ _ _ _ Agree) by discriminate;exact S).
+ assert (Link:load 8 t1 sp=load 8 c sp).
+ { apply (Policy.load_after _ _ _ _ Ran 8 _);intros x X;apply not_true_is_false;rewrite allows;fold sp dst;geom. }
+ assert (RetBytes:C.loaded t1 lastpc (encode RET)).
+ { pose proof (suffix_at t1 (Images.loaded_after _ _ _ _ _ _ Ran M wrapper_ro)) as T.
+   exact (C.loaded_suffix _ _ _ _ T). }
+ assert (RetStep:Step.step (outer c) t1=exec (outer c) RET (lastpc+1) t1).
+ { apply (C.step_encoded (outer c) t1 lastpc RET [] eq_refl RetBytes).
+   rewrite AtLast;apply w64_small;unfold lastpc;geom. }
+ set (t:=with_pc (set_reg t1 RSP (w64(reg t1 RSP+8))) (load 8 t1 (reg t1 RSP))).
+ exists ((((2+n)+1)+length tail)+1)%nat,t;split.
  - eapply GA.run_append;[exact PackedChecked|cbn [G.run]].
    set (off:=7+Z.of_nat(length bodybytes)).
-   rewrite (wrapper_read last off 1 RET (Images.loaded_after _ _ _ _ _ _ Packed M wrapper_ro)
-     ltac:(unfold off;rewrite Z.add_assoc;exact LastPC) ltac:(vm_compute;reflexivity)),RetStep;[reflexivity|].
-   assert (OK:G.span_ok (G.readable perm) (reg last RSP) 8=true) by (rewrite LastSP;apply stack_read;lia).
+   rewrite (wrapper_read t1 off 1 RET (Images.loaded_after _ _ _ _ _ _ Ran M wrapper_ro)
+     ltac:(unfold off;rewrite Z.add_assoc;exact AtLast) ltac:(vm_compute;reflexivity)),RetStep;[reflexivity|].
+   assert (OK:G.span_ok (G.readable perm) (reg t1 RSP) 8=true) by (rewrite LastSP;apply stack_read;lia).
    exact (GA.single_span _ _ _ OK).
  - split.
-   + unfold H.returns_to,t;rewrite rip_with_pc,LastSP,Link,w64_small by apply Memory.load8_range.
+   + unfold SysV.returns_to,t;rewrite rip_with_pc,LastSP,Link,w64_small by apply Memory.load8_range.
      split;[reflexivity|split;[change (w64(w64(sp+8))=w64(sp+8));apply w64_idem|]].
      intros g Keep. assert (A:g<>RAX /\ g<>RSP /\ g<>RDI) by
        (destruct g;vm_compute in Keep;intuition discriminate).
      destruct A as [RA [RS RD]]. assert (SpEq:gpr_eqb g RSP=false) by (apply not_true_is_false;now rewrite gpr_eqb_eq).
      assert (DiEq:gpr_eqb g RDI=false) by (apply not_true_is_false;now rewrite gpr_eqb_eq).
      rewrite reg_with_pc,reg_set_reg,SpEq.
-     rewrite (rd_reg _ _ _ _ WF RL),packed_gprs by exact RA.
-     change (RegionABI.regs up (gn g)=reg c g);rewrite RegionABI.reg_at.
+     rewrite (R.other_ok _ _ _ _ Agree) by exact RA.
      unfold up,restored;rewrite reg_with_pc,!reg_set_reg.
      rewrite DiEq,SpEq;now rewrite Saved,original_arg by assumption.
    + intros j J.
      destruct (Spec j J) as [Value Bounds]. rewrite !original_arg in Value,Bounds by discriminate;fold src dst in Value,Bounds.
      rewrite input_words in Value by exact J.
-     assert (Outputs:limb_words st=H.words back dst).
-     { unfold limb_words,st,H.words;change (buffer_words (byte up) (reg up RDI)=buffer_words (byte back) dst).
-       rewrite D;reflexivity. }
-     specialize (digits_from_residue st (lane_input (H.words c src) j mod L) j J
-       ltac:(rewrite Outputs;exact Value) ltac:(rewrite Outputs;exact Bounds) (canonical_residue _)) as Digits.
-     replace (signed_digits (byte t) dst j) with (signed_digits (LinkedCalls.mem (P.execute 8 tail st)) (regs st 7%nat) j).
-     * exact Digits.
-     * unfold signed_digits;apply map_ext;intro i;f_equal;change (regs st 7%nat) with (reg up RDI);rewrite D.
-       symmetry;apply (rd_mem _ _ _ _ WF RL).
+     assert (Outputs:limb_words up=H.words back dst) by (unfold limb_words;rewrite D;reflexivity).
+     assert (Same:forall x,byte t x=byte t1 x) by reflexivity.
+     replace (signed_digits (byte t) dst j) with (signed_digits (byte t1) (reg up RDI) j)
+       by (rewrite D;reflexivity).
+     apply (lane_digits up (R.run tail) t1 _ j Agree eq_refl J);
+       [rewrite Outputs;exact Value|rewrite Outputs;exact Bounds|apply canonical_residue].
 Qed.
 
 Theorem complete :

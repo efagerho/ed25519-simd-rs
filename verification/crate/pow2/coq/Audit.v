@@ -2,7 +2,7 @@ From Coq Require Import List ZArith.
 From Machine Require Import sym.assembly.ProgramLayout sym.regions.FlatMemory.
 From Machine.core Require Import Bits State.
 From Machine.core.theory Require Import Program.
-From Machine Require Import sym.regions.RegionABI.
+From Machine Require Import sym.regions.RegionCore.
 From Ed25519Simd.Pow2 Require Import Program Pow2ABI Pow2Memory Pow2Spec.
 Import ListNotations. Local Open Scope Z_scope.
 

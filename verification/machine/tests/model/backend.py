@@ -82,8 +82,8 @@ class Model:
         """Evaluate the complete block program and serialize the observed machine state."""
         module, report, defaults, columns = {
             "tail": ("CoreProbes", None, "tail_counts", 17),
-            "packed": ("PackedRows", "packed_report", "seeds", 49),
-            "indexed": ("Indexed", "indexed_report", "seeds", 33),
+            "packed": ("PackedRows", None, "seeds", 49),
+            "indexed": ("Indexed", None, "seeds", 33),
             "mask": ("Mask", "mask_report", "seeds", 2),
             "masked_words": ("MaskedWordProbe", "report", "seeds", 11),
             "filter": ("Filter", "filter_report", "seeds", 2),

@@ -3,11 +3,12 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.regions.Blocks sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.RegionResult.
 From Machine.core Require Import Bits State.
 From Machine.core.theory Require Import Basics Program Images.
-From Machine Require Import sym.cursors.Correspond sym.regions.Transfers sym.regions.Buffers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionABI.
+From Machine Require Import sym.regions.Transfers sym.regions.Buffers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionCore.
 From Ed25519Simd.Scalar Require Import Program ScalarABI ScalarMemory ScalarSpec ScalarBytes.
 From Ed25519Simd.Scalar Require Import Audit.
 From Ed25519Simd.Scalar Require Logical FrameProof.
 Import ListNotations. Local Open Scope Z_scope.
+Local Notation gn g := (Z.to_nat (gpr_num g)) (only parsing).
 
 Lemma mapped_row a writing : vector_ok abi_layout a writing=true -> mapped (VectorCell a).
 Proof.
@@ -90,8 +91,10 @@ Proof.
   exists k,t. split;[exact (RegionAccess.checked Run _ Guard)|]. split;[exact PC|]. split;[exact SP|]. split.
   - intros g A St. destruct Final as [G _]. specialize (G g).
     pose proof (kept _ _ _ (did_return Call) g A St) as K. change (Blocks.gpr (fst final) (gn g)=Blocks.gpr (fst initial) (gn g)) in K.
+    change (represents loc (Blocks.gpr (fst final) (gn g)) (reg t g)) in G.
     rewrite K in G. specialize (Reg (gn g)). change (FlatMemory.resolve_scalar loc (Blocks.gpr (fst initial) (gn g))=Some (regs s (gn g))) in Reg.
-    rewrite reg_at in Reg. destruct (Blocks.gpr (fst initial) (gn g));cbn [represents FlatMemory.resolve_scalar] in *; try discriminate;
+    pose proof (reg_at s g) as At;change (regs s (gn g)=reg s g) in At;rewrite At in Reg.
+    destruct (Blocks.gpr (fst initial) (gn g));cbn [represents FlatMemory.resolve_scalar] in *; try discriminate;
       injection Reg as Eq;rewrite Eq in G;now rewrite w64_small in G by apply w64_range.
   - destruct Final as [_ [_ [_ Bytes]]]. intros j J. destruct (computed_output Call j J) as [Value Bounds].
     split;[|intros i I;rewrite (words_eq _ _ Bytes);apply Bounds,I].

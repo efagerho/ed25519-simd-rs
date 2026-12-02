@@ -46,11 +46,10 @@ private stack or the 512-byte output. Every instruction fetch and data read pass
    an auditor should compare with the standards. [SHA-512 specification](../../sha512/README.md) ·
    [Shared machine trust surface](../../README.md#shared-audit-surface)
 
-The batch proof also uses a grouped SHA evaluator to construct its older
-post-hash cursor and ordered store log. Its separate certificate is
-`component_checks`. The standalone SHA return theorem above uses the core
-for the entire execution. [Grouped execution](coq/Execution.v) ·
-[Write log](coq/Writes.v) · [Batch audit surface](../verify_batch/README.md)
+The separate certificate `component_checks` collects the core block
+contracts that the release theorem composes. The mutation witnesses below
+refute it at the block they change. [Block contracts](coq/Audit.v) ·
+[Batch audit surface](../verify_batch/README.md)
 
 ## Reproduce the certificate
 

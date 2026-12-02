@@ -22,7 +22,7 @@ DEPENDENCIES = {
 }
 FLAGS = component_flags("prepare_chunk") + ED25519_FLAGS + [
     arg for names in DEPENDENCIES.values() for ns in names for arg in ("-Q", ns, "Ed25519Simd." + ns)]
-MODULES = ("Caller", "Staging", "Dispatch", "Composition", "Audit", "Object")
+MODULES = ("Caller", "Staging", "Dispatch", "Composition", "ScalarEntry", "Audit", "Object")
 
 
 def replay(elf, work, dependencies):

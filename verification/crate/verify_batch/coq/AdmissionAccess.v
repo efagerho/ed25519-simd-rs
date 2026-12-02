@@ -3,8 +3,6 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State.
 From Machine.core.theory Require Permissions GuardedRun BlockAccess.
-From Machine Require Import sym.cursors.LinkedCalls.
-From Machine Require sym.cursors.StateView.
 From Ed25519Simd.VerifyBatch Require Import Policy Scatter Return.
 From Ed25519Simd.VerifyBatch Require AdmissionKernel AdmissionLoop AdmissionHandoff AdmissionEmpty
  BatchAccess ReadyCore HashAccess ScoreAccess ZipBytes.
@@ -14,41 +12,40 @@ Definition kernel bias e:=BatchAccess.permissions Zip215 bias ZipBytes.address Z
 Definition sentinel bias:=G.Permissions (fun _=>false) (Permissions.within (AdmissionLoop.sentinel bias) 64).
 Definition permissions bias s:=
  if reg s RSI=?0 then AdmissionEmpty.permissions bias (reg s RSP) else
- Permissions.join (AdmissionHandoff.permissions bias s) (Permissions.join (kernel bias (StateView.cpu s)) (sentinel bias)).
+ Permissions.join (AdmissionHandoff.permissions bias s) (Permissions.join (kernel bias s) (sentinel bias)).
 
 Section Screening.
 Variables (bias:Z) (s t:state).
-Let e:=StateView.cpu s. Let u:=StateView.cpu t.
 Hypothesis regs_kept:forall g,g<>RAX -> g<>R10 -> g<>R11 -> reg t g=reg s g.
 Hypothesis fields:AdmissionLoop.descriptor_words bias s (Z.to_nat(AdmissionLoop.total s)) t.
-Local Lemma arg n : In n [1;2;4;6;7;8;9]%nat -> regs u n=regs e n.
+Local Lemma arg g : In g [RCX;RDX;RSP;RSI;RDI;R8;R9] -> reg t g=reg s g.
 Proof. intros [<-|[<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]]];apply regs_kept;discriminate. Qed.
 Local Ltac args:=repeat rewrite (arg _) by (cbn [In];tauto).
-Local Lemma size : count u=count e.
+Local Lemma size : count t=count s.
 Proof. unfold count;args;reflexivity. Qed.
-Local Lemma row i f:(i<count e)%nat -> In f AdmissionLoop.fields ->
- descriptor (mem u) (regs u 7%nat) i f=
+Local Lemma row i f:(i<count s)%nat -> In f AdmissionLoop.fields ->
+ descriptor (byte t) (reg t RDI) i f=
  if (f=?8) && negb (AdmissionLoop.accepted s i) then AdmissionLoop.sentinel bias
- else descriptor (mem e) (regs e 7%nat) i f.
+ else descriptor (byte s) (reg s RDI) i f.
 Proof. exact (AdmissionKernel.row bias s t regs_kept fields i f). Qed.
 
 Local Notation pc:=ZipBytes.address. Local Notation text:=ZipBytes.symbol_bytes.
-Local Notation w i m := (BatchWindow.at_memory i (mem m)) (only parsing).
-Local Lemma messages i : (i<count e)%nat ->
- @HashAccess.ranges (w i u) bias u (fun _=>true)=@HashAccess.ranges (w i e) bias e (fun _=>true).
+Local Notation w i m := (BatchWindow.at_memory i (byte m)) (only parsing).
+Local Lemma messages i : (i<count s)%nat ->
+ @HashAccess.ranges (w i t) bias t (fun _=>true)=@HashAccess.ranges (w i s) bias s (fun _=>true).
 Proof.
  intro I;unfold HashAccess.ranges,Rows.frame,Return.scratch;args;f_equal;apply map_ext_in;intros j J.
  unfold NativeHash.field,BatchWindow.row,BatchWindow.remaining;cbn [BatchWindow.first];rewrite size.
- set(idx:=ChunkRows.lane i (match i with O=>count e|S _=>(count e-i)%nat end) j).
- assert (Bound:(idx<count e)%nat).
- { apply (@BatchWindow.live_row (w i e) e j);rewrite BatchWindow.rest;change (0<count e-i)%nat;lia. }
- change ((descriptor (mem u) (regs u 7%nat) idx 16,descriptor (mem u) (regs u 7%nat) idx 24)=
-         (descriptor (mem e) (regs e 7%nat) idx 16,descriptor (mem e) (regs e 7%nat) idx 24)).
+ set(idx:=ChunkRows.lane i (match i with O=>count s|S _=>(count s-i)%nat end) j).
+ assert (Bound:(idx<count s)%nat).
+ { apply (@BatchWindow.live_row (w i s) s j);rewrite BatchWindow.rest;change (0<count s-i)%nat;lia. }
+ change ((descriptor (byte t) (reg t RDI) idx 16,descriptor (byte t) (reg t RDI) idx 24)=
+         (descriptor (byte s) (reg s RDI) idx 16,descriptor (byte s) (reg s RDI) idx 24)).
  rewrite (row idx 16),(row idx 24) by (auto;cbn [AdmissionLoop.fields In];tauto). reflexivity.
 Qed.
 
-Local Lemma ready i : (i<count e)%nat ->
- @ReadyCore.permissions (w i u) Zip215 bias pc text u=@ReadyCore.permissions (w i e) Zip215 bias pc text e.
+Local Lemma ready i : (i<count s)%nat ->
+ @ReadyCore.permissions (w i t) Zip215 bias pc text t=@ReadyCore.permissions (w i s) Zip215 bias pc text s.
 Proof.
  intro I;unfold ReadyCore.permissions,HashCallCore.publication_permissions,HashAccess.permissions.
  rewrite (messages i I).
@@ -57,20 +54,20 @@ Proof.
    ScorePublishCore.scatter_permissions,Rows.frame,Return.sp,Return.scratch;args;reflexivity.
 Qed.
 
-Local Lemma windows : BatchAccess.windows Zip215 bias pc text u = BatchAccess.windows Zip215 bias pc text e.
+Local Lemma windows : BatchAccess.windows Zip215 bias pc text t = BatchAccess.windows Zip215 bias pc text s.
 Proof. unfold BatchAccess.windows;rewrite size;apply map_ext_in;intros i I;apply ready;apply in_seq in I;lia. Qed.
 
-Local Lemma signature i off x : (i<count e)%nat -> (off=0 \/ off=32) ->
- Permissions.within (ScalarReject.sig_ptr u i+off) 32 x=true ->
- Permissions.within (ScalarReject.sig_ptr e i+off) 32 x=true \/ G.readable (sentinel bias) x=true.
+Local Lemma signature i off x : (i<count s)%nat -> (off=0 \/ off=32) ->
+ Permissions.within (ScalarReject.sig_ptr t i+off) 32 x=true ->
+ Permissions.within (ScalarReject.sig_ptr s i+off) 32 x=true \/ G.readable (sentinel bias) x=true.
 Proof.
  intros I O;unfold ScalarReject.sig_ptr;rewrite row by (auto;cbn [AdmissionLoop.fields In];tauto).
  rewrite Z.eqb_refl;cbn [andb];destruct (negb (AdmissionLoop.accepted s i));[|auto].
  intro H;right;change (Permissions.within (AdmissionLoop.sentinel bias) 64 x=true);apply Permissions.within_spec;apply Permissions.within_spec in H;lia.
 Qed.
 
-Local Lemma scalar x : ScalarReject.readable bias u x=true ->
- ScalarReject.readable bias e x=true \/ G.readable (sentinel bias) x=true.
+Local Lemma scalar x : ScalarReject.readable bias t x=true ->
+ ScalarReject.readable bias s x=true \/ G.readable (sentinel bias) x=true.
 Proof.
  unfold ScalarReject.readable,Return.sp;rewrite size;args;intros X;apply orb_true_iff in X as [X|X].
  - left;apply orb_true_iff;now left.
@@ -78,18 +75,18 @@ Proof.
    destruct (signature i 32 x ltac:(apply in_seq in Member;lia) (or_intror eq_refl) X) as [Y|Y];[left|now right].
    apply orb_true_iff;right;apply existsb_exists;exists i;auto.
 Qed.
-Local Lemma encoded i x : (i<count e)%nat -> Screened.encoded u i x=true ->
- Screened.encoded e i x=true \/ G.readable (sentinel bias) x=true.
+Local Lemma encoded i x : (i<count s)%nat -> Screened.encoded t i x=true ->
+ Screened.encoded s i x=true \/ G.readable (sentinel bias) x=true.
 Proof.
  intros I X;apply orb_true_iff in X as [K|Sig].
  - unfold Screened.encoded;rewrite (row i 0) in K by (auto;cbn [AdmissionLoop.fields In];tauto).
    left;apply orb_true_iff;now left.
- - rewrite <-(Z.add_0_r (ScalarReject.sig_ptr u i)) in Sig.
+ - rewrite <-(Z.add_0_r (ScalarReject.sig_ptr t i)) in Sig.
    destruct (signature i 0 x I (or_introl eq_refl) Sig) as [Y|Y];[left|now right].
    apply orb_true_iff;right;now rewrite Z.add_0_r in Y.
 Qed.
-Local Lemma screened x : G.readable (Screened.permissions Zip215 bias pc text u) x=true ->
- G.readable (Screened.permissions Zip215 bias pc text e) x=true \/ G.readable (sentinel bias) x=true.
+Local Lemma screened x : G.readable (Screened.permissions Zip215 bias pc text t) x=true ->
+ G.readable (Screened.permissions Zip215 bias pc text s) x=true \/ G.readable (sentinel bias) x=true.
 Proof.
  intro X;apply orb_true_iff in X as [X|X].
  - destruct (scalar x X) as [Y|Y];[left;apply orb_true_iff;now left|now right].
@@ -101,7 +98,7 @@ Proof.
      apply orb_true_iff;right;apply orb_true_iff;right;apply existsb_exists;exists i;auto.
 Qed.
 
-Theorem kernel_bound : GuardedRun.includes (Permissions.join (kernel bias e) (sentinel bias)) (kernel bias u).
+Theorem kernel_bound : GuardedRun.includes (Permissions.join (kernel bias s) (sentinel bias)) (kernel bias t).
 Proof.
  unfold kernel,BatchAccess.permissions;rewrite windows;split;intros x X.
  - apply orb_true_iff;now left.

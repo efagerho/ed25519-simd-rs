@@ -1,6 +1,6 @@
 From Machine.core Require Bits.
 From Coq Require Import List ZArith Znumtheory Lia.
-From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.cursors.RegisterSpill sym.regions.MemoryGeometry sym.regions.FlatMemory.
+From Machine Require Import sym.regions.MemoryGeometry sym.regions.FlatMemory.
 From Machine Require sym.assembly.ProgramLayout.
 From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.
@@ -53,4 +53,3 @@ Definition saved_regs:=5%nat::saves.
 Definition keep sp pt dst x:=
  ~(staging sp-1360<=x<staging sp-1360+2320) /\
  ~(pt<=x<pt+1280) /\ ~(dst<=x<dst+21760).
-Definition saved sp p:=spill (regs(machine p)) (mem(machine p)) sp saved_regs.

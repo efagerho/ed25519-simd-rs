@@ -7,13 +7,13 @@ function. A successful `Access.run` additionally checks each instruction’s
 encoded bytes against an execute permission and each active data operand
 against a read permission. Auditors should check that the caller provides
 those regions. `State.bytes_at` states which concrete bytes an image contains.
-[Core semantics](core/README.md) · [Refinement coverage](sym/README.md) · [File guide](CODE_LAYOUT.md)
+[Core semantics](core/README.md) · [Symbolic proofs](sym/README.md) · [File guide](CODE_LAYOUT.md)
 
 ## Core and symbolic proofs
 
-The architectural state, instruction set, encoder, decoder and step function live in `core/`. Its theory proves the effects of calls, returns, memory accesses and SysV stack frames. It builds and kernel-checks independently. [Core](core/README.md) · [SysV](core/theory/SysV.v) · [Store footprints](core/theory/StoreEvents.v)
+The architectural state, instruction set, encoder, decoder and step function live in `core/`. Its theory proves the effects of calls, returns, memory accesses and SysV stack frames. It builds and kernel-checks independently. [Core](core/README.md) · [SysV](core/theory/SysV.v) · [Store policy](core/theory/Policy.v)
 
-The optional symbolic library contains the assembly frontend, a walker for mask branches, and certificates for region-tagged arithmetic, scalar cursors, opmasks and packed rows. Each family keeps its evaluator beside the theorem connecting it to physical execution. The crate owns routes specific to its linked programs. [Symbolic library](sym/README.md) · [Crate routes](../crate/routes)
+The optional symbolic library contains the assembly frontend, a walker for mask branches, and certificates for region-tagged arithmetic, opmasks and packed rows. Each certificate proves the permission-checked core run it describes, and component proofs state their blocks on core states only. [Symbolic library](sym/README.md)
 
 ## How the model is checked
 
@@ -57,7 +57,7 @@ probes below check instruction effects on concrete inputs.
 [Linked control-flow check](tests/xed/policy_flow.py) · [Core comparison](tests/ControlFlow.v)
 
 The eleven native block probes execute linked bytes on the core and compare the
-returned stack pointer and observations with hardware. Ten also compare with
+returned stack pointer and observations with hardware. Eight also compare with
 the symbolic evaluators. The SHA tail probe places the first inaccessible byte
 immediately after the last message byte and exercises every partial-row length.
 Intel XED checks the vector corpus in full, including vector width and EVEX
@@ -116,7 +116,7 @@ behavior have separate proof obligations. [Proof status](sym/README.md#an-indepe
 
 The assembly frontend translates certificate listings into core instructions. For straight-line vector fragments, Coq proves that evaluating a lane in the listing agrees with executing the decoded instructions on the core. [Assembly frontend](sym/assembly/ProgramLayout.v) · [Lane refinement](sym/assembly/Kernel.v)
 
-The scalar cursor and region certificates use the core’s branch conditions, byte operations and store footprints. Their symbolic return states carry the register and memory facts needed by the arithmetic proofs. [Cursor proof](sym/cursors/StepSim.v) · [Region proof](sym/regions/RegionRun.v) · [Symbolic qword arithmetic](../arithmetic/x86/WordExpressions.v)
+The symbolic tactic and the region certificates use the core’s branch conditions, byte operations and store policy. The returned core states carry the register and memory facts needed by the arithmetic proofs. [Symbolic tactic](core/theory/Symbolic.v) · [Region proof](sym/regions/RegionRun.v) · [Symbolic qword arithmetic](../arithmetic/x86/WordExpressions.v)
 
 Lane arithmetic uses the same word operations as the core step. Each
 interpreter translates instructions to the core encoding. [Word operations](core/Bits.v) · [Instruction effects](core/Step.v) · [Encoding](core/Encode.v)
@@ -146,7 +146,7 @@ describes how this execution relates to the native caller. `trace_sound`
 proves every result sound for `Access.run`. Each fetch stays within the
 linked images. Data reads lie in the images, input rows, private stack or
 caller return slot. The run stores only into the private stack and returns
-the mask in RAX. [Walker](sym/Walk.v) · [Soundness](sym/WalkSound.v) · [Circuits](sym/Circuit.v) · [Register and memory return](sym/masks/MaskCall.v) · [Shared trust boundary](../README.md#shared-audit-surface)
+the mask in RAX. [Walker](sym/Walk.v) · [Soundness](sym/WalkSound.v) · [Circuits](sym/Circuit.v) · [Shared trust boundary](../README.md#shared-audit-surface)
 
 ## Basic blocks and machine state
 
@@ -225,22 +225,17 @@ unknown, and executing `JNE` requires a known ZF. [State and permissions](sym/re
 
 ## Auditing individual writes
 
-A write event gives the instruction address and the exact byte interval and
-contents written. It records a store even when the destination already contains
-those bytes. Masked qword stores emit only enabled lanes. Check the instruction
-semantics that emit the events and the theorem relating their replay to the
-existing interpreter. The plain block, packed SIMD and scalar interpreters have
-different instruction subsets. The scalar decoder fails on an unsupported
-encoding. Its vector-move decoder checks the full candidate instruction against
-the shared encoder. The straight-line frame theorem derives byte bounds for
-each executed store from its decoded operands and the incoming RSP.
-[Vector decoder](sym/assembly/VectorMoves.v) · [Frame theorem](sym/cursors/FrameInstructions.v) · [Write events](core/theory/WriteTrace.v) · [Block execution](sym/regions/BlockWrites.v) ·
-[Packed SIMD](sym/packing/PackedWrites.v) · [Scalar execution](sym/cursors/ScalarBytes.v)
-
-A completed call trace lists the caller's own stores, including the
-return-address push of each call, then the child's stores and the
-continuation's. `lend` widens a child's confined region to its caller's.
-[Call traces](sym/cursors/CallerRun.v) · [Same-value write control](tests/WriteFootprints.v)
+`Access.run` checks every byte each store writes against the store policy,
+including a store that writes back the old value. A masked qword store writes
+only its enabled lanes. `Policy.run_confined` proves that every byte the policy
+does not allow keeps its value, and the component contracts state the stored
+values through `load` and `byte` of the returned state. A CALL writes the eight
+bytes below the caller's stack pointer before the callee runs; `Calls.resume`
+composes a callee's run under its own store policy with the caller's, and
+`Symbolic.run_call` does so inside a symbolic walk. The vector-move decoder
+checks the full candidate instruction against the shared encoder.
+[Store policy](core/theory/Policy.v) · [Masked stores](core/theory/MaskedStore.v) ·
+[Nested calls](core/theory/Calls.v) · [Vector decoder](sym/assembly/VectorMoves.v)
 
 ## Run the conformance suite
 
@@ -327,7 +322,7 @@ From `verification/machine/`, build the core on its own, or add the symbolic pro
 (cd core && coq_makefile -f _CoqProject -o Makefile && make)
 (cd sym && coq_makefile -f _CoqProject -o Makefile && make)
 (cd tests && coq_makefile -f _CoqProject -o Makefile && make)
-coqchk -Q . Machine Machine.core.theory.StoreEvents Machine.sym.regions.RegionRun
+coqchk -Q . Machine Machine.core.theory.Symbolic Machine.sym.regions.RegionRun
 ```
 
 A consumer of the core alone maps `core/` with `-Q /path/to/core Machine.core`.

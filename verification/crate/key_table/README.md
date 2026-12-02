@@ -44,9 +44,9 @@ preserve bytes outside the requested extent. [Public contract](coq/Audit.v) ·
    on that state through all eight field and packing passes. Fetches and
    reads are checked inside the product and carry helpers and the seven
    cached additions. The epilogue reads six saved registers and the return
-   address from the caller’s 56-byte stack area. [Field permissions](coq/FieldAccess.v) ·
-   [Packing permissions](coq/PackingAccess.v) · [Cached addition](coq/CoreAdd.v) ·
-   [Return permissions](coq/ExitAccess.v)
+   address from the caller’s 56-byte stack area. [Entry](coq/IdentityAccess.v) ·
+   [Field passes](coq/FieldNative.v) · [Packed stores](coq/PackingNative.v) ·
+   [Cached addition](coq/AddCall.v) · [Return](coq/ReturnNative.v) · [Composition](coq/BuilderNative.v)
    Each store must lie in the 2,424-byte
    private stack, the point, or the eight tables. The six SysV callee-saved
    registers are restored and RET consumes the caller’s return word.

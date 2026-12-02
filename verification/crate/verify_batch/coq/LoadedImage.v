@@ -1,8 +1,7 @@
 From Ed25519Simd.Decode Require PowAddress.
-From Machine Require sym.cursors.LinkedRun sym.cursors.CursorSegment.
 From Coq Require Import List ZArith Lia.
-From Machine Require Import sym.regions.ByteMemory sym.regions.ByteExecution core.theory.WriteTrace sym.regions.MemoryGeometry.
-From Machine Require sym.cursors.MappedFetch.
+From Machine Require Import sym.regions.MemoryGeometry.
+From Machine.core Require State.
 From Ed25519Simd.SignatureScalar Require ObjectBytes OrderBytes.
 From Ed25519Simd.Sha512Challenge Require ObjectBytes LiteralBytes.
 From Ed25519Simd.KeyTable Require ObjectBytes.
@@ -52,37 +51,18 @@ Definition readonly mode bias x :=
  (exists a n,In (a,n) static_tables /\ extent bias a n x).
 Record loaded mode bias m allowed : Prop := {
  symbols : forall a bs,In (a,bs) (children mode) ->
-   fits64 (bias+a) (Z.of_nat(length bs)) /\ MappedFetch.mapped m (bias+a) bs;
+   fits64 (bias+a) (Z.of_nat(length bs)) /\ State.bytes_at m (bias+a) bs;
  tables_fit : forall a n,In (a,n) static_tables -> fits64 (bias+a) n;
  immutable : forall x,readonly mode bias x -> ~allowed x
 }.
 (* A live caller keeps one placement and one linked image across its children. *)
 Record environment pol bias e := Environment {
  site_placement : Return.placement e;
- site_image : loaded pol bias (LinkedCalls.mem e) (Return.writable e)
+ site_image : loaded pol bias (State.byte e) (Return.writable e)
 }.
 Arguments Environment {pol bias e} _ _.
 Arguments site_placement {pol bias e} _.
 Arguments site_image {pol bias e} _.
 
-Lemma symbol_available mode bias e allowed addr text : loaded mode bias (LinkedCalls.mem e) allowed ->
- In (addr,text) (children mode) -> LinkedRun.available e allowed (bias+addr) text.
-Proof.
- intros I C;split;[exact (proj2 (symbols _ _ _ _ I _ _ C))|].
- intros x R;apply (immutable _ _ _ _ I);left;exists addr,text;auto.
-Qed.
-
-(* The symbol is borrowed from the loaded image at the original entry.
-   Every recorded store since entry is disjoint from its code bytes. *)
-Arguments symbol_available {mode bias e allowed addr text} _ _.
-
-Lemma after mode bias m allowed ws : loaded mode bias m allowed -> confined allowed ws ->
- loaded mode bias (replay m ws) allowed.
-Proof.
- intros [Map Tab Apart] W;constructor;[|exact Tab|exact Apart].
- intros a bs I;destruct (Map a bs I) as [Range Exact];split;[exact Range|].
- eapply MappedFetch.keep_image;[exact Exact| |exact W];intros x InRange;apply Apart.
- left;exists a,bs;auto.
-Qed.
 Lemma scatter mode : In (Zip215.ScatterBytes.address,Zip215.ScatterBytes.symbol_bytes) (children mode).
 Proof. apply in_or_app;left;unfold common;do 16 right;left;reflexivity. Qed.

@@ -1,6 +1,6 @@
 From Coq Require Import ZArith Bool List Lia.
 From Machine.core.theory Require BitWords.
-From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory sym.regions.FlatMemory.
+From Machine Require Import sym.regions.ByteMemory sym.regions.FlatMemory.
 From Ed25519Simd.PostHash Require Import Lanes.
 From Ed25519Simd.PrepareChunk Require Import Caller Staging.
 Import ListNotations. Local Open Scope Z_scope.

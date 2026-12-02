@@ -5,7 +5,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.regions.Blocks sym.regions.WordBounds sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.ByteExecution.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Memory BlockWalk.
-From Machine Require Import sym.cursors.Correspond sym.regions.Transfers.
+From Machine Require Import sym.assembly.ScalarFacts sym.regions.Transfers.
 From Machine.sym.assembly Require Kernel.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -30,10 +30,10 @@ Qed.
 Lemma base_value loc c s b disp a : registers loc (Blocks.gpr c) s ->
   (b < 16)%nat -> pointer_at c b disp = Some a ->
   w64 (reg s (ProgramLayout.gpr_nat b) + disp) = w64 (address_of loc a).
-Proof. intros R B P. apply (pointer_value loc c); [exact R|now rewrite Correspond.gn_gpr_nat]. Qed.
+Proof. intros R B P. apply (pointer_value loc c); [exact R|now rewrite ScalarFacts.index_gpr_nat]. Qed.
 
 Lemma effective_address loc c s g disp a next :
-  registers loc (Blocks.gpr c) s -> pointer_at c (gn g) (disp_value 64 disp) = Some a ->
+  registers loc (Blocks.gpr c) s -> pointer_at c (gpr_index g) (disp_value 64 disp) = Some a ->
   w64 (address_of loc a) = address_of loc a ->
   ea s 64 next (Mem g None disp) = address_of loc a.
 Proof. intros R P A. unfold ea. rewrite Z.add_0_r. now rewrite (pointer_value _ _ _ _ _ _ R P). Qed.
@@ -75,7 +75,7 @@ Proof.
 Qed.
 
 Lemma load_row loc c d s dest g disp a pol next :
-  registers loc (Blocks.gpr c) s -> lanes d s -> pointer_at c (gn g) (disp_value 64 disp) = Some a ->
+  registers loc (Blocks.gpr c) s -> lanes d s -> pointer_at c (gpr_index g) (disp_value 64 disp) = Some a ->
   w64 (address_of loc a) = address_of loc a ->
   (forall j, (j<8)%nat -> vload s (address_of loc a) j = Blocks.memory d a j) ->
   let i := VMOV false dest 0 false (VMem (Mem g None disp)) in
@@ -92,7 +92,7 @@ Proof.
 Qed.
 
 Lemma store_row loc c d s src g disp a pol next :
-  registers loc (Blocks.gpr c) s -> lanes d s -> pointer_at c (gn g) (disp_value 64 disp) = Some a ->
+  registers loc (Blocks.gpr c) s -> lanes d s -> pointer_at c (gpr_index g) (disp_value 64 disp) = Some a ->
   w64 (address_of loc a) = address_of loc a -> permitted pol (address_of loc a) 64 = true ->
   let i := VMOVstore false (Mem g None disp) 0 src in
   exists t, exec pol i next s = Some t /\ rip t = w64 next /\

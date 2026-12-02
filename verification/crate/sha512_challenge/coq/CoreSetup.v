@@ -7,7 +7,6 @@ From Machine.core.theory Require Policy.
 From Ed25519Simd.Sha512Challenge Require FrameEnter VectorSpill.
 From Machine.core.theory Require Alignment.
 From Ed25519Simd.Sha512Challenge Require CoreEntry CoreLengths Frame Output.
-From Machine Require sym.cursors.StateView sym.cursors.Related.
 From SHA512 Require Spec LengthTrailer.
 
 Local Open Scope Z_scope.
@@ -25,19 +24,18 @@ Definition ready s t:=
 
 Definition saved_word s t row j:=load 8 t (stack s+512+64*Z.of_nat row+8*Z.of_nat j).
 Definition trailers s t:=forall j,(j<8)%nat ->
- let msg:=Output.challenge_input (StateView.cpu s) j in
+ let msg:=Output.challenge_input s j in
  saved_word s t 2 j=Z.of_nat(Loader.last_block msg) /\
  (Spec.big_endian 8 (Z.to_N (saved_word s t 0 j)) ++ Spec.big_endian 8 (Z.to_N (saved_word s t 1 j)))%list=
  Spec.big_endian 16 (Spec.bit_length msg).
 Theorem trailer s t : (forall row j,(row<3)%nat -> (j<8)%nat ->
- saved_word s t row j=Frame.length_word (vload s (reg s R8) j) row) -> Frame.bounded_lengths (StateView.cpu s) -> trailers s t.
+ saved_word s t row j=Frame.length_word (vload s (reg s R8) j) row) -> Frame.bounded_lengths s -> trailers s t.
 Proof.
  intros Rows Bounds j J msg.
  pose proof (Frame.length_words _ _ Bounds J) as [_ [Last Trailer]].
- assert (Len:vload s (reg s R8) j=Output.message_length (StateView.cpu s) j).
- { unfold vload;apply (StateView.word_view s). }
- rewrite !Rows by lia;rewrite Len;fold (Frame.length_value (StateView.cpu s) 2 j)
-   (Frame.length_value (StateView.cpu s) 0 j) (Frame.length_value (StateView.cpu s) 1 j).
+ assert (Len:vload s (reg s R8) j=Output.message_length s j) by reflexivity.
+ rewrite !Rows by lia;rewrite Len;fold (Frame.length_value s 2 j)
+   (Frame.length_value s 0 j) (Frame.length_value s 1 j).
  split;[exact Last|rewrite Trailer;apply LengthTrailer.trailer_correct].
 Qed.
 

@@ -100,14 +100,3 @@ Definition point_memory_safe layout (placed:placement->Z->Z->Prop) p size pad (i
 Definition point_output_initialized layout p (initial final:state) :=
  exists fuel es, record_path fuel p layout (fst initial)=Some(fst final,es) /\
    forall loc k, 0<=k<1280 -> writes_at loc es (origin loc point+k).
-
-From Machine Require sym.cursors.LinkedCalls.
-
-(* A doubling has no cached operand. Its placement is independent of RSI.
-   Both production and deferred-carry entries use the same pointer layout. *)
-Definition layout_at scratch point cache pc ret :=
- Placement (fun r => match r with 0%nat=>scratch | 1%nat=>point | _=>cache end) pc ret.
-Definition point_location scratch pc s cache := layout_at scratch (LinkedCalls.regs s 7%nat) cache
- pc (ByteRanges.read_word (LinkedCalls.mem s) (LinkedCalls.regs s 4%nat)).
-Definition double_loc scratch pc s := point_location scratch pc s 0.
-Definition add_loc scratch pc s := point_location scratch pc s (LinkedCalls.regs s 6%nat).

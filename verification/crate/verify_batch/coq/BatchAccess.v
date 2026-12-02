@@ -1,15 +1,14 @@
 (* All read and execute permissions are computed from the entry descriptors.
    A window may hash any of its eight borrowed message slices. *)
 From Coq Require Import List Bool ZArith Lia.
-From Machine Require Import sym.cursors.LinkedCalls.
 From Machine.core.theory Require Permissions GuardedRun.
 From Ed25519Simd.VerifyBatch Require Import Return BatchWindow.
 From Ed25519Simd.VerifyBatch Require ReadyCore DecoderCore ScalarRejectAccess ScreenCoverage.
 Local Open Scope Z_scope.
 
 Section Batch.
-Variables (pol:Equations.policy) (bias pc:Z) (text:list Z) (e:cpu).
-Definition windows:=map (fun i=>@ReadyCore.permissions (at_memory i (mem e)) pol bias pc text e)
+Variables (pol:Equations.policy) (bias pc:Z) (text:list Z) (e:State.state).
+Definition windows:=map (fun i=>@ReadyCore.permissions (at_memory i (State.byte e)) pol bias pc text e)
   (seq 0 (Scatter.count e)).
 Definition permissions:=Permissions.join (Screened.permissions pol bias pc text e) (Permissions.union windows).
 Definition requests p:=Screened.requests pol bias pc text e p \/ p=permissions.

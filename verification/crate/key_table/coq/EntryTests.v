@@ -3,6 +3,7 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import State Step.
 From Machine.core.theory Require Images ImageMemory.
+From Machine Require sym.regions.RegionCore.
 From Ed25519Simd.KeyTable Require Import Object Audit Frame ObjectBytes CachedBytes.
 From Ed25519Simd.Decode Require DecoderBytes HelperBytes.
 From Ed25519Simd Require Import Wide51.
@@ -48,7 +49,7 @@ Proof.
  assert (Check:forallb (fun k=>w k <? 2^52) (seq 0 160)=true) by (vm_compute;reflexivity).
  assert (Bounds:cache_bounds false w).
  { intros i j I J;change (i<20)%nat in I;unfold cell;split.
-   - unfold w,ByteRanges.buffer_words;rewrite RegionABI.reads_any;apply Memory.load8_range.
+   - unfold w,ByteRanges.buffer_words;rewrite RegionCore.reads_any;apply Memory.load8_range.
    - apply Z.ltb_lt;apply forallb_forall with (x:=(i*8+j)%nat) in Check;[exact Check|apply in_seq;lia]. }
  destruct (native_eight _ _ _ _ _ _ _ _ assembled_key_table_correct 0 entry
    eq_refl eq_refl Place eq_refl Map Apart) as (u & Prefix & Identity & n & t & R & _ & _ & _ & Center & Rows).

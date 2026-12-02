@@ -2,13 +2,14 @@ From Coq Require Import List ZArith Lia.
 From Machine Require Import sym.regions.Blocks sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.RegionResult.
 From Machine.core Require Import Bits State.
 From Machine.core.theory Require Import Basics Program Images.
-From Machine Require Import sym.cursors.Correspond sym.regions.Transfers sym.regions.Buffers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionABI.
+From Machine Require Import sym.regions.Transfers sym.regions.Buffers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionCore.
 From Ed25519Simd Require Import PointFrame PointCore.
 From Ed25519Simd.Double4 Require Import Double4ABI Double4Memory Double4Bytes Double4Spec.
 From Ed25519Simd.Double4 Require FrameProof.
 From Ed25519Simd.Double4 Require Import Program Audit.
 From Ed25519Simd.Double4 Require Logical ReadFootprint.
 Local Open Scope Z_scope.
+Local Notation gn g := (Z.to_nat (gpr_num g)) (only parsing).
 
 Lemma rows loc size gap : point_placement loc size gap -> addresses loc abi_layout.
 Proof.
@@ -36,7 +37,7 @@ Proof.
   destruct (concrete_entry_representable _ _ _ _ _ (zf s) _ Entry) as [_ [_ [_ Reg]]].
   destruct (Old _ _ _ _ (zf s) _ Entry) as [_ [final [after Call]]].
   pose proof (rows _ _ _ Place) as Rows.
-  destruct (RegionABI.call p abi_layout loc (policy loc gap) (mapped gap) raw (writable_byte loc gap)
+  destruct (RegionCore.call p abi_layout loc (policy loc gap) (mapped gap) raw (writable_byte loc gap)
     initial final after s _ _ Cert (readonly_point _ _ _ Place) Rows (fun a H=>H)
     (point_slots (fun _ _=>Unmapped) loc _ gap (fun _ _=>I) Place)
     (aligned_point p _ loc _ gap (fst initial) Place Stack eq_refl) (buffers_allow _ _ _ _)

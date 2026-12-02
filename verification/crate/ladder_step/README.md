@@ -18,15 +18,15 @@ Every read is inside the point, staged caches, private stack or caller’s retur
 slot. Every store is inside the point or private stack. The run restores the
 six SysV saved registers, advances RSP by eight, and returns to the address
 read from the original stack. Bounded inputs suffice for the coordinate
-formulas and reduced limb bounds. [Checked call and return](../../machine/sym/regions/RegionABI.v) · [Read and write regions](coq/Audit.v)
+formulas and reduced limb bounds. [Checked call and return](../../machine/sym/regions/RegionCore.v) · [Read and write regions](coq/Audit.v)
 
 ## What to audit
 
 1. **The call targets.** Match the wrapper, double4 and cached-add addresses
    and bytes in the audit manifest to the same ELF. The caller maps those
    three symbols at a common load bias. The core decodes each CALL from the
-   linked bytes, pushes its continuation and resumes on the CPU from the
-   callee’s RET. [Core caller proof](coq/CoreRun.v) · [Callee returns](coq/PointTraceCore.v) · [ELF extraction](audit.py)
+   linked bytes, pushes its continuation and resumes from the callee’s RET.
+   [Wrapper proof](coq/Wrapper.v) · [Callee contracts at the call sites](coq/CallSites.v) · [ELF extraction](audit.py)
 2. **The caller and staging.** Compare `placement_ok` with the call in the outer assembly loop.
    RDI points to the in-place 1,280-byte point. RSI points to a separate
    3,520-byte buffer with projective Odd at offset 0, affine
@@ -44,7 +44,7 @@ formulas and reduced limb bounds. [Checked call and return](../../machine/sym/re
    addition must produce T for the Even addition. Check that the initial XYZ
    represents P with nonzero Z and that each cache represents its named point
    with one nonzero scale, equal to one for the affine Base.
-   [Coordinate schedule](../../curve25519/Edwards.v) · [Group interpretation](../../curve25519/group/Representation.v) · [Composition of limb bounds](coq/Schedule.v)
+   [Coordinate schedule](../../curve25519/Edwards.v) · [Group interpretation](../../curve25519/group/Representation.v) · [Composition of limb bounds](coq/Object.v)
 
 Apply the [crate audit procedure](../README.md#what-to-audit) to all three
 symbols. The [doubling](../double4/README.md#what-to-audit) and
@@ -73,27 +73,25 @@ fixture checks the group interpretation in both modes. The linked RET probe
 accepts an eight-byte return slot and rejects the same slot shortened by one byte. The second command checks
 an unchanged control and four mutations. One swaps the odd and base operands
 in the group claim while leaving the bytes and coordinate contract intact.
-Two others change both the bytes and the modeled instructions so that byte
-equality succeeds before the execution proof fails.
+The other three change the linked bytes: the first call goes to the cached
+addition, the base addition omits T, and the epilogue restores the wrong
+register. Each is rejected by the wrapper proof.
 
 ## Proof boundaries
 
-[`LinkedCalls.v`](../../machine/sym/cursors/LinkedCalls.v) gives the wrapper instructions
-their encoding and sequencing. The wrapper and leaf refinement execute overlapping
-register and stack instructions with the same [word and byte operations](../../machine/sym/cursors/WordSemantics.v).
-The caller agreement theorems cover the relocated PC, registers, flags and memory. A
-call pushes its actual continuation. [`Callees.v`](coq/Callees.v) admits
-a return only with an execution of the linked callee's block interpreter
-and a replay of its memory events. [`Calls.v`](coq/Calls.v) applies one
-frame rule at all five call sites. [`Execution.v`](coq/Execution.v)
-tracks the live registers, saved stack slots, and original staged memory.
-For each checked invocation, the core fetches the callee bytes and runs
-through RET. The caller can resume with the exact volatile and saved registers,
-ZMM lanes, bytes and opmask bank from that return. The arithmetic proof uses
-that same returned memory. The wrapper proof follows its three pushes, all five
-calls, pops and final RET. The public result takes its coordinates and Edwards
-point from the memory reached by that execution. The outer ladder and the
-experimental private-entry fixture also use the schedule certificate. [Schedule certificate](coq/ScheduleProof.v) · [Wrapper return](coq/CoreRun.v)
+The wrapper proof steps the core over the linked wrapper bytes with the
+symbolic tactic and checks every fetch, read and store against the
+permissions and store policy of the public statement. At each CALL it
+inserts the callee's own core contract, the `core_return` field of the
+[doubling](../double4/coq/Audit.v) and [cached-addition](../cached_add/coq/Audit.v)
+theorems, under the wrapper's permissions: the callee's code is one of the
+three texts, its reads lie in the point, the staged caches or the private
+stack, and its stores in the point or the stack below the wrapper's saved
+slots. Between calls the proof keeps the saved slots, the argument copies in
+RBX, R12 and R13 and every byte the policy excludes, so each staged operand is
+read from the original memory. [Wrapper run](coq/Wrapper.v) · [Call sites](coq/CallSites.v)
+The [public theorem](coq/Object.v) composes the five callee specifications
+into the ladder formula, its limb bounds and its group meaning.
 
 The hardware comparison includes the ladder differential and SysV ABI tests.
 The [shared audit surface](../../README.md#shared-audit-surface) describes the

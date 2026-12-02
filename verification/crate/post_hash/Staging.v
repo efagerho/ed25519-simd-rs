@@ -1,5 +1,4 @@
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import sym.cursors.LinkedCalls.
 From Ed25519Simd.Decode Require Import Glue.
 From Machine Require sym.assembly.ProgramLayout.
 From Machine.core Require State Instr Encode.
@@ -14,7 +13,7 @@ Definition candidate_ops := [PushReg 3;PushReg 12;Reserve;Mov 3 7;Mov 12 6;
  LoadInput 1 72;Mov 8 4;SetReg 9 1;Call MultiplyPoint;Release;PopReg 12;PopReg 3].
 Definition instr (address:callee->Z) command : fragment := match command with
  | PushReg r=>fixed(Encode.encode (Instr.PUSH (ProgramLayout.gpr_nat r))) | PopReg r=>fixed(Encode.encode (Instr.POP (ProgramLayout.gpr_nat r)))
- | Mov d s=>fixed(LinkedCalls.encoding 0 (Copy d s))
+ | Mov d s=>fixed(Encode.encode (ProgramLayout.MovReg d s))
  | SetReg r v=>if v=?0 then fixed((if (8<=?Z.of_nat r) then [0x45] else [])++[0x31;0xc0+9*(Z.of_nat r mod 8)]) else fixed(Encode.encode (Instr.MOVri32 (ProgramLayout.gpr_nat r) v))
  | LoadInput d n=>fixed[0x49;0x8b;0x44+8*Z.of_nat d;0x24;n]
  | Reserve=>fixed[0x48;0x81;0xec;0x08;0x02;0;0] | Release=>fixed[0x48;0x81;0xc4;0x08;0x02;0;0]

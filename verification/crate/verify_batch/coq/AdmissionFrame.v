@@ -2,7 +2,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Basics Reads Images BranchTree Program Memory.
-From Machine.core.theory Require Permissions BlockAccess.
+From Machine.core.theory Require Permissions BlockAccess Symbolic.
 From Ed25519Simd.VerifyBatch Require StrictBytes ZipBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -13,10 +13,23 @@ Local Definition begin:=Eval vm_compute in match build 8 img entry_cut 0 with So
 Local Definition exit_off:=ZipBytes.address-StrictBytes.address.
 Local Definition finish:=Eval vm_compute in match build 4 img (Z.eqb exit_off) 62 with Some p=>p|None=>End end.
 Definition stack_policy sp:=Policy (Permissions.within (sp-16) 16).
-Definition stacked s:=let sp:=reg s RSP in write_mem (write_mem (mem s) (sp-8) 8 (byte_of (reg s RDI)))
- (sp-16) 8 (byte_of (reg s RDX)).
 Definition saved s t:=reg t RSP=reg s RSP-24 /\ reg t R10=reg s RDI /\ reg t R11=reg s RSI /\
- (forall g,g<>RSP -> g<>R10 -> g<>R11 -> reg t g=reg s g) /\ mem t=stacked s.
+ (forall g,g<>RSP -> g<>R10 -> g<>R11 -> reg t g=reg s g) /\
+ load 8 t (reg s RSP-8)=reg s RDI /\ load 8 t (reg s RSP-16)=reg s RDX /\
+ (forall x,~(reg s RSP-16<=x<reg s RSP) -> byte t x=byte s x).
+Local Definition stacked s:=Symbolic.stored (Symbolic.stored s (reg s RSP-8) 8 (byte_of (reg s RDI)))
+ (reg s RSP-16) 8 (byte_of (reg s RDX)).
+Local Lemma stacked_reads s t : (forall x,byte t x=byte (stacked s) x) ->
+ load 8 t (reg s RSP-8)=reg s RDI /\ load 8 t (reg s RSP-16)=reg s RDX /\
+ (forall x,~(reg s RSP-16<=x<reg s RSP) -> byte t x=byte s x).
+Proof.
+ intro B;unfold stacked in B;split;[|split].
+ - transitivity (load 8 (Symbolic.stored s (reg s RSP-8) 8 (byte_of (reg s RDI))) (reg s RSP-8)).
+   + apply load_ext;intros i I;apply (Symbolic.byte_as_stored _ _ _ _ _ _ B);lia.
+   + rewrite Symbolic.load_stored_same;apply w64_idem.
+ - rewrite (Symbolic.load_as_stored _ _ _ _ B);apply w64_idem.
+ - intros x Out;rewrite (Symbolic.byte_as_stored _ _ _ _ _ x B) by lia;apply Symbolic.byte_stored_out;lia.
+Qed.
 Theorem enter bias s :
  let base:=bias+StrictBytes.address in let sp:=reg s RSP in
  loaded s base code -> (0<=base /\ base+Z.of_nat(length code)<=2^64) ->
@@ -39,6 +52,9 @@ Proof.
  rewrite (w64_small (sp-8) ltac:(lia));replace (sp-8-8) with (sp-16) by ring.
  rewrite (w64_small (sp-16) ltac:(lia)),(P (sp-16) ltac:(lia) ltac:(lia)).
  cbv beta iota zeta delta [option_map];repeat split;try solve [intros ? ? []|reflexivity].
+ all: try solve [refine (proj1 (stacked_reads s _ _));intro;reflexivity
+   |refine (proj1 (proj2 (stacked_reads s _ _)));intro;reflexivity
+   |refine (proj2 (proj2 (stacked_reads s _ _)));intro;reflexivity].
  all: repeat first [rewrite reg_with_pc|rewrite reg_with_mem|rewrite reg_set_flags|rewrite reg_set_reg_same
    |rewrite reg_set_reg_other by discriminate|rewrite w64_idem|rewrite (w64_small (sp-16) ltac:(lia))].
  all: try reflexivity;try apply w64_idem.
@@ -50,7 +66,7 @@ Qed.
 Definition exit_access base sp:=G.Permissions (Permissions.within base (Z.of_nat(length code))) (Permissions.within (sp-16) 16).
 Definition restored sp s t:=reg t RSP=sp /\ reg t RDI=load 8 s (sp-8) /\
  reg t RDX=load 8 s (sp-16) /\
- (forall g,g<>RSP -> g<>RDI -> g<>RDX -> reg t g=reg s g) /\ mem t=mem s.
+ (forall g,g<>RSP -> g<>RDI -> g<>RDX -> reg t g=reg s g) /\ (forall a,byte t a=byte s a).
 Theorem leave bias sp s :
  let base:=bias+StrictBytes.address in
  loaded s base code -> (0<=base /\ base+Z.of_nat(length code)<=2^64) ->
@@ -65,7 +81,7 @@ Proof.
  assert (N:w64 (((reg s RSP) mod 2^64+8 mod 2^64) mod 2^64)=sp-16).
  { rewrite SP,(Z.mod_small (sp-24)) by lia;change (8 mod 2^64) with 8;
    rewrite Z.mod_small by lia;rewrite w64_small by lia;lia. }
- repeat split;try solve [intros ? ? []|reflexivity].
+ repeat split;try solve [intros ? ? []|reflexivity|intro;reflexivity].
  all: try (unfold Permissions.data_allowed;apply Permissions.single_span).
  all: repeat first [rewrite reg_with_pc|rewrite reg_set_flags|rewrite reg_set_reg_same|rewrite reg_set_reg_other by discriminate
   |rewrite load_with_pc|rewrite load_set_flags|rewrite load_set_reg|rewrite rip_with_pc|rewrite w64_idem|rewrite N
@@ -75,19 +91,3 @@ Proof.
  f_equal;unfold base,StrictBytes.address,ZipBytes.address;lia.
 Qed.
 
-Lemma slots s t : mem t=stacked s -> load 8 t (reg s RSP-8)=reg s RDI /\ load 8 t (reg s RSP-16)=reg s RDX.
-Proof.
- intro M;split;match goal with |- load _ _ _=reg _ ?r =>
-   transitivity (w64(reg s r));[apply load8_bytes|apply w64_idem] end;
- intros j J;unfold byte;rewrite M;unfold stacked,write_mem;
- repeat match goal with |- context[if ?b then _ else _] => destruct b eqn:? end;
- repeat match goal with
- | H:(_ && _)%bool=true |- _ => apply andb_true_iff in H as [? ?]
- | H:(_ && _)%bool=false |- _ => apply andb_false_iff in H as [?|?]
- | H:(_ <=? _)=true |- _ => apply Z.leb_le in H
- | H:(_ <=? _)=false |- _ => apply Z.leb_gt in H
- | H:(_ <? _)=true |- _ => apply Z.ltb_lt in H
- | H:(_ <? _)=false |- _ => apply Z.ltb_ge in H
- end;try lia;
- match goal with |- byte_of _ ?a mod 256=byte_of _ ?b =>replace a with b by ring;apply Z.mod_small,Z.mod_pos_bound;lia end.
-Qed.

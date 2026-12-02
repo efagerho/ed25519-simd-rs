@@ -195,8 +195,9 @@ run leaves unchanged. Values, confinement and reads come from one walk.
 - The differential comparison executes single instructions of every constructor
   except the control transfers on this core and on the CPU from the same whole
   state, including the carry flag. [Entry state](../tests/Differential.v)
-- The byte-level interpreter the batch proof steps decodes with this
-  decoder. Each cursor step preserves its relation to the physical CPU. [Soundness](../sym/cursors/StepSim.v)
+- Every component proof states its blocks as permission-checked runs of this
+  core. The tactic `symbolic` steps the decoder and `Step.exec` directly, and
+  the region, lane and block interpreters prove the core run they describe. [Symbolic proofs](../sym/README.md)
 - The semantics are handwritten from the Intel SDM. Agreement with an
   independent x86 specification remains open. The model covers sequential
   execution. Its architectural boundary is documented in the [shared audit guide](../../README.md#shared-audit-surface).

@@ -19,7 +19,7 @@ Theorem returns bias s : images_ok bias images s -> rip s=w64(bias+outer) ->
  reg s RSI=0 -> reg s RSP+8<=2^64 ->
  exists n t,G.run (permissions bias (reg s RSP)) (Policy (fun _=>false)) n s=Some t /\
  rip t=load 8 s (reg s RSP) /\ reg t RSP=w64(reg s RSP+8) /\ reg t RAX=1 /\
- (forall g,g<>RAX -> g<>RSP -> reg t g=reg s g) /\ mem t=mem s.
+ (forall g,g<>RAX -> g<>RSP -> reg t g=reg s g) /\ (forall a,byte t a=byte s a).
 Proof.
  intros Im PC Empty Room.
  assert (RO:readonly bias images (Policy (fun _=>false))) by (intros a bs In j J;reflexivity).
@@ -34,6 +34,7 @@ Proof.
  all: try solve [unfold Permissions.data_allowed;apply Permissions.single_span;change
    (G.span_ok (Permissions.within (reg s RSP) 8) (reg s RSP) 8=true);
    apply Permissions.span_within;pose proof (w64_range (gprs s RSP));fold (reg s RSP) in *;lia].
+ all: try solve [intro;reflexivity].
  all: try apply w64_small,load8_range;try apply w64_idem.
  all: try (intros g A B;destruct g;reflexivity || contradiction).
 Qed.

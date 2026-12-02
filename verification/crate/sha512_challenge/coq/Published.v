@@ -4,7 +4,6 @@ From Coq Require Import List ZArith NArith Bool Strings.Byte Lia.
 From Machine.core Require Import Bits State Step.
 From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
 From Machine.core.theory Require Policy.
-From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec Facts BlockWords.
 From Ed25519Simd.Sha512Challenge Require Stream CompressBlock CallFrame CoreSetup FirstBlock CorePublish
  CoreFeed Frame Output Block BlockInput Loader Lanes LoopControl RowFrame.

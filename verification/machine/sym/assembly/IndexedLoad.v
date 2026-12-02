@@ -1,5 +1,5 @@
 From Coq Require Import ZArith List Bool Lia.
-From Machine Require sym.assembly.ProgramLayout.
+From Machine Require sym.assembly.ProgramLayout sym.assembly.ScalarFacts.
 From Machine.core Require State Instr Encode Step.
 From Machine.core.theory Require Basics.
 Import ListNotations. Local Open Scope Z_scope.
@@ -40,7 +40,7 @@ Notation encode := Encode.encode (only parsing).
 
 (* The address form a core operand stands for. Every index reads as RAX
    with scale one; [valid] accepts no other. *)
-Definition gpr_index (r : State.gpr) : nat := Z.to_nat (State.gpr_num r).
+Notation gpr_index := ScalarFacts.gpr_index (only parsing).
 Definition of_core tuple (a : Instr.addr) := match a with
   | Instr.Mem b index d =>
       Addr (gpr_index b) (match index with Some _ => true | None => false end) (Step.disp_value tuple d)
@@ -88,12 +88,9 @@ Definition valid (ins : Instr.instr) :=
   | Instr.VINSERTI64X4 d r a imm => low d && low r && operand_ok 32 a && ((imm =? 0) || (imm =? 1))
   | _ => false end.
 
-Lemma gpr_nat_index r : g (gpr_index r) = r.
-Proof. destruct r; reflexivity. Qed.
-Lemma index_range r : (gpr_index r <? 16)%nat = true.
-Proof. destruct r; reflexivity. Qed.
-Lemma index_gpr_nat b : (b < 16)%nat -> gpr_index (g b) = b.
-Proof. intro B. do 16 (destruct b as [|b]; [reflexivity|]). lia. Qed.
+Notation gpr_nat_index := ScalarFacts.gpr_nat_index (only parsing).
+Notation index_range := ScalarFacts.index_range (only parsing).
+Notation index_gpr_nat := ScalarFacts.index_gpr_nat (only parsing).
 Lemma of_core_addr tuple a : 0 < tuple -> (base a < 16)%nat -> of_core tuple (core_addr tuple a) = a.
 Proof.
   intros T B. destruct a as [b ix d]. unfold core_addr, of_core. cbn [base indexed displacement] in *.

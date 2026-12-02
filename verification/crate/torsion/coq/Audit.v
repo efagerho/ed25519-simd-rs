@@ -28,7 +28,7 @@ Definition lane_result mask j q r :=
 Definition core_rows (s : State.state) (b : State.gpr) (k : nat) : Z :=
   State.load 8 s (State.reg s b + 8 * Z.of_nat k).
 
-(* The circuit and ordered store log support composition with a cursor. *)
+(* The circuit of every path: its ordered stores stay in the private stack, and its result. *)
 Record circuit_facts : Prop := {
   write_footprint : forall pad, (pad<4)%nat -> stack_writes 1032 pad (program_writes 1500 1032 20 code pad);
   run_correct : forall pad p r initial, (pad < 4)%nat -> input_bounds p r ->

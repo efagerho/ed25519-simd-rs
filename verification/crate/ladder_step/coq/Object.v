@@ -1,45 +1,32 @@
+(* The public ladder-step theorem: the wrapper's checked run and the
+   composition of the five callee specifications into the ladder formula
+   and its group meaning. *)
 From Coq Require Import List ZArith Lia.
-From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.ByteMemory.
-From Machine.core.theory Require Import Basics Memory.
-From Machine Require Import sym.cursors.Related sym.cursors.StateView sym.regions.RegionABI.
-From Ed25519Simd Require Import Wide51.
+From Machine.core Require Import Bits State.
+From Machine.core.theory Require Import Basics Program.
+From Machine Require Import sym.regions.FlatMemory sym.regions.RegionCore.
+From Ed25519Simd Require Import Wide51 PointResults.
+From Curve25519 Require Import Edwards.
+From Curve25519.group Require Import Representation.
+From Ed25519Simd.CachedAdd Require Import CachedAddABI.
 From Ed25519Simd.LadderStep Require Import LinkedBytes Callees Audit.
-From Ed25519Simd.LadderStep Require History.
+From Ed25519Simd.LadderStep Require Import Wrapper.
 Local Open Scope Z_scope.
 
 Theorem assembled_ladder_step_correct : ladder_contract.
 Proof.
  intros slide sc pad full s pt cache Place Code PC SP Flag Bound Odd Base Even.
- set (p:=initial (slide+wrapper_pc) (StateView.cpu s) (State.cf s)).
- assert (Images:LeafHistory.images slide (mem(machine p))).
- { split;[apply (Code _ _ (or_introl eq_refl))|split].
-   - rewrite double_binding;apply (Code _ _ (or_intror(or_introl eq_refl))).
-   - rewrite add_binding;apply (Code _ _ (or_intror(or_intror(or_introl eq_refl)))). }
- destruct (History.checked slide sc pad pt cache full p eq_refl Images Place (StateView.words s)
-    SP eq_refl eq_refl Flag Bound Odd Base Even) as [q H].
- destruct (History.core_return _ _ _ _ _ _ _ H (State.kmasks s) s PC (StateView.represents s))
-   as (n & t & Run & End & Match).
- pose proof (History.words _ _ _ _ _ _ _ H) as WF.
- pose proof (rd_mem _ _ _ _ WF Match) as Bytes.
- assert (Words:forall i,RegionABI.words t pt i=buffer_words(mem(machine q))pt i)
-    by apply (RegionABI.words_eq _ _ Bytes).
- assert (Point:forall j,(j<8)%nat -> point_values (RegionABI.words t pt) j=point_values (buffer_words(mem(machine q))pt) j).
- { intros j J;apply point_values_ext;[intros;apply Words|exact J]. }
- exists n,t;split;[exact Run|split].
- - split.
-   + rewrite End,(History.back _ _ _ _ _ _ _ H).
-     change (Bits.w64(read_word (State.byte s) (State.reg s State.RSP))=State.load 8 s (State.reg s State.RSP)).
-     rewrite <-(StateView.word_view s);apply w64_small,load8_range.
-   + split.
-     * rewrite (rd_reg _ _ _ _ WF Match);change (LinkedCalls.regs(machine q) 4%nat=Bits.w64(State.reg s State.RSP+8)).
-       rewrite (History.stack _ _ _ _ _ _ _ H);apply eq_sym,w64_small.
-       pose proof (stack_fits _ _ _ _ _ Place) as [Lo Limit];pose proof (reg_range s State.RSP);change (0<=State.reg s State.RSP+8<2^64);lia.
-     * intros g Saved;change (In (ScalarBytes.gn g) SysV.sysv_saved) in Saved;rewrite (rd_reg _ _ _ _ WF Match g),(History.saved _ _ _ _ _ _ _ H _ Saved).
-       apply RegionABI.reg_at.
- - split;[|split;[|split]].
-   + intros c j C J i I;unfold cell;rewrite Words;exact (History.bound _ _ _ _ _ _ _ H c j C J i I).
-   + intros j J;rewrite Point by exact J;exact (History.coordinates _ _ _ _ _ _ _ H j J).
-   + intros F i j I J;unfold cell;rewrite Words;exact (History.omitted _ _ _ _ _ _ _ H F i j I J).
-   + intros j P O B E J Input CO CB CE;change (Representation.represents_point full (point_values (RegionABI.words t pt) j) (Representation.ladder_sum P O B E)).
-     rewrite Point by exact J;exact (History.value _ _ _ _ _ _ _ H j P O B E J Input CO CB CE).
+ destruct (wrapper slide sc pad pt cache full Place s Code PC SP eq_refl eq_refl Flag)
+   as (k & t & Run & Ret & w1 & w2 & w3 & w4 & D1 & A2 & D3 & A4 & A5).
+ exists k,t;split;[exact Run|split;[exact Ret|]].
+ assert (V:has_value (words s pt) (fun j=>point_values (words s pt) j)) by (intros j J c C;reflexivity).
+ destruct (double_values false _ _ _ V Bound D1) as [B1 V1].
+ destruct (add_values false false false _ _ _ _ V1 (handoff_bounds _ _ B1) Odd A2) as [B2 V2].
+ destruct (double_values false _ _ _ V2 (strict_loose _ B2) D3) as [B3 V3].
+ destruct (add_values false true true _ _ _ _ V3 (handoff_bounds _ _ B3) Base A4) as [B4 V4].
+ destruct (add_values false full false _ _ _ _ V4 (handoff_bounds _ _ B4) Even A5) as [B5 V5].
+ split;[exact B5|split;[exact V5|split;[exact (proj1 A5)|]]].
+ intros j P O Bp E Lane Repr OddCache BaseCache EvenCache.
+ eapply represents_equivalent;[exact (V5 j Lane)|].
+ now apply ladder_represents.
 Qed.

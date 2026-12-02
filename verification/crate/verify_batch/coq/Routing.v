@@ -1,7 +1,7 @@
 (* The descriptor transpose operates on qwords. A token (row,field) is the
    original source of a qword, independent of its memory contents. *)
 From Coq Require Import List ZArith Lia.
-From Machine Require Import sym.assembly.IndexedLoad sym.packing.IndexedLoads.
+From Machine Require Import sym.assembly.IndexedLoad sym.packing.IndexedOps.
 From Machine Require sym.assembly.VectorMoves.
 Import ListNotations. Local Open Scope nat_scope.
 

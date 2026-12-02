@@ -18,7 +18,7 @@ Definition encoded s := PointWords.pack (qword s 0) (qword s 8) (qword s 16) (qw
 
 Definition returned s t :=
  rip t=load 8 s (reg s RSP) /\ reg t RSP=w64(reg s RSP+8) /\
- mem t=mem s /\ vecs t=vecs s /\ kmasks t=kmasks s /\
+ (forall a,byte t a=byte s a) /\ (forall z j,lane t z j=lane s z j) /\ (forall k j,kbit t k j=kbit s k j) /\
  (forall r,r<>RAX -> r<>RDX -> r<>RSP -> reg t r=reg s r).
 
 Local Lemma zero_cmp x y : 0<=x<2^64 -> 0<=y<2^64 ->
@@ -119,7 +119,7 @@ Proof.
  follow R SP A B C D.
  all: split.
  all: try (unfold returned;split;[apply w64_small,load8_range|split;[apply w64_idem|]];
-   split;[reflexivity|split;[reflexivity|split;[reflexivity|]]];
+   split;[intro;reflexivity|split;[intros ? ?;reflexivity|split;[intros ? ?;reflexivity|]]];
    intros g H1 H2 H3;destruct g;congruence || reflexivity).
  all: regs_reduce; repeat rewrite Z.lxor_nilpotent; change (trunc 32 0) with 0; change (trunc 32 1) with 1.
  all: match goal with |- (?x=1 <-> _) /\ _ => first [change x with 1|change x with 0] end.

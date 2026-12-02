@@ -14,6 +14,7 @@ From Machine.core.theory Require Permissions BlockAccess.
 Module Guard := Machine.core.Access.
 Module GuardFacts := Machine.core.theory.Permissions.
 From Machine.sym Require Circuit CircuitFacts.
+From Machine.sym.assembly Require Instructions ScalarFacts.
 From Machine.sym Require Import Walk Wires.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -21,10 +22,8 @@ Local Open Scope Z_scope.
 Module MT := Circuit.
 Module CF := CircuitFacts.
 
-Definition gn (b : nat) : gpr := match gpr_of_num (Z.of_nat b) with Some g => g | None => RAX end.
-
-Lemma gn_gnum g : gn (gnum g) = g.
-Proof. destruct g; reflexivity. Qed.
+Notation gn := Instructions.gpr_nat (only parsing).
+Notation gn_gnum := ScalarFacts.gpr_nat_index (only parsing).
 
 Section Sound.
 Variables (s0 : state) (slide : Z) (images : list image) (rows : nat -> nat) (pad : nat) (depth : Z).

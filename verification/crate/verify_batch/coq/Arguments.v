@@ -2,7 +2,7 @@
    offsets from the wrapper's RSP at the call site. Qword stack writes are
    aligned and the only byte read precedes the overwrite of that slot. *)
 From Coq Require Import List ZArith.
-From Machine Require Import sym.assembly.IndexedLoad sym.cursors.LinkedCalls.
+From Machine Require Import sym.assembly.IndexedLoad.
 From Machine Require sym.assembly.ProgramLayout.
 From Machine.core Require State Instr Encode.
 Import ListNotations. Local Open Scope Z_scope.

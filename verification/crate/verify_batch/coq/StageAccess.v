@@ -13,6 +13,11 @@ Module G:=Machine.core.Access.
 Definition permissions o (text:list Z) areas := G.Permissions
  (Permissions.within o (Z.of_nat(length text))) (RegionAccess.in_regions areas).
 
+(* The descriptor rows of the window, the saved table pointer and, for a
+   short window, the padded copy in the frame. *)
+Definition ranges base n f := [(base,40*Z.of_nat(Nat.min n 8));(f+936,8);
+ (f,if (n<?8)%nat then 320 else 0)].
+
 Definition body := Eval vm_compute in
  match BlockWalk.decode_block 41 [(0,Image.local_code)] 82 with Some ops=>ops | None=>[] end.
 Definition block delta := body++[(5%nat,CALL (delta-offset Prepared))].

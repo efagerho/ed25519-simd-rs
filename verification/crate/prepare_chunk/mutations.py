@@ -59,12 +59,12 @@ def check(elf, audit, work):
 
     # Leave the linked call and the scalar program intact. Require RET to
     # land one byte inside the following TEST instruction.
-    expected = "ip=word (scalar_next common_pc slide)"
+    expected = "rip t=Bits.w64(slide+common_pc+65)"
     if original.count(expected) != 1:
         raise ValueError("missing scalar return specification")
-    source.write_text(original.replace(expected, "ip=word (scalar_next common_pc slide+1)"))
+    source.write_text(original.replace(expected, "rip t=Bits.w64(slide+common_pc+66)"))
     compile_module(work, FLAGS, ns, "Audit")
-    compile_module(work, FLAGS, ns, "Object", reject=True)
+    compile_module(work, FLAGS, ns, "Object", reject=True, diagnostic="while it is expected to have type")
     print("Public preparation theorem rejected an off-by-one scalar return", flush=True)
 
 

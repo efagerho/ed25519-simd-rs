@@ -2,7 +2,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Memory Octets Program Permissions BlockWalk.
-From Machine Require sym.packing.Packed.
 From Ed25519Simd.Sha512Challenge Require VectorRows.
 Import VectorRows (frame).
 From Ed25519Simd.Sha512Challenge Require Import Transpose.
@@ -23,9 +22,9 @@ Definition tracks s m t := frame s t /\ forall r i,(i<64)%nat ->
 Lemma update s m t dest values origins next :
  tracks s m t ->
  (forall i,(i<64)%nat -> known s (origins i) (vbyte (lane (set_vec t dest values) dest) i)) ->
- tracks s (Packed.update m dest origins) (with_pc (set_vec t dest values) next).
+ tracks s (Transpose.update m dest origins) (with_pc (set_vec t dest values) next).
 Proof.
- intros [F T] New;split;[exact F|]. intros r i I;unfold Packed.update.
+ intros [F T] New;split;[exact F|]. intros r i I;unfold Transpose.update.
  destruct (Nat.eqb_spec r dest) as [->|N];[apply New,I|].
  unfold vbyte;rewrite lane_with_pc,lane_set_vec_other by exact N;apply T,I.
 Qed.
@@ -33,7 +32,7 @@ Qed.
 Definition routed s (src:nat->nat*nat) j := let '(r,k):=src j in lane s r k.
 Lemma route_bytes s m t z src values next : tracks s m t -> (forall j,(j<8)%nat -> (snd(src j)<8)%nat) ->
  (forall j,(j<8)%nat -> values j=routed t src j) ->
- tracks s (Packed.update m z (read_perm m src)) (with_pc (set_vec t z values) next).
+ tracks s (Transpose.update m z (read_perm m src)) (with_pc (set_vec t z values) next).
 Proof.
  intros T Bound Values;apply update;[exact T|]. intros i I.
  assert (J:(i/8<8)%nat) by (apply Nat.div_lt_upper_bound;lia). specialize (Bound _ J).
@@ -60,8 +59,8 @@ Proof.
      destruct (Nat.even j);now rewrite ?Nat.add_0_r.
  - cbn [instruction exec];eexists;split;[reflexivity|split;[reflexivity|]].
    apply route_bytes;[exact T| |].
-   + intros j J;unfold Packed.shuffle_source;cbn [snd];pose proof (Nat.mod_upper_bound (imm/4^(j/2)) 4 ltac:(lia));pose proof (Nat.mod_upper_bound j 2 ltac:(lia));lia.
-   + intros j J;unfold routed,Packed.shuffle_source;now rewrite Nat2Z.id.
+   + intros j J;unfold Bits.shuffle_source;cbn [snd];pose proof (Nat.mod_upper_bound (imm/4^(j/2)) 4 ltac:(lia));pose proof (Nat.mod_upper_bound j 2 ltac:(lia));lia.
+   + intros j J;unfold routed,Bits.shuffle_source;now rewrite Nat2Z.id.
  - cbn [instruction exec]. eexists;split;[reflexivity|split;[reflexivity|]].
    cbn [Transpose.step];apply update;[exact T|]. intros i I.
    assert (Range:forall k,(k<64)%nat -> 0<=vbinb_byte VPSHUFB (lane c a) (lane c b) k<256).
@@ -140,7 +139,7 @@ Lemma unmodified ops r m : forallb (fun op=>negb(Nat.eqb r (dest op))) ops=true 
 Proof.
  revert m;induction ops as [|op ops IH];intros m H;[reflexivity|].
  cbn [forallb] in H;apply andb_true_iff in H as [Other Rest];cbn [fold_left];rewrite IH by exact Rest.
- destruct op;cbn [Transpose.step dest] in *;unfold Packed.update;
+ destruct op;cbn [Transpose.step dest] in *;unfold Transpose.update;
  apply negb_true_iff in Other;now rewrite Other.
 Qed.
 Definition kept first r := (16<=r<24)%nat \/ (first=8%nat /\ (r<8)%nat).

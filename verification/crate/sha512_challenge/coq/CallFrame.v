@@ -5,8 +5,7 @@ From Coq Require Import List ZArith NArith Bool Lia Strings.Byte.
 From Machine.core Require Import Bits State Step.
 From Machine.core.theory Require Import Basics Memory Reads Program Permissions.
 From Machine.core.theory Require Policy Images Calls.
-From Machine Require sym.cursors.StateView sym.cursors.Related.
-From Machine Require sym.regions.FlatMemory sym.regions.MemoryGeometry sym.regions.ByteMemory.
+From Machine.core.theory Require ByteRanges.
 From Ed25519Simd.Sha512Challenge Require Rows Loader Frame CoreSetup CoreInitial Output MixedRows RowDispatch RowCall.
 From SHA512 Require Spec.
 Local Open Scope Z_scope.
@@ -56,9 +55,9 @@ Proof.
  - eapply (region_read _ _ (reg s RSI) 256);[cbn [regions In];tauto|exact R].
  - eapply (region_read _ _ (reg s RDX) 256);[cbn [regions In];tauto|exact A].
 Qed.
-Definition placement s a code ro:=Frame.placement (StateView.cpu s) a (Z.of_nat(length (A:=Z) code)) ro.
-Definition source s:=Frame.source (StateView.cpu s).
-Lemma writable_at s x : writable (policy s) x=true <-> Frame.writable (StateView.cpu s) x.
+Definition placement s a code ro:=Frame.placement s a (Z.of_nat(length (A:=Z) code)) ro.
+Definition source s:=Frame.source s.
+Lemma writable_at s x : writable (policy s) x=true <-> Frame.writable s x.
 Proof.
  change (within (CoreSetup.stack s-8) (reg s RSP-CoreSetup.stack s+8) x || within (reg s RDI) 512 x=true <->
    CoreSetup.stack s-8<=x<reg s RSP \/ reg s RDI<=x<reg s RDI+512).
@@ -141,13 +140,12 @@ Local Lemma address_ok g j : reg s g+64<=2^64 -> (j<8)%nat -> w64(reg s g+8*Z.of
 Proof. intros;apply w64_small;pose proof(reg_range s g);lia. Qed.
 
 Lemma arrays j : (j<8)%nat -> reg t R11=reg s R8 -> reg t R9=reg s RCX ->
- RowDispatch.row_length t j=Output.message_length (StateView.cpu s) j /\
+ RowDispatch.row_length t j=Output.message_length s j /\
  RowDispatch.row_pointer t j=load 8 s (reg s RCX+8*Z.of_nat j).
 Proof.
  intros J L P;destruct (Frame.tables_fit _ _ _ _ layout) as [_ [_ [Ptrs Lens]]].
  unfold RowDispatch.row_length,RowDispatch.row_pointer,RowDispatch.address;rewrite L,P;rewrite !address_ok by (exact (proj2(proj1 Ptrs)) || exact (proj2(proj1 Lens)) || exact J);split.
- - rewrite (source_word (reg s R8) 64 _ Lens) by lia.
-   apply (StateView.word_view s).
+ - apply (source_word (reg s R8) 64 _ Lens);lia.
  - apply (source_word (reg s RCX) 64 _ Ptrs);lia.
 Qed.
 
@@ -158,9 +156,8 @@ Proof.
  destruct (Frame.tables_fit _ _ _ _ layout) as [_ [_ [[[PL PH] _] [[LL LH] _]]]].
  change (reg s RCX+64<=2^64) in PH;change (reg s R8+64<=2^64) in LH.
  destruct (Frame.slices_fit _ _ _ _ layout j J) as [Size [[Low High] _]].
- rewrite <-(StateView.word_view s) in Low,High.
  change (0<=load 8 s (reg s RCX+8*Z.of_nat j)) in Low.
- change (load 8 s (reg s RCX+8*Z.of_nat j)+Output.message_length (StateView.cpu s) j<=2^64) in High.
+ change (load 8 s (reg s RCX+8*Z.of_nat j)+Output.message_length s j<=2^64) in High.
  unfold MixedRows.fits,RowDispatch.address;rewrite L,P,!address_ok by assumption. split;[lia|].
  intros Positive;split;[lia|]. unfold RowDispatch.msg,RowDispatch.used;rewrite Length,Pointer.
  rewrite Length in Positive. destruct (Z.eq_dec (load 8 s (reg s RCX+8*Z.of_nat j)+reg t R8) (2^64)) as [Edge|Below].
@@ -180,11 +177,9 @@ Proof.
  - eapply (region_read _ _ (reg s R8) 64);[cbn [regions In];tauto|eapply within_included;[| |exact A];lia].
  - eapply (region_read _ _ (reg s RCX) 64);[cbn [regions In];tauto|eapply within_included;[| |exact A];lia].
  - unfold RowDispatch.msg,RowDispatch.used in Message;rewrite Length,Ptr in Message.
-   set (len:=Output.message_length (StateView.cpu s) j) in *;set (ptr:=load 8 s (reg s RCX+8*Z.of_nat j)) in *.
-   assert (SZ:load 8 s (reg s R8+8*Z.of_nat j)=len)
-     by apply (StateView.word_view s).
+   set (len:=Output.message_length s j) in *;set (ptr:=load 8 s (reg s RCX+8*Z.of_nat j)) in *.
+   assert (SZ:load 8 s (reg s R8+8*Z.of_nat j)=len) by reflexivity.
    destruct (Frame.slices_fit _ _ _ _ layout j J) as [_ [[Lo Hi] _]].
-   rewrite <-(StateView.word_view s) in Lo,Hi.
    change (0<=ptr) in Lo;change (ptr+len<=2^64) in Hi.
    apply within_spec in Message;pose proof (reg_range t R8).
    assert (Positive:0<len-reg t R8) by lia.
@@ -193,17 +188,16 @@ Proof.
 Qed.
 Lemma message_byte j off k : (j<8)%nat -> (k<64)%nat ->
  reg t R11=reg s R8 -> reg t R9=reg s RCX -> reg t R8=Z.of_nat off ->
- Spec.low_byte (Z.to_N (RowDispatch.row t j k))=Loader.marked (Rows.msg_bytes (StateView.cpu s) j) (off+k).
+ Spec.low_byte (Z.to_N (RowDispatch.row t j k))=Loader.marked (Rows.msg_bytes s j) (off+k).
 Proof.
  intros J K L P Off;destruct (arrays j J L P) as [Len Ptr].
- set (e:=StateView.cpu s). set (m:=Rows.msg_bytes e j).
- set (p:=load 8 s (reg s RCX+8*Z.of_nat j)). set (len:=Output.message_length e j).
- assert (Pointer:Rows.pointer_at e (LinkedCalls.mem e) j=p) by
-   (symmetry;apply (StateView.word_view s)).
+ set (m:=Rows.msg_bytes s j).
+ set (p:=load 8 s (reg s RCX+8*Z.of_nat j)). set (len:=Output.message_length s j).
+ assert (Pointer:Rows.pointer_at s j=p) by reflexivity.
  assert (Size:length m=Z.to_nat len) by (unfold m,Rows.msg_bytes;apply Rows.input_length).
  destruct (Frame.slices_fit _ _ _ _ layout j J) as [Pos Slice].
- fold e len in Pos,Slice;change (source s (Rows.pointer_at e (LinkedCalls.mem e) j) len) in Slice.
- rewrite Pointer in Slice;pose proof (proj1 Slice) as [Lo Hi].
+ fold len p in Pos,Slice;change (source s p len) in Slice.
+ pose proof (proj1 Slice) as [Lo Hi].
  assert (LenNat:Z.of_nat(length m)=len) by (rewrite Size,Z2Nat.id;lia).
  assert (Payload:(off+k<length m)%nat ->
    Spec.low_byte (Z.to_N (byte t (RowDispatch.msg t j+Z.of_nat k)))=nth (off+k) m x00).
@@ -211,7 +205,7 @@ Proof.
    unfold RowDispatch.msg;rewrite Ptr,Off;fold p.
    rewrite w64_small by lia. unfold Rows.read_byte,Rows.byte_offset;rewrite Pointer,Nat2Z.inj_add.
    rewrite Z.add_assoc;rewrite (original p len Slice (p+Z.of_nat off+Z.of_nat k)) by lia;reflexivity. }
- unfold RowDispatch.row;rewrite Len,Off;fold e len m;unfold Loader.marked.
+ unfold RowDispatch.row;rewrite Len,Off;fold len m;unfold Loader.marked.
  destruct (Z.ltb_spec (len-Z.of_nat off) 0).
  - rewrite (proj2 (Nat.ltb_ge (off+k) (length m)) ltac:(lia)),(proj2 (Nat.eqb_neq (off+k) (length m)) ltac:(lia));reflexivity.
  - destruct (Z.ltb_spec (len-Z.of_nat off) 64).
@@ -223,40 +217,6 @@ Proof.
    + rewrite (proj2 (Nat.ltb_lt (off+k) (length m)) ltac:(lia));apply Payload;lia.
 Qed.
 End Entry.
-
-(* The assembly entry and the verified caller observe the same six argument
-   registers and memory. Transfer just the spatial preconditions at the CALL. *)
-Lemma placement_view s old carry bank a code ro : LinkedCalls.well_formed old -> Related.related old carry bank s ->
- Frame.placement old a (Z.of_nat(length code)) ro -> placement s a code ro.
-Proof.
- intros W Match Layout;set (e:=StateView.cpu s).
- assert (R:forall g,LinkedCalls.regs e (Correspond.gn g)=LinkedCalls.regs old (Correspond.gn g)).
- { intro g;rewrite <-(StateView.reg_view s),
-    <-(Related.rd_reg _ _ _ _ W Match);reflexivity. }
- assert (Word:forall p,ByteRanges.read_word (LinkedCalls.mem e) p=ByteRanges.read_word (LinkedCalls.mem old) p).
- { intro p;rewrite <-(StateView.word_view s),
-     <-(Related.rd_word _ _ _ _ W Match);reflexivity. }
- assert (SP:Frame.sp e=Frame.sp old) by exact (R RSP).
- assert (Dst:Frame.dst e=Frame.dst old) by exact (R RDI).
- assert (Stack:Frame.frame e=Frame.frame old) by (unfold Frame.frame;now rewrite SP).
- assert (Source:forall p n,Frame.source e p n <-> Frame.source old p n)
-   by (intros;unfold Frame.source;now rewrite Dst,SP,Stack).
- assert (Messages:forall j,Output.message_length e j=Output.message_length old j).
- { intros j;unfold Output.message_length;rewrite Word;pose proof (R R8) as L;
-   change (LinkedCalls.regs e 8%nat=LinkedCalls.regs old 8%nat) in L;now rewrite L. }
- destruct Layout as [Room Out Image Tables Slices];change (Frame.placement e a (Z.of_nat(length code)) ro).
- constructor.
- - now rewrite SP,Stack.
- - now rewrite SP,Stack,Dst.
- - now rewrite !Source.
- - rewrite !Source. destruct Tables as [T1 [T2 [T3 T4]]].
-   split;[change (Frame.source old (LinkedCalls.regs e (Correspond.gn RSI)) 256);now rewrite R|].
-   split;[change (Frame.source old (LinkedCalls.regs e (Correspond.gn RDX)) 256);now rewrite R|].
-   split;[change (Frame.source old (LinkedCalls.regs e (Correspond.gn RCX)) 64);now rewrite R|
-     change (Frame.source old (LinkedCalls.regs e (Correspond.gn R8)) 64);now rewrite R].
- - intros j J;rewrite Source,Messages,Word;pose proof (R RCX) as P;change (LinkedCalls.regs e 1%nat=LinkedCalls.regs old 1%nat) in P.
-   rewrite P;apply Slices,J.
-Qed.
 
 Definition kept_registers:=cons RDI (RBX::R12::R13::R14::R15::nil).
 Definition live g:=In g (RSP::RBP::R9::R11::kept_registers).

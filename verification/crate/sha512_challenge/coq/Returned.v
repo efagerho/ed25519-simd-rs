@@ -5,7 +5,6 @@ From Machine.core Require Import Bits State Step.
 From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
 From Machine.core.theory Require Policy BitWords.
 From Ed25519Simd.Sha512Challenge Require FrameReturn.
-From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec Facts.
 From Ed25519Simd.Sha512Challenge Require Frame CoreSetup CoreTail Output Lanes Loader CallFrame Stream Published LoopControl CompressBlock.
 Import ListNotations. Local Open Scope Z_scope.
@@ -14,10 +13,10 @@ Record result (entry t:state):Prop:=Result {
  return_address:rip t=load 8 entry (reg entry RSP);
  return_stack:reg t RSP=reg entry RSP+8;
  callee_saved:forall g,In g saved -> reg t g=reg entry g;
- digests:Output.challenge_digests (StateView.cpu entry) (byte t)
+ digests:Output.challenge_digests entry (byte t)
 }.
 Lemma all_written entry b s : (forall j,(j<8)%nat -> (Loader.last_block (CompressBlock.messages entry j)<b)%nat) ->
- Published.written entry b s -> Output.challenge_digests (StateView.cpu entry) (byte s).
+ Published.written entry b s -> Output.challenge_digests entry (byte s).
 Proof.
  intros All W j J;unfold Output.challenge_digests;cbv zeta;apply nth_ext with (d:=0) (d':=0).
  - rewrite !map_length,seq_length,Facts.sha512_length;reflexivity.

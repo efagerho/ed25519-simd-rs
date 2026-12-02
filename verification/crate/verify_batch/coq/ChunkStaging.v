@@ -1,145 +1,149 @@
-From Machine Require sym.cursors.CursorSegment.
+(* One window from Choose to the entry of preparation, on the core machine.
+
+   Selection keeps the descriptor rows in place (a full window) or copies
+   eight padded rows into the frame (a short window). The stage block then
+   transposes the four pointer fields, copies the output indices and calls
+   preparation. One checked run gives the staged frame. *)
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.WordBounds sym.cursors.WordSemantics sym.cursors.ScalarBytes
- sym.cursors.MappedFetch sym.cursors.ScalarWords sym.regions.ByteMemory sym.regions.FlatMemory sym.regions.MemoryGeometry core.theory.WriteTrace.
-From Machine Require sym.cursors.PreservedRegister.
-From Machine Require Import sym.cursors.Related sym.cursors.FetchSim.
-From Machine Require sym.cursors.FetchAccess sym.cursors.CursorProgram sym.cursors.CoreWrites sym.cursors.StateView.
-From Machine.core Require State.
-From Machine.core.theory Require Permissions Basics Symbolic.
-From Ed25519Simd.VerifyBatch Require Import Policy Rows Image Return TailWrites CallerSpills.
-From Ed25519Simd.VerifyBatch Require ChunkRows StagedRows StageAccess StageSelection SelectionNative.
+From Machine.core Require Import Bits State Instr Step.
+From Machine.core.theory Require Import Basics Reads Memory Program BlockWalk BlockAccess Symbolic.
+From Machine.core.theory Require Permissions ByteRanges.
+From Machine Require sym.regions.MemoryGeometry sym.regions.RegionAccess.
+From Ed25519Simd.VerifyBatch Require Import Policy.
+From Ed25519Simd.VerifyBatch Require Return Image ChunkRows IndexStores CallerSpills StageAccess
+ SelectionNative StageNative.
 Local Open Scope Z_scope.
-Record entry o delta e first n q:Prop:=Entry {
- target:ip q=word(o+delta); paid:accounted e (writable e) q; valid:well_formed(machine q);
- stack:regs(machine q) 4%nat=Rows.frame e-8; return_slot:read_word(mem(machine q))(Rows.frame e-8)=word(o+offset Prepared);
- matrix:StagedRows.original_bytes e first n (mem(machine q));
- metadata:StagedRows.indices e first n (mem(machine q));
- arguments:regs(machine q) 6%nat=Rows.frame e+512 /\ regs(machine q) 1%nat=Rows.frame e+768 /\
-   regs(machine q) 7%nat=scratch e /\ regs(machine q) 2%nat=regs e 8%nat;
- globals:Prologue.context_registers e (machine q);
- remaining:regs(machine q) 12%nat=Z.of_nat(n-8);
- descriptor_cursor:(8<n)%nat -> regs(machine q) 3%nat=ChunkRows.base e (first+8);
- saved:CallerSpills.saved_caller e (machine q); tables:CallerSpills.table_arguments e (mem(machine q))
+Local Notation writable:=Return.writable.
+Local Notation store_policy:=Return.store_policy.
+
+Definition permissions o text e first n :=
+ StageAccess.permissions o text (StageAccess.ranges (ChunkRows.base e first) n (Rows.frame e)).
+Definition field e first n j f := descriptor (byte e) (reg e RDI) (ChunkRows.lane first n j) f.
+
+(* The frame at the entry of preparation. *)
+Record staged o delta e first n (t:state) : Prop := Staged {
+ at_entry : rip t=w64(o+delta);
+ stack : reg t RSP=Rows.frame e-8;
+ return_slot : load 8 t (Rows.frame e-8)=w64(o+VerifyBatch.Image.offset VerifyBatch.Image.Prepared);
+ matrix : forall j,(j<8)%nat -> load 8 t (Rows.frame e+512+8*Z.of_nat j)=field e first n j 0 /\
+   load 8 t (Rows.frame e+576+8*Z.of_nat j)=field e first n j 8 /\
+   load 8 t (Rows.frame e+640+8*Z.of_nat j)=field e first n j 16 /\
+   load 8 t (Rows.frame e+704+8*Z.of_nat j)=field e first n j 24;
+ metadata : IndexStores.metadata (Rows.frame e) (ChunkRows.active n) (fun j=>field e first n j 32) (byte t);
+ arguments : reg t RSI=Rows.frame e+512 /\ reg t RCX=Rows.frame e+768 /\ reg t RDI=Return.scratch e /\
+   reg t RDX=reg e R8;
+ context : reg t R15=Return.scratch e /\ reg t R13=reg e RSI /\ reg t R14=Return.output e;
+ frame_pointer : reg t RBP=reg e RBP;
+ remaining : reg t R12=Z.of_nat(n-8);
+ descriptor_cursor : (8<n)%nat -> reg t RBX=ChunkRows.base e (first+8);
+ spills : CallerSpills.saved e (byte t);
+ tables : CallerSpills.table_arguments e (byte t);
+ untouched : forall x,~writable e x -> byte t x=byte e x
 }.
 
-(* From any core state at the cursor [p], one checked run stages the window
-   and reaches the call. The cursor it reaches is read from the core state
-   the run ends in, so it is chosen after that state. *)
-Definition guarded o text delta e first n p := forall ks c,
- CursorProgram.at_cursor e (writable e) p ks c -> exists u q bank,
- Machine.core.Access.run (StageAccess.permissions o text
-   (StageSelection.ranges (ChunkRows.base e first) n (Rows.frame e)))
-   (store_policy e) (ChunkRows.length n+42) c=Some u /\ CursorProgram.at_cursor e (writable e) q bank u /\
- entry o delta e first n q /\
- preserved (Return.span (output e) (Z.of_nat(Scatter.count e))) (mem(machine p)) (mem(machine q)).
+Section Stage.
+Variables (o delta:Z) (text:list Z) (e:State.state) (first n:nat).
+Hypotheses (choose:SelectionNative.bound text) (stage:StageAccess.bound text delta)
+ (fit:MemoryGeometry.fits64 o (Z.of_nat(length text))) (place:Return.placement e) (rows:ChunkRows.readable e)
+ (live:(0<n)%nat) (total:(first+n=Scatter.count e)%nat) (text_at:State.bytes_at (byte e) o text)
+ (text_ro:forall x,o<=x<o+Z.of_nat(length text) -> ~writable e x).
+Local Notation f:=(Rows.frame e).
+Local Notation perm:=(permissions o text e first n).
+Local Notation pol':=(store_policy e).
 
-Definition preserves_bp text := (Z.of_nat(List.length text)<?2^32) &&
- PreservedRegister.checks_at 5 text 56 46 && PreservedRegister.checks_at 5 text 56 132.
-Theorem checked_frame pc dst o text delta e first n p : Image.matches pc dst text ->
- fits64 o (Z.of_nat(List.length text)) -> StageAccess.bound text delta -> ChunkRows.Selection.bound text -> StageWrites.bound text delta ->
- preserves_bp text=true -> placement e -> ChunkRows.readable e -> (0<n)%nat -> (first+n=Scatter.count e)%nat ->
- mapped (mem e) o text -> (forall x,o<=x<o+Z.of_nat(List.length text) -> ~writable e x) ->
- ip p=o+offset Choose -> accounted e (writable e) p -> well_formed(machine p) ->
- caller_registers e (machine p) -> regs(machine p) 3%nat=ChunkRows.base e first -> regs(machine p) 12%nat=Z.of_nat n ->
- CallerSpills.saved_caller e (machine p) -> CallerSpills.table_arguments e (mem(machine p)) ->
- guarded o text delta e first n p.
+Theorem checked s : rip s=w64(o+VerifyBatch.Image.offset VerifyBatch.Image.Choose) -> reg s RSP=f ->
+ reg s RBX=ChunkRows.base e first -> reg s R12=Z.of_nat n ->
+ reg s R15=Return.scratch e -> reg s R13=reg e RSI -> reg s R14=Return.output e -> reg s RBP=reg e RBP ->
+ CallerSpills.saved e (byte s) -> CallerSpills.table_arguments e (byte s) -> (forall x,~writable e x -> byte s x=byte e x) ->
+ exists t,G.run perm pol' (ChunkRows.length n+42) s=Some t /\ staged o delta e first n t /\
+ forall x,x<f-8 \/ f+936<=x -> byte t x=byte s x.
 Proof.
- intros Shape Fit Decode Choose Transfer BP P Read Live N Map Sep PC Paid W Caller BX Count [Saved OldBP] Tables ks c Cur.
- set(s:=machine p) in *.
- set(perm:=StageAccess.permissions o text (StageSelection.ranges (ChunkRows.base e first) n (Rows.frame e))).
- set(f:=Rows.frame e);set(base:=ChunkRows.base e first).
- pose proof(ChunkRows.bounds e first n Read Live ltac:(lia)) as [RowFit Away];fold base f in RowFit,Away.
- pose proof Read as [_ Borrowed];destruct(stack_ok _ P) as [[Low High] _].
- assert (FF:fits64 f 960) by (unfold fits64,f,Rows.frame,sp in *;lia).
- assert (Outside:preserved (fun x=>~writable e x) (mem e) (mem s)) by (intros x X;rewrite (proj2 Paid);apply (WriteTrace.frame _ _ (proj1 Paid)),X).
- pose proof(CoreWrites.entry_reg _ _ _ _ _ Cur) as Reg;pose proof(CoreWrites.entry_byte _ _ _ _ _ Cur) as Byte.
- fold s in Reg,Byte.
- (* The selection runs on the core state at the cursor. *)
- destruct (CoreWrites.adapt e (writable e) perm (store_policy e) p ks (ChunkRows.length n)
-   (fun c=>Program.loaded c o text /\ State.rip c=Bits.w64(o+56) /\ State.reg c State.RSP=f /\
-      State.reg c State.RBX=base /\ State.reg c State.R12=Z.of_nat n)
-   (fun c t=>State.rip t=Bits.w64(o+82) /\ SelectionNative.selected f base n c t)
-   (fun x X=>proj1 (store_policy_spec e x) X)) with (c:=c) as (t & ws & Select & [End Sel] & Cur1).
- { intros a (M & A & S & B & C).
-   apply (SelectionNative.choose perm (store_policy e) o text f base n (SelectionNative.linked _ _ _ Shape) Fit);
-     try assumption.
-   - intros j J;apply Bool.not_true_is_false;intro Hit;apply (Sep (o+Z.of_nat j) ltac:(lia));now apply store_policy_spec.
-   - intros j J;apply Permissions.within_spec;lia.
-   - intros x X;change (RegionAccess.in_regions (StageSelection.ranges base n f) x=true).
-     apply (RegionAccess.byte_region _ base (40*ChunkRows.active n));[left;reflexivity|exact X].
-   - intros x X;apply store_policy_spec;left;unfold span,f,Rows.frame,sp in *;lia.
-   - unfold disjoint in Away;lia. }
- { exact Cur. }
- { split;[exact (CoreWrites.entry_loaded _ _ _ _ _ Cur o text (conj Map Sep))|].
-   split;[rewrite (proj1 Cur),PC;reflexivity|].
-   split;[exact (eq_trans (Reg State.RSP) (proj1 Caller))|split;[exact (eq_trans (Reg State.RBX) BX)|exact (eq_trans (Reg State.R12) Count)]]. }
- set(p1:=CoreWrites.resume p t ws) in *;set(v:=StateView.cpu t).
- destruct Sel as [Left RowsAt Kept Slot Rows Rest].
- assert (Same:forall g,g<>State.RAX -> g<>State.RCX -> g<>State.RSI -> g<>State.RDI -> g<>State.RBX -> g<>State.R12 ->
-   State.reg t g=regs s (Correspond.gn g)) by (intros g;intros;rewrite Kept by assumption;apply Reg).
- (* What the stage block needs, on the two core states. *)
- assert (S:ChunkRows.selected e first n c t).
- { destruct Caller as [SP [R15 [R13 R14]]];constructor.
-   - repeat split;rewrite Same by discriminate;assumption.
+ intros PC SP BX Count R15 R13 R14 BP Saved Tables Kept.
+ destruct (Return.stack_ok _ place) as [[Lo Hi] _].
+ pose proof(ChunkRows.bounds e first n rows live ltac:(lia)) as [RowFit Away].
+ set(base:=ChunkRows.base e first) in *.
+ assert (Map:loaded s o text) by (intros i I;unfold loaded;rewrite Kept by (apply text_ro;lia);apply text_at,I).
+ assert (RO:forall j,(j<length text)%nat -> State.writable pol' (o+Z.of_nat j)=false).
+ { intros j J;apply not_true_is_false;intro W;apply (text_ro (o+Z.of_nat j));[lia|apply Return.store_policy_spec,W]. }
+ assert (X:forall j,(j<length text)%nat -> G.executable perm (o+Z.of_nat j)=true) by (intros j J;apply Permissions.within_spec;lia).
+ assert (Stack:forall x,f-8<=x<f+936 -> State.writable pol' x=true).
+ { intros x Xx;apply Return.store_policy_spec;left;unfold Return.span,Rows.frame,Return.sp in *;lia. }
+ assert (Region:forall a size x,In (a,size) (StageAccess.ranges base n f) -> a<=x<a+size -> G.readable perm x=true).
+ { intros a size x I Xx;change (RegionAccess.in_regions (StageAccess.ranges base n f) x=true).
+   eapply RegionAccess.byte_region;[exact I|exact Xx]. }
+ (* Selection. *)
+ destruct (SelectionNative.choose perm pol' o text f base n choose fit RO X
+   ltac:(intros x Xx;apply (Region base (40*Z.of_nat(Nat.min n 8)));[left;reflexivity|lia])
+   ltac:(intros x Xx;apply Stack;lia) live ltac:(unfold MemoryGeometry.fits64 in RowFit;lia)
+   ltac:(unfold Rows.frame,Return.sp in *;lia) ltac:(unfold ByteRanges.disjoint in Away;lia) s Map PC SP BX Count)
+   as (t1 & Run1 & PC1 & Sel).
+ destruct Sel as [Left RowsAt Kept1 Slot RowsCopy Rest].
+ assert (S:ChunkRows.selected e first n s t1).
+ { constructor.
+   - repeat split;rewrite Kept1 by discriminate;assumption.
    - exact Left.
    - rewrite RowsAt;destruct (n<?8)%nat eqn:Short;[|apply Nat.ltb_ge in Short];
-       (split;[unfold fits64 in *;lia|unfold IndexStores.allowed_inputs,disjoint in *;lia]).
+       (split;[unfold MemoryGeometry.fits64,Rows.frame,Return.sp in *;lia|unfold IndexStores.allowed_inputs,ByteRanges.disjoint in *;lia]).
    - exact Slot.
-   - intros x X;apply Rest;fold f;lia.
-   - intros j k J K;rewrite Rows,Byte by assumption.
+   - intros x Xx;apply Rest;lia.
+   - intros j k J K;rewrite RowsCopy by assumption.
      replace (ChunkRows.base e (ChunkRows.lane first n j)) with (base+40*Z.of_nat (Nat.min j (n-1)))
        by (unfold base,ChunkRows.base,ChunkRows.lane;rewrite Nat2Z.inj_add;ring).
-     apply Outside,Borrowed;unfold base,ChunkRows.base in *;lia.
+     apply Kept;intro W;destruct rows as [_ Borrowed];apply (Borrowed (base+40*Z.of_nat (Nat.min j (n-1))+k));
+       [unfold base,ChunkRows.base in *;lia|exact W].
    - intros Full;rewrite RowsAt;now rewrite (proj2 (Nat.ltb_ge n 8) Full).
    - intros Short;rewrite RowsAt;now rewrite (proj2 (Nat.ltb_lt n 8) Short). }
- (* The stage block continues on the cursor that reads that state. *)
- pose proof Cur1 as [_ [W1 [Paid1 _]]].
- assert (PC1:ip p1=o+offset Stage).
- { change (State.rip t=o+82);rewrite End;apply Basics.w64_small.
-   pose proof(Symbolic.decode_block_within _ _ _ _ Decode);unfold fits64 in Fit;lia. }
- destruct(StagedRows.transfer o text delta e first n c t (carry p1) Transfer P S
-     (fun x X=>eq_trans (Byte x) (Saved x X)) (CallerSpills.keep_tables _ _ _ (fun x _=>Byte x) Tables))
-   as [child [w [Body [Writes [ABI _ Bytes Indices Id Scratch Slots Table Next]]]]].
- destruct ABI as [Dest [Top [Ret [SI [CX [DI [Out Left']]]]]]].
- pose proof(Prologue.stack_writable _ _ Writes) as Conf.
- destruct(CursorSegment.advance o text 42 (conj Map Sep) Paid1 PC1 Body Conf) as [Run Done].
- assert (Checks:FetchAccess.checked perm (store_policy e) (writable e) o text 42 (State (Running 82) v (carry p1)))
-   by (eapply StageSelection.staged;[exact P|exact Fit|exact Sep|exact Decode|exact S]).
- destruct(CursorProgram.checked_counted e (writable e) perm (store_policy e) o text 42 p1 82 child w
-     Checks (conj Map Sep) PC1 Body Conf _ _ Cur1)
-   as (u & Stage & Cur2).
- set(q:=LinkedRun.finish o p1 (child,w)) in *.
- exists u,q,(State.kmasks t);split;[exact (Permissions.run_append _ _ _ _ _ _ _ Select Stage)|].
- split;[exact Cur2|split].
- 2:{ intros x X;change (mem(cpu_state child) x=mem s x).
-     rewrite (steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ Body)).
-     pose proof(out_stack _ P) as Apart.
-     rewrite (WriteTrace.frame (Prologue.stack_region e) w Writes) by (unfold Prologue.stack_region,span,disjoint in *;lia).
-     change (State.byte t x=mem s x);rewrite Rest by (unfold f,Rows.frame,sp,span,disjoint in *;lia);apply Byte. }
+ pose proof (ChunkRows.selected_word _ _ _ _ _ S) as Fields.
+ destruct (ChunkRows.row_area _ _ _ _ _ S) as [Fits Apart].
+ set (rbx:=reg t1 RBX) in *.
+ assert (ReadRows:forall x,rbx<=x<rbx+320 -> G.readable perm x=true).
+ { intros x Xx;unfold rbx in *;rewrite RowsAt in Xx;destruct (Nat.ltb_spec n 8) as [Short|Full].
+   - apply (Region f 320);[right;right;left;now rewrite (proj2 (Nat.ltb_lt n 8) Short)|lia].
+   - apply (Region base (40*Z.of_nat(Nat.min n 8)));[left;reflexivity|rewrite Nat.min_r by lia;lia]. }
+ assert (RowsApart:rbx+320<=f-8 \/ f<=rbx /\ rbx+320<=f+512 \/ f+960<=rbx).
+ { unfold rbx in *;rewrite RowsAt;destruct (Nat.ltb_spec n 8) as [Short|Full];[right;left;unfold Rows.frame in *;lia|].
+   destruct (Z_le_dec (base+320) (f-8));[left;exact l|];destruct (Z_le_dec (f+960) base);[right;right;exact l|exfalso].
+   destruct rows as [_ Borrowed];set (x:=Z.max base (f-8)).
+   apply (Borrowed x);[unfold x,base,ChunkRows.base in *;lia|].
+   left;unfold Return.span,x,Rows.frame,Return.sp in *;lia. }
+ (* Stage. *)
+ destruct (StageNative.staged perm pol' o text delta f rbx stage fit RO X ReadRows
+   ltac:(intros x Xx;apply (Region (f+936) 8);[right;left;reflexivity|lia])
+   ltac:(intros x Xx;apply Stack;lia) ltac:(intros x Xx;apply Stack;lia) ltac:(intros x Xx;apply Stack;lia)
+   ltac:(unfold Rows.frame,Return.sp in *;lia) ltac:(unfold MemoryGeometry.fits64 in Fits;lia)
+   RowsApart t1 (run_loaded _ _ _ _ _ _ _ Run1 Map RO) PC1 ltac:(rewrite Kept1 by discriminate;exact SP) eq_refl)
+   as (t & Run2 & PC2 & SP2 & Ret2 & BX2 & DI2 & SI2 & DX2 & CX2 & Kept2 & Matrix & Index & Bytes2).
+ exists t;split;[exact (Permissions.run_append _ _ _ _ _ _ _ Run1 Run2)|].
+ assert (Above:forall x,x<f-8 \/ f+936<=x -> byte t x=byte s x).
+ { intros x Xx;rewrite Bytes2 by lia;apply Rest;lia. }
+ assert (Same:forall g,g<>RAX -> g<>RBX -> g<>RCX -> g<>RDX -> g<>RSI -> g<>RDI -> g<>RSP -> g<>R12 -> reg t g=reg s g).
+ { intros g;intros;rewrite Kept2 by assumption;apply Kept1;assumption. }
+ split;[|exact Above].
  constructor.
- - change (absolute o child=word(o+delta));unfold absolute;rewrite Dest;ring.
- - exact Done.
- - exact (segment_wf _ _ _ _ _ W1 Run).
- - exact Top.
- - exact Ret.
- - exact Bytes.
- - exact Indices.
- - exact (conj SI (conj CX (conj DI Id))).
- - exact (conj Scratch Out).
- - exact Left'.
- - intro More;change (regs(cpu_state child) 3%nat=ChunkRows.base e (first+8));rewrite (Next More);unfold ChunkRows.base;rewrite Nat2Z.inj_add.
-   destruct Read as [[Lo Hi] _];unfold fits64,word64 in *;rewrite word_fits by (unfold word64;lia);ring.
- - split;[exact Slots|].
-   apply Bool.andb_true_iff in BP as [B _];apply Bool.andb_true_iff in B as [Size Full];apply Z.ltb_lt in Size.
-   unfold ChunkRows.Selection.bound,ChunkRows.Selection.listing in Choose.
-   do 4 (let D:=fresh "ins" in apply Forall_cons_iff in Choose as [D Choose];cbv beta iota in D).
-   pose proof(PreservedRegister.checks_next 5 text 56 _ _ _ 60 ltac:(lia) ins eq_refl ltac:(left;reflexivity) Full) as C.
-   pose proof(PreservedRegister.checks_next 5 text 60 _ _ _ 66 ltac:(lia) ins0 eq_refl ltac:(left;reflexivity) C) as C0.
-   pose proof(PreservedRegister.checks_next 5 text 66 _ _ _ 78 ltac:(lia) ins1 eq_refl ltac:(left;reflexivity) C0) as C1.
-   pose proof(PreservedRegister.checks_next 5 text 78 _ _ _ 82 ltac:(lia) ins2 eq_refl ltac:(left;reflexivity) C1) as C2.
-   change (regs(cpu_state child) 5%nat=regs e 5%nat).
-   rewrite (PreservedRegister.run_keeps_at 5 o text Size _ _ v (carry p1) child _ C2 Body).
-   change (State.reg t State.RBP=regs e 5%nat);rewrite Same by discriminate;exact OldBP.
- - exact Table.
+ - exact PC2.
+ - exact SP2.
+ - exact Ret2.
+ - intros j J;destruct (Matrix j J) as (M0 & M8 & M16 & M24).
+   assert (FF:forall off,0<=off<=32 -> load 8 t1 (rbx+40*Z.of_nat j+off)=field e first n j off).
+   { intros off Off;rewrite (Fields j off J Off);reflexivity. }
+   rewrite M0,M8,M16,M24,<-!FF by lia;rewrite Z.add_0_r;repeat split.
+ - split.
+   + unfold ChunkRows.active;change (ByteRanges.read_word (byte t)) with (load 8 t);rewrite <-Slot;apply load_ext;intros k K;rewrite Bytes2 by lia;reflexivity.
+   + intros j J;unfold IndexStores.index_slot;change (ByteRanges.read_word (byte t)) with (load 8 t).
+     rewrite Index by exact J;rewrite (Fields j 32 J ltac:(lia));reflexivity.
+ - split;[exact SI2|split;[exact CX2|split;[rewrite DI2,Kept1 by discriminate;exact R15|]]].
+   rewrite DX2;destruct Tables as [T8 _];rewrite <-T8;change (ByteRanges.read_word (byte s)) with (load 8 s).
+   apply load_ext;intros k K;apply Rest;lia.
+ - repeat split;rewrite Same by discriminate;assumption.
+ - rewrite Same by discriminate;exact BP.
+ - rewrite Kept2 by discriminate;exact Left.
+ - intros More;rewrite BX2,RowsAt,(proj2 (Nat.ltb_ge n 8) ltac:(lia)).
+   rewrite w64_small by (unfold MemoryGeometry.fits64 in RowFit;lia);unfold base,ChunkRows.base;rewrite Nat2Z.inj_add;ring.
+ - intros x Xx;rewrite Above by (unfold Rows.frame,Return.sp in *;lia);apply Saved,Xx.
+ - destruct Tables as [T8 T9];split;change (ByteRanges.read_word (byte t)) with (load 8 t);
+     change (ByteRanges.read_word (byte s)) with (load 8 s) in T8,T9;[rewrite <-T8|rewrite <-T9];
+     apply load_ext;intros k K;apply Above;lia.
+ - intros x Xx;rewrite (run_outside _ _ _ _ _ (Permissions.run_append _ _ _ _ _ _ _ Run1 Run2) x);[apply Kept,Xx|].
+   apply not_true_is_false;intro W;apply Xx,Return.store_policy_spec,W.
 Qed.
+End Stage.

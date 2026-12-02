@@ -35,7 +35,7 @@ def replay(elf, work, dependencies):
     symbols, modules = inputs(elf, dest)
     callees = load_callees(elf, work, dependencies, DEPENDENCIES, {})
     compile_shared(work, FLAGS)
-    for module in (*modules, "Caller", "ScatterLanes", "ScatterTrace", "ScatterReturn", "ScatterMutation", "Binding", "Audit", "Object"):
+    for module in (*modules, "Caller", "ScatterLanes", "ScatterCore", "ScatterMutation", "Binding", "Audit", "Object"):
         path = dest / (module + ".v")
         if module not in modules:
             shutil.copyfile(HERE / "coq" / path.name, path)

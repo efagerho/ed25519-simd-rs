@@ -1,7 +1,7 @@
 (* Exercise the complete single-row return, including the repeated tail row.
    The caller supplies a noncanonical S and an output byte initially set to 1. *)
 From Coq Require Import List ZArith Bool Lia FSets.FMapPositive.
-From Machine Require Import sym.cursors.LinkedCalls sym.cursors.WordSemantics sym.regions.ByteMemory sym.regions.FlatMemory.
+From Machine.core Require Bits State.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 From Ed25519Simd.SignatureScalar Require ObjectBytes OrderBytes.
 From Ed25519Simd.Zip215 Require ScatterBytes.
@@ -21,19 +21,20 @@ Definition output := rows+28000.
 Definition stack := rows+60008.
 Definition ret := 12345.
 Definition inputs x :=
- if (rows<=?x)&&(x<?rows+40) then word_byte
+ if (rows<=?x)&&(x<?rows+40) then Bits.byte_of
    (nth (Z.to_nat ((x-rows)/8)) [rows+64;signature;rows+200;0;0] 0) ((x-rows) mod 8)
  else if (signature+32<=?x)&&(x<?signature+64) then 255
- else if (stack<=?x)&&(x<?stack+8) then word_byte ret (x-stack)
+ else if (stack<=?x)&&(x<?stack+8) then Bits.byte_of ret (x-stack)
  else if x=?output then 1 else 0.
 Fixpoint install (p:positive) bs (m:PositiveMap.t Z) := match bs with
  | []=>m | b::rest=>install (Pos.succ p) rest (PositiveMap.add p b m) end.
 Definition linked := fold_left (fun m '(a,bs)=>install (Z.to_pos a) bs m) symbols (PositiveMap.empty Z).
 Definition image x := if rows<=?x then inputs x else
  match PositiveMap.find (Z.to_pos x) linked with Some b=>b | None=>inputs x end.
-Definition initial := CPU (fun r=>match r with
- | 7%nat=>rows | 6%nat=>1 | 2%nat=>output | 1%nat=>scratch | 4%nat=>stack
- | _=>100+Z.of_nat r end) (fun _ _=>0) None image.
+Definition registers r := match r with
+ | State.RDI=>rows | State.RSI=>1 | State.RDX=>output | State.RCX=>scratch | State.RSP=>stack
+ | _=>100+State.gpr_num r end.
+Definition start pc := State.State pc registers (fun _ _=>0) (fun _ _=>true) None None image.
 
 Definition in_range a n x := (a<=?x)&&(x<?a+n).
 Definition private x := in_range (stack-16384) 16384 x || in_range scratch 25344 x.

@@ -17,12 +17,8 @@ from proof_build import GROUP_PROJECTS, check_object, compile_libraries, write_s
 
 SYMBOL = "ed25519_simd_mul_s_base_minus_k_public"
 SOURCE = VERIFY.parent / "src/wide/avx512ifma/mul_s_base_minus_k_public.S"
-SCHEDULE_MODULES = ("LinkedBytes", "StageEntry", "Seed", "SeedPath", "SeedProjection", "NativeSeed",
-                  "Program", "Operands", "Execution", "Native", "Composition", "Progress", "Audit",
-                  "FirstStage", "ScheduleProof", "NegativeControls")
-MODULES = (*SCHEDULE_MODULES, "TopCall", "RoundOperands", "SeedPoint", "TopPoint", "TopPair", "TopPairCore",
-           "LoopFrame", "LoopAccess", "SeedAccess", "LoopSlots", "LoopStageCall", "LoopStage", "LoopStepCall", "LoopReady", "LoopStep",
-           "LoopControl", "LoopRounds", "LoopReturn", "LoopProduct", "StageLayout", "Call", "Object")
+MODULES = ("LinkedBytes", "Seed", "Operands", "Accumulator", "Audit", "Frame", "EntryNative", "StageCall",
+           "SeedNative", "TopNative", "RoundNative", "LoopNative", "NativeLadder", "Object")
 
 
 def compile_full(elf, work, flags, modules=MODULES):

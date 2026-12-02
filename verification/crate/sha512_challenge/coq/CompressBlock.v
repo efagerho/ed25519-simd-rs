@@ -4,7 +4,6 @@ From Coq Require Import List ZArith NArith Bool Lia Strings.Byte.
 From Machine.core Require Import Bits State Step.
 From Machine.core.theory Require Import Basics Reads Memory Program Permissions BlockWalk.
 From Machine.core.theory Require Policy.
-From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec LengthTrailer.
 From Ed25519Simd.Sha512Challenge Require Import CoreRounds.
 From Ed25519Simd.Sha512Challenge Require Image CoreSetup CoreInitial CallFrame FirstBlock Frame Output
@@ -21,7 +20,7 @@ Proof.
    replace r with (16+(r-16))%nat at 1 by lia;unfold input;rewrite Chain,N2Z.id by lia;reflexivity. }
  split;[unfold Rounds.view;f_equal;apply All;apply Nat.ltb_lt;reflexivity|intros;apply All;lia].
 Qed.
-Definition messages s:=Output.challenge_input (StateView.cpu s).
+Definition messages s:=Output.challenge_input s.
 Definition state_after entry s t h block:=
  (forall g,g<>R10 -> g<>RDX -> reg t g=reg s g) /\
  (forall x,x<reg s RSP \/ reg s RSP+512<=x -> byte t x=byte s x) /\

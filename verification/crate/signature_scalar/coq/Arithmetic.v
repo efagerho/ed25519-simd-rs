@@ -2,9 +2,12 @@ From Machine.core Require Bits.
 From ProofArithmetic Require Import Radix.
 From Coq Require Import ZArith List Lia.
 From Curve25519 Require Import Scalar SignedRadix16.
-From Ed25519Simd Require Import Radix16Output.
-From Ed25519Simd.SignatureScalar Require Import Inputs.
 Local Open Scope Z_scope.
+
+(* A scalar as four little-endian qwords, and qword [i] of a wider value. *)
+Definition Q := 2^64.
+Definition four_words a b c d := a+Q*(b+Q*(c+Q*d)).
+Definition chunk x i := (x/2^(64*Z.of_nat i)) mod 2^64.
 
 Definition l0 := 0x5812631a5cf5d3ed.
 Definition l1 := 0x14def9dea2f79cd6.

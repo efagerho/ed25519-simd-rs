@@ -6,8 +6,8 @@
    eight padded rows into the frame with the loop of [TailCopyNative], and
    leaves RBX on that copy. Either way one checked run reaches the Stage
    label, and the same theorem gives the values, the confinement of the
-   stores and the operand reads. [ChunkStaging.checked_frame] enters this
-   run from its cursor and continues on the cursor it hands back. *)
+   stores and the operand reads. [ChunkStaging] continues this run with the
+   stage block. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Basics Reads Memory Program BlockWalk BlockAccess Symbolic.

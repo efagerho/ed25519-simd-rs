@@ -2,9 +2,8 @@
 
    A short window copies eight 40-byte descriptors into the frame and
    repeats the last live row. One permission-checked core run gives the
-   copied bytes, the confinement of the stores and the operand reads. No
-   cursor record, store log or relation to one appears. [SelectionNative]
-   uses the loop as part of the path from Choose to Stage. *)
+   copied bytes, the confinement of the stores and the operand reads.
+   [SelectionNative] uses the loop as part of the path from Choose to Stage. *)
 From Coq Require Import List ZArith Bool Lia.
 From Machine.core Require Import Bits State Instr Step.
 From Machine.core.theory Require Import Basics Reads Program BlockWalk BlockAccess Symbolic.

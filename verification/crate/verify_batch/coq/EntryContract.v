@@ -3,18 +3,17 @@ From Coq Require Import List ZArith Bool.
 From Machine.core Require Import State Bits.
 From Machine.core.theory Require Import Images.
 From Machine.core.theory Require SysV.
-From Machine.sym.cursors Require StateView.
 From Ed25519 Require Simd0376.
 From Ed25519Simd.VerifyBatch Require Import Policy Scatter Return Audit.
 From Ed25519Simd.VerifyBatch Require AdmissionAccess AdmissionCall AdmissionHandoff AdmissionKernel AdmissionLoop ZipBytes.
 Local Open Scope Z_scope.
 
 Definition stores s:=State.Policy (fun x=>
- State.writable (AdmissionHandoff.policy s) x || State.writable (store_policy (StateView.cpu s)) x).
+ State.writable (AdmissionHandoff.policy s) x || State.writable (store_policy s) x).
 
 Record caller bias s:Prop:=Caller {
  wrapper_images:images_ok bias AdmissionCall.images s;
- kernel_layout:caller_conditions Zip215 bias ZipBytes.address ZipBytes.symbol_bytes (StateView.cpu s);
+ kernel_layout:caller_conditions Zip215 bias ZipBytes.address ZipBytes.symbol_bytes s;
  mutable_rows:0<AdmissionLoop.total s -> AdmissionKernel.live_layout bias s
 }.
 

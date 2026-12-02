@@ -5,7 +5,7 @@ From Ed25519Simd.Torsion Require Audit Object.
 From Ed25519Simd.PostHash Require Import Staging Product.
 From Ed25519Simd.Zip215 Require Import ScatterLanes Caller Binding Audit.
 From Ed25519 Require Equations.
-From Ed25519Simd.Zip215 Require ScatterTrace.
+From Ed25519Simd.Zip215 Require ScatterCore.
 Import ListNotations. Local Open Scope Z_scope.
 
 Lemma image_ok : linked_image.
@@ -33,5 +33,5 @@ Qed.
 
 Theorem assembled_zip215_correct : zip215_contract.
 Proof.
- constructor;[exact image_ok|exact ScatterTrace.scatter_confined|split;[apply candidate_abi_ok|reflexivity]|apply product_ok|exact direct_ok].
+ constructor;[exact image_ok|exact ScatterCore.returned|split;[apply candidate_abi_ok|reflexivity]|apply product_ok|exact direct_ok].
 Qed.

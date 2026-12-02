@@ -1,15 +1,15 @@
 From Coq Require Import List ZArith Lia Bool.
 From Ed25519Simd.VerifyBatch Require Import Policy.
-From Machine Require Import sym.cursors.LinkedCalls.
+From Machine.core Require Import State.
 Local Open Scope nat_scope.
 
-Definition count e := Z.to_nat (regs e 6%nat).
-Definition position e := output_index (mem e) (regs e 7%nat).
+Definition count e := Z.to_nat (reg e RSI).
+Definition position e := output_index (byte e) (reg e RDI).
 Definition indices e :=
  (forall i,i<count e -> position e i<count e) /\
  (forall i j,i<count e -> j<count e -> position e i=position e j -> i=j).
 Definition prefix e policy n out := forall i,i<n ->
- exists v:bool,out (position e i)=Z.b2z v /\ (v=true <->signature_accepts policy (read_input (mem e) (regs e 7%nat) i)).
+ exists v:bool,out (position e i)=Z.b2z v /\ (v=true <->signature_accepts policy (read_input (byte e) (reg e RDI) i)).
 
 (* Rust allocates one bool per descriptor. Distinct in-range positions cover
    every byte of this allocation, even when the descriptors were sorted. *)

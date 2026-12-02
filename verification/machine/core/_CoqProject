@@ -32,9 +32,9 @@ theory/ReadDependence.v
 theory/MaskedStore.v
 
 theory/ByteRanges.v
-theory/StackFrame.v
 theory/SysV.v
-theory/WriteTrace.v
-theory/RowWrites.v
-theory/StoreEvents.v
 theory/Symbolic.v
+theory/SymbolicPacking.v
+theory/SymbolicRows.v
+theory/SymbolicBlocks.v
+theory/SymbolicMasks.v

@@ -36,7 +36,7 @@ Proof.
    change (writable policy (bias+StrictBytes.address+Z.of_nat j)=true) in X;
    rewrite (RO _ _ (or_introl eq_refl) j J) in X;discriminate. }
  destruct (AdmissionFrame.enter bias s Map Fit Code PC Live (stack_fit _ _ L))
-   as (a & u & A & At & Stack & Row & Count & Kept & Memory).
+   as (a & u & A & At & Stack & Row & Count & Kept & DI0 & DX0 & _).
  pose proof (Permissions.run_erases _ _ _ _ _ A) as Raw.
  pose proof (Policy.run_weaken _ _ St _ _ _ Raw) as Wide.
  assert (Outside:forall x,~private_stack s x -> byte u x=byte s x).
@@ -63,7 +63,6 @@ Proof.
    change (Permissions.within (sp-32) 8 y || Permissions.within (start s) (40*total s) y=true) in W.
    apply orb_true_iff in W as [W|W];apply Permissions.within_spec in W;[lia|].
    apply (separate_array _ _ L y);[unfold private_stack;fold sp;lia|exact W]. }
- destruct (AdmissionFrame.slots _ _ Memory) as [DI0 DX0].
  exists (a+(b+c))%nat,t;split.
  - eapply Permissions.run_append;[|eapply Permissions.run_append].
    + apply (Permissions.run_member phases _ _ _ _ _ (or_introl eq_refl)).
@@ -76,6 +75,6 @@ Proof.
    + intros g AX N M;destruct g;try contradiction.
      all: first [exact LastSP|rewrite DI,Slots by lia;exact DI0|rewrite DX,Slots by lia;exact DX0|
        rewrite Others,Saved,Kept by discriminate;reflexivity].
-   + intros i f I F;unfold word_at;rewrite (Reads.load_mem_eq _ t v _ Bytes);apply All;assumption.
+   + intros i f I F;unfold word_at;rewrite (load_ext 8 t v) by (intros;apply Bytes);apply All;assumption.
 Qed.
 End Entry.

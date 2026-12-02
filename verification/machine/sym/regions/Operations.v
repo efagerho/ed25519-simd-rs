@@ -3,8 +3,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions sym.regions.Blocks sym.regions.WordBounds sym.regions.FlatMemory core.theory.Alignment.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Memory Images BlockWalk.
-From Machine Require Import sym.cursors.Correspond sym.regions.Transfers sym.regions.Buffers.
-From Machine Require sym.cursors.ScalarSim.
+From Machine Require Import sym.assembly.ScalarFacts sym.regions.Transfers sym.regions.Buffers.
 From Machine.sym.assembly Require Kernel.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -53,10 +52,10 @@ Definition matches loc c d flat s :=
   registers loc (Blocks.gpr c) s /\ flags c s /\ lanes d s /\ forall x, byte s x = flat x.
 
 Lemma integer loc c s g n : registers loc (Blocks.gpr c) s -> gpr_words (Blocks.gpr c) ->
-  Blocks.gpr c (gn g) = Int n -> reg s g = n.
+  Blocks.gpr c (gpr_index g) = Int n -> reg s g = n.
 Proof.
   intros R W E. specialize (R g). rewrite E in R.
-  specialize (W (gn g)). rewrite E in W. rewrite R. exact (w64_small _ W).
+  specialize (W (gpr_index g)). rewrite E in W. rewrite R. exact (w64_small _ W).
 Qed.
 
 (* The forms that produce a vector effect are handled one by one. *)
@@ -71,7 +70,7 @@ Lemma aligned origin d : origin mod 64 = 0 ->
   w64 (Z.land (w64 (origin+d)) (-64)) = w64 (origin+(d-d mod 64)).
 Proof.
   intro Al. rewrite <- (aligned_region_and _ d Al). unfold w64.
-  rewrite <- !ScalarSim.land_mod by lia. now rewrite Z.mod_mod by lia.
+  rewrite <- !ScalarFacts.land_mod by lia. now rewrite Z.mod_mod by lia.
 Qed.
 
 Lemma scalar_step l loc c mid es s next pol i :
@@ -112,7 +111,7 @@ Proof.
     change (Some (trunc 32 (reg s dst-1) =? 0) = Some (trunc 32 (bits-1) =? 0)).
     now rewrite (integer _ _ _ dst bits R Words ltac:(eassumption)).
   - apply (set_register _ _ _ dst); [exact R|].
-    change (represents loc (Blocks.gpr c (gn src)) (w64 (w64 (reg s src)))).
+    change (represents loc (Blocks.gpr c (gpr_index src)) (w64 (w64 (reg s src)))).
     rewrite w64_idem,w64_small by apply w64_range. exact (R src).
   - apply (set_register _ _ _ RSP); [exact R|].
     unfold pointer_at in Heqo. destruct (Blocks.gpr c 4%nat) as [|[r i]|] eqn:G; try discriminate.
@@ -127,13 +126,13 @@ Proof.
     cbn [valid_instr] in V; apply andb_true_iff in V as [_ V].
     unfold unsigned in V; apply andb_true_iff in V as [Lo Hi]; apply Z.leb_le in Lo; apply Z.ltb_lt in Hi.
     change (Some (trunc 32 (Z.land (reg s r) mask) =? 0) = Some (Z.land (bits mod 2^32) mask =? 0)).
-    rewrite (integer _ _ _ r bits R Words ltac:(eassumption)). unfold trunc. rewrite <-ScalarSim.land_mod by lia.
+    rewrite (integer _ _ _ r bits R Words ltac:(eassumption)). unfold trunc. rewrite <-ScalarFacts.land_mod by lia.
     now rewrite (Z.mod_small mask) by lia.
   - exact R.
   - split; [|repeat split; reflexivity]. intros b [= <-].
     change (Some (((reg s r mod 2^32 - imm mod 2^32) mod 2^32) =? 0) =
       Some (bits mod 2^32 =? imm mod 2^32)).
-    rewrite (integer _ _ _ r bits R Words ltac:(eassumption)),ScalarSim.sub_zero;
+    rewrite (integer _ _ _ r bits R Words ltac:(eassumption)),ScalarFacts.sub_zero;
       [reflexivity|apply Z.mod_pos_bound;lia|apply Z.mod_pos_bound;lia].
 Qed.
 

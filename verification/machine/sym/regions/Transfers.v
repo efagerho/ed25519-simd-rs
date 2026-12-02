@@ -5,28 +5,28 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.regions.Blocks sym.regions.FlatMemory.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Memory Images.
-From Machine Require Import sym.cursors.Correspond sym.cursors.Related.
+From Machine Require Import sym.assembly.ScalarFacts.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Definition represents loc v x := match v with
   | Int n => x = w64 n | Ptr a => x = w64 (address_of loc a) | Unknown => True end.
-Definition registers loc bank s := forall g, represents loc (bank (gn g)) (reg s g).
+Definition registers loc bank s := forall g, represents loc (bank (gpr_index g)) (reg s g).
 Definition flags c s := forall b, Blocks.zf c = Some b -> State.zf s = Some b.
 
 Lemma set_register loc bank s g v bits : registers loc bank s -> represents loc v (w64 bits) ->
-  registers loc (Instructions.put bank (gn g) v) (set_reg s g bits).
+  registers loc (Instructions.put bank (gpr_index g) v) (set_reg s g bits).
 Proof.
-  intros R V h. unfold Instructions.put. rewrite gn_eqb, reg_set_reg.
+  intros R V h. unfold Instructions.put. rewrite index_eqb, reg_set_reg.
   destruct (gpr_eqb h g); [exact V|apply R].
 Qed.
 
 Lemma pointer_value loc c s g delta a : registers loc (Blocks.gpr c) s ->
-  pointer_at c (gn g) delta = Some a ->
+  pointer_at c (gpr_index g) delta = Some a ->
   w64 (reg s g + delta) = w64 (address_of loc a).
 Proof.
   intros R. specialize (R g). unfold pointer_at.
-  destruct (Blocks.gpr c (gn g)) as [|[r i]|]; try discriminate.
+  destruct (Blocks.gpr c (gpr_index g)) as [|[r i]|]; try discriminate.
   intros [= <-]. cbn [represents] in R. rewrite R.
   unfold offset, address_of, w64. cbn [fst snd].
   rewrite Z.add_mod_idemp_l by lia. now rewrite Z.add_assoc.
@@ -104,7 +104,7 @@ Proof.
   replace (reg s RSP + -8) with (reg s RSP - 8) in SP by ring. rewrite SP, Addr.
   split; [unfold store; now rewrite Allow|].
   unfold returned. split; [reflexivity|]. split.
-  - change (registers loc (Instructions.put (Blocks.gpr c) (gn RSP) (Ptr a))
+  - change (registers loc (Instructions.put (Blocks.gpr c) (gpr_index RSP) (Ptr a))
               (set_reg (pushed s a word) RSP (address_of loc a))).
     apply set_register; [exact R|reflexivity].
   - split; [exact F|]. split; [intro x; apply saved_bytes; exact Word|auto].

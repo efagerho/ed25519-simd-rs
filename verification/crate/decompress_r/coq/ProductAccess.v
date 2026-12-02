@@ -2,38 +2,17 @@
    operands already in registers. Its two nested calls read only their
    saved return words. *)
 From Coq Require Import List ZArith Lia.
-From Machine Require Import sym.cursors.LinkedCalls sym.cursors.LinkedRun sym.regions.MemoryGeometry.
+From Machine Require Import sym.regions.MemoryGeometry.
 From Machine.core Require Import State Instr Step.
 From Machine.core.theory Require Permissions BlockAccess Images RegisterCalls Reads Policy.
-From Machine Require sym.cursors.CursorProgram.
-From Ed25519Simd.routes Require VectorProcedure.
-From Ed25519Simd.Decode Require NativeProduct DecoderKernel DecoderBytes HelperBytes.
+From Ed25519Simd.Decode Require DecoderKernel DecoderBytes HelperBytes.
 Import ListNotations. Local Open Scope Z_scope.
-Module C:=CursorProgram.
 Module K:=DecoderKernel.
 Definition images:=[(DecoderBytes.address,DecoderBytes.symbol_bytes);(HelperBytes.address,HelperBytes.symbol_bytes)].
 Definition ticks:=(length(K.body K.Seed)+length(K.body K.Convolve)+length(K.body K.Fold)+length(K.body K.Carry)+4)%nat.
 
 Lemma return_route link : RegisterCalls.route (ticks+1) 3 images (DecoderBytes.address+0xa79) [link]=Some(link,[]).
 Proof. vm_compute;reflexivity. Qed.
-
-Section Count.
-Variables (root:cpu) (allowed:Z->Prop) (pol:State.policy) (image:Z->list Z->Prop) (bias:Z).
-Hypotheses (permits:forall x,allowed x -> State.writable pol x=true)
- (placed:forall a bs,image a bs -> fits64 a (Z.of_nat(length bs)) /\ available root allowed a bs)
- (decoder:image (bias+DecoderBytes.address) DecoderBytes.symbol_bytes)
- (helper:image (bias+HelperBytes.address) HelperBytes.symbol_bytes).
-Local Ltac basic := apply (C.segment_procedure root allowed pol image permits placed);assumption.
-Local Ltac wrapped := apply (VectorProcedure.wrapped_count root allowed pol image permits placed);
- [assumption|assumption|].
-Lemma counted : C.counted_procedure root allowed pol ticks (NativeProduct.product bias).
-Proof.
- change ticks with ((1+((length(K.body K.Seed)+((1+(length(K.body K.Convolve)+1))+length(K.body K.Fold)))+1))+length(K.body K.Carry))%nat.
- unfold NativeProduct.product,NativeProduct.columns,VectorProcedure.then_run,NativeProduct.native.
- apply C.counted_bind;[wrapped|basic].
- apply C.counted_bind;[basic|];apply C.counted_bind;[wrapped;basic|basic].
-Qed.
-End Count.
 
 (* The memory-operand entry loads five radix-51 limbs before joining the
    register-only kernel. The caller supplies the bounds of its live R8

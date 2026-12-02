@@ -1,6 +1,6 @@
-From Machine.core Require Bits.
+From Machine.core Require Bits Instr Encode.
 From Coq Require Import List ZArith Bool.
-From Machine Require Import sym.assembly.ProgramLayout sym.cursors.LinkedCalls.
+From Machine Require Import sym.assembly.ProgramLayout.
 From Ed25519Simd.VerifyBatch Require Import Routing Arguments.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -36,8 +36,8 @@ Definition ending b := match b with
  | TailDone=>Jump Always false Stage end.
 
 Definition saved := [3;12;13;14;15]%nat.
-Definition saves := flat_map (fun r=>encoding 0 (Save r)) saved.
-Definition restores := flat_map (fun r=>encoding 0 (Restore r)) (rev saved).
+Definition saves := flat_map (fun r=>Encode.encode (Instr.PUSH (gpr_nat r))) saved.
+Definition restores := flat_map (fun r=>Encode.encode (Instr.POP (gpr_nat r))) (rev saved).
 Definition index_copy i :=
  let source:=40*Z.of_nat i+32 in
  (if source <? 128 then [0x48;0x8b;0x43;source] else [0x48;0x8b;0x83]++Bits.le_bytes 4 source) ++

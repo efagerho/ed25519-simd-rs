@@ -18,8 +18,8 @@ from proof_build import (GROUP_PROJECTS, check_object, compile_libraries, compon
                          compile_object, write_symbol_bytes)
 
 CALLEES = [("double4", "double4", "Double4"), ("cached_add", "add_cached", "CachedAdd")]
-OBJECT_MODULES = ["LinkedBytes", "PointMode", "Modes", "Callees", "Schedule", "Audit", "Calls", "Execution", "ScheduleProof"]
-MODULES = [*OBJECT_MODULES, "PointTrace", "PointTraceCore", "LeafHistory", "CoreRun", "History", "Object"]
+NATIVE_MODULES = ["LinkedBytes", "Callees", "Schedule", "Audit", "CallSites", "Wrapper"]
+MODULES = [*NATIVE_MODULES, "Object"]
 
 
 def read_symbol(elf, name):

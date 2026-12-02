@@ -1,19 +1,18 @@
 From Machine.core.theory Require Basics.
 From Coq Require Import List ZArith Bool Lia Field.
-From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory.
+From Machine.core Require State.
+From Machine Require Import sym.regions.WordBounds sym.regions.MemoryGeometry sym.regions.FlatMemory sym.regions.ByteMemory.
 From ProofArithmetic Require Import Radix.
 From Ed25519 Require Equations.
 From Curve25519.group Require Export PointEncoding.
-From Curve25519 Require Import Scalar Radix51 Edwards.
+From Curve25519 Require Import Scalar Radix51 Edwards SignedRadix16.
 From Curve25519.group Require Import PrimeField Affine Decompression Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Decode Require Import Kernels.
 From Curve25519 Require Import Radix51Digits.
 From Ed25519Simd.Decode Require Import Decode Chunks Program.
-From Ed25519Simd.SignatureScalar Require Audit Object.
 From Ed25519Simd.KeyTable Require Import Rows Execution Correct.
 From Ed25519Simd.KeyTable Require Audit.
-From Ed25519Simd.FullLadder Require Import Operands.
 From Ed25519Simd.PostHash Require Import Lanes.
 From Ed25519Simd.PrepareChunk Require Import Caller Staging Dispatch.
 Import ListNotations. Local Open Scope Z_scope.
@@ -23,21 +22,14 @@ Definition signature_scalar p j := read_le 32 (original p) (s_ptr p j).
 Definition accepts p j :=
  Equations.eligible (signature_scalar p j) (encoding p false j) (encoding p true j).
 
+(* The checker's mask and digits, read on the core state it returns. *)
+Definition digits (out:State.state) dst j :=
+ map (fun k=>signed_byte (State.byte out (dst+64*Z.of_nat j+Z.of_nat k))) (seq 0 64).
 Definition scalar_result p out :=
- 0<=regs out 0%nat<256 /\ forall j,(j<8)%nat ->
- let s:=signature_scalar p j in let ds:=SignatureScalar.Audit.digits out (scratch p+digits_offset) j in
- (bit (regs out 0%nat) j=true <-> s<L) /\
+ 0<=State.reg out State.RAX<256 /\ forall j,(j<8)%nat ->
+ let s:=signature_scalar p j in let ds:=digits out (scratch p+digits_offset) j in
+ (bit (State.reg out State.RAX) j=true <-> s<L) /\
  if s<?L then Forall (fun d=> -8<=d<8) ds /\ number 16 ds=s else ds=repeat 0 64.
-Lemma scalar_call common_pc p prior incoming slide : scalar_inputs common_pc p prior slide ->
- scalar_result p (scalar_run common_pc p prior incoming slide).
-Proof.
- intros H;pose proof H as Args;destruct H as [Place [W [M Rest]]].
- pose proof(SignatureScalar.Audit.returns_correct _ _ _ _
-   SignatureScalar.Object.assembled_signature_scalar_correct slide (scalar_entry common_pc p prior slide) incoming Place W M) as [_ C].
- unfold scalar_run;destruct (SignatureScalar.Program.run _ _ _ _ _ _) as [ip out];cbn [snd].
- destruct C as [_ [_ [_ [_ [_ [Range C]]]]]];split;[exact Range|].
- intros j J;specialize(C j J);unfold signature_scalar;rewrite <-(scalar_source common_pc p prior slide j);[exact C|exact Args|exact J].
-Qed.
 
 Definition index (sig:bool) j := if sig then (8+j)%nat else j.
 Definition outputs p := lane_output Ed25519Simd.Decode.Program.code (staged p) (scratch p) true.
@@ -89,19 +81,21 @@ Definition base p := scratch p+tables_offset.
 Definition writes := match returning 8 with Some ws=>ws | None=>[] end.
 Definition table_memory p incoming := KeyTable.Audit.table_view incoming Ed25519Simd.Decode.Program.code
  (key_words p) writes (base p) (original p).
-(* The ladder reads the eight selected pointers from this row. *)
-Definition table_view p incoming prior := with_words prior (Instructions.put (regs prior) 6 (selected p))
- (write_bytes (table_memory p incoming) (selected p) 64 (vector_byte(selected_ptr p (decoded p)))).
+(* The tables and the row of eight selected table pointers. *)
+Definition table_bytes p incoming :=
+ write_bytes (table_memory p incoming) (selected p) 64 (vector_byte(selected_ptr p (decoded p))).
 Definition layout p := fits64 (scratch p) 25344 /\ word64(identity_ptr p) /\
  disjoint (selected p) 80 (scratch p) 25344.
-Definition selected_row p incoming prior j d := table_row (table_view p incoming prior) j false d.
-Definition tables_result p incoming prior := forall j d,(j<8)%nat -> -8<=d<=8 ->
+(* Row [i] of entry [d] in the table that the ladder reads through pointer [j]. *)
+Definition selected_row p incoming j d (i:nat) := let m:=table_bytes p incoming in
+ read_word m (read_word m (selected p+8*Z.of_nat j)+160*(8+d)+8*Z.of_nat i).
+Definition tables_result p incoming := forall j d,(j<8)%nat -> -8<=d<=8 ->
  forall P,decodes (encoding p false j) P ->
- let row:=selected_row p incoming prior j d in
+ let row:=selected_row p incoming j d in
  (forall i,(i<20)%nat -> 0<=row i<2^52) /\ represents_cache (scalar_cache false row) (scale d P).
 
-Lemma pointer_value p incoming prior j : layout p -> (j<8)%nat ->
- read_word (mem (table_view p incoming prior)) (selected p+8*Z.of_nat j)=selected_ptr p (decoded p) j.
+Lemma pointer_value p incoming j : layout p -> (j<8)%nat ->
+ read_word (table_bytes p incoming) (selected p+8*Z.of_nat j)=selected_ptr p (decoded p) j.
 Proof.
  intros [Fit [Id D]] J;apply write_read_vector;[exact J|].
  unfold selected_ptr;destruct(bit _ _);[unfold table_offset,tables_offset,table_stride,word64,fits64 in *;lia|exact Id].
@@ -122,8 +116,8 @@ Proof.
  exact (result_correct incoming _ 8 _ (base p) W K Bounds (or_intror eq_refl)).
 Qed.
 
-Lemma built_tables p incoming prior : layout p -> byte_memory(original p) ->
- initialized_tables p incoming -> tables_result p incoming prior.
+Lemma built_tables p incoming : layout p -> byte_memory(original p) ->
+ initialized_tables p incoming -> tables_result p incoming.
 Proof.
  intros Layout B Init;destruct Init
    as [ws [Return [_ [_ Rows]]]].
@@ -137,12 +131,11 @@ Proof.
  specialize(Represents P ltac:(unfold key_words;rewrite word_coords by exact J;apply Rep,Dec)
    ltac:(rewrite Coord;exact Z1)).
  set (row:=fun i=>read_word (table_memory p incoming) (KeyTable.Audit.slot (base p) j d i)).
- assert (Equal:forall i,(i<20)%nat -> selected_row p incoming prior j d i=row i).
- { intros i I;unfold selected_row,table_row,table_address.
-   change (regs(table_view p incoming prior) 6%nat) with (selected p).
+ assert (Equal:forall i,(i<20)%nat -> selected_row p incoming j d i=row i).
+ { intros i I;unfold selected_row;fold (table_bytes p incoming).
    rewrite pointer_value by assumption;unfold selected_ptr;rewrite A.
    unfold row,KeyTable.Audit.slot,KeyTable.NativeTable.slot,base,table_offset,tables_offset,table_stride.
-   apply Basics.read_le_ext;intros k Range;cbn [mem table_view with_words].
+   apply Basics.read_le_ext;intros k Range;unfold table_bytes.
    replace (scratch p+(3584+2720*Z.of_nat j)+160*(8+d)+8*Z.of_nat i+k)
     with (scratch p+3584+2720*Z.of_nat j+160*(8+d)+8*Z.of_nat i+k) by ring.
    apply write_outside;destruct Layout as [_ [_ Sep]];unfold disjoint in Sep;lia. }
@@ -150,18 +143,18 @@ Proof.
  change (forall i,(i<20)%nat -> 0<=row i<2^52) in Bound.
  change (represents_cache (scalar_cache false row) (scale d P)) in Represents.
  split;[intros i I;rewrite Equal by assumption;apply Bound,I|].
- replace (scalar_cache false (selected_row p incoming prior j d)) with (scalar_cache false row);[exact Represents|].
+ replace (scalar_cache false (selected_row p incoming j d)) with (scalar_cache false row);[exact Represents|].
  unfold scalar_cache,cache_from_fields;f_equal;try match goal with |- Some _=Some _=>f_equal end;
  apply limbs_ext;intros;symmetry;apply Equal;lia.
 Qed.
 
 Lemma valid_lane p out j : scalar_result p out ->
  lane_result p false j -> lane_result p true j -> (j<8)%nat ->
- (final_flag (regs out 0%nat) (decoded p) j=true <->
+ (final_flag (State.reg out State.RAX) (decoded p) j=true <->
   accepts p j).
 Proof.
  intros [_ S] [Dec _] [Rdec _] J;destruct(S j J) as [Scalar _].
- set (f:=flags(eligible_mask (regs out 0%nat) (decoded p))).
+ set (f:=flags(eligible_mask (State.reg out State.RAX) (decoded p))).
  assert (Common:f j=true <-> signature_scalar p j<L /\
    (exists R, decodes (encoding p true j) R) /\ exists P,decodes(encoding p false j) P).
  { unfold f;rewrite (proj2(flag_exact _ _)),eligible_bit,!andb_true_iff,Scalar.

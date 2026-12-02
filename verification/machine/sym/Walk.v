@@ -11,12 +11,13 @@ From Coq Require Import List ZArith Bool.
 From Machine.core Require Import Bits State Instr Encode Decode Step.
 From Machine.core.theory Require Export Images.
 From Machine.sym Require Circuit.
+From Machine.sym.assembly Require ScalarFacts.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Module MT := Circuit.
 
-Definition gnum (g : gpr) : nat := Z.to_nat (gpr_num g).
+Notation gnum := ScalarFacts.gpr_index (only parsing).
 
 (* A vector operand from a register or a stack or input row. *)
 Definition vload rows f (s : MT.data) (b : gpr) (d : disp) : option MT.arg :=

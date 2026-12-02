@@ -1,5 +1,6 @@
 From Coq Require Import ZArith Lia.
-From Machine Require Import sym.cursors.LinkedCalls sym.regions.ByteMemory.
+From Machine Require Import sym.regions.ByteMemory.
+From Machine.core.theory Require Basics.
 From Curve25519.group Require Import Affine Representation SignedMultiple.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Decode Require Decode.
@@ -42,13 +43,13 @@ Lemma cache_ext a b : (forall i,(i<20)%nat -> a i=b i) -> scalar_cache false a=s
 Proof. apply (scalar_cache_ext _ _ false). Qed.
 
 Lemma preserve base w before after :
- preserved (fun x=>base<=x<base+21760) before after -> contents base w before -> contents base w after.
+ (forall x,base<=x<base+21760 -> after x=before x) -> contents base w before -> contents base w after.
 Proof.
  intros Keep [Center Rows].
  assert (Eq:forall d sign j i,0<=d<=8 -> (j<8)%nat -> (i<20)%nat ->
    stored base d sign after j i=stored base d sign before j i).
- { intros d sign j i D J I;unfold stored;apply preserved_read with (outside:=fun x=>base<=x<base+21760);
-    [exact Keep|intros b B;change (0<=b<8) in B;destruct sign;lia]. }
+ { intros d sign j i D J I;unfold stored,read_word;apply Basics.read_le_ext;intros b B;apply Keep.
+   change (0<=b<8) in B;destruct sign;lia. }
  split;[intros j i J I;rewrite Eq by lia;apply Center;assumption|].
  intros B d sign j D J;destruct(Rows B d sign j D J) as [Bound Rep].
  split;[intros i I;rewrite Eq by lia;apply Bound,I|].

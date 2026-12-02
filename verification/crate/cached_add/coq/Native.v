@@ -2,7 +2,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.regions.Blocks sym.regions.FlatMemory sym.regions.ByteMemory sym.regions.RegionResult.
 From Machine.core Require Import Bits State.
 From Machine.core.theory Require Import Basics Program Images.
-From Machine Require Import sym.cursors.Correspond sym.regions.Transfers sym.regions.Buffers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionABI.
+From Machine Require Import sym.assembly.ScalarFacts sym.regions.Transfers sym.regions.Buffers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionCore.
 From Ed25519Simd Require Import PointFrame PointCore.
 From Ed25519Simd.CachedAdd Require Import CachedAddABI CachedAddMemory CachedAddBytes CachedAddSpec.
 From Ed25519Simd.CachedAdd Require FrameProof.
@@ -53,12 +53,12 @@ Proof.
   destruct (Old _ _ _ _ _ _ (zf s) _ Entry) as [_ [final [after Call]]].
   destruct Place as [Point [Cache _]].
   pose proof (rows loc affine gap _ Point Cache) as Rows.
-  destruct (RegionABI.call p (abi_layout affine) loc (policy loc gap) (mapped affine gap) raw (writable_byte loc gap)
+  destruct (RegionCore.call p (abi_layout affine) loc (policy loc gap) (mapped affine gap) raw (writable_byte loc gap)
     initial final after s _ _ Cert (readonly_point _ _ _ Point) Rows (fun a H=>H) (slots _ _ _ _ Point)
     (aligned_point p _ loc _ gap (fst initial) Point Stack eq_refl) (buffers_allow _ _ _ _)
     (one_image _ _ Load ltac:(exact (proj1 (proj2 (proj2 (proj2 (proj2 Point)))))))
     ltac:(change (rip s = w64 (rip s+0));rewrite Z.add_0_r;symmetry;apply w64_idem)
-    eq_refl ltac:(intros g; apply (known_value loc _ _ (Reg (gn g))))
+    eq_refl ltac:(intros g; apply (known_value loc _ _ (Reg (gpr_index g))))
     ltac:(split; [intro g;apply entry_register,Reg|]; split; [intros b H;exact H|];split;[intros j z J|intro x];reflexivity) Call)
     as [k [t [Run [Back Bytes]]]].
   exists k,t. split.

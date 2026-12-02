@@ -1,7 +1,6 @@
 (* Relate each local guard to the footprint stated on the original Rust
    inputs. Only the copied encoding pointers are indexed by the window. *)
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import sym.cursors.LinkedCalls.
 From Machine.core.theory Require Permissions BlockAccess GuardedRun.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.VerifyBatch Require Import Return Screened.
@@ -11,7 +10,7 @@ Module G:=Machine.core.Access.
 
 Section Window.
 Context {window:BatchWindow.t}.
-Variables (pol:Equations.policy) (bias pc:Z) (text:list Z) (e:cpu).
+Variables (pol:Equations.policy) (bias pc:Z) (text:list Z) (e:State.state).
 Local Notation root:=(Screened.permissions pol bias pc text e).
 Local Notation narrow:=(ScalarReject.permissions pol bias pc text e).
 Local Notation covers:=(GuardedRun.includes root).
@@ -89,10 +88,10 @@ Local Lemma mask sig : covers (DecoderRootAccess.comparisons bias (BatchDecode.p
 Proof. destruct sig;common. Qed.
 Local Lemma finish sig : covers (DecoderFinishCore.permissions pol bias e sig).
 Proof. pose proof(KeySquare.depth pol e);destruct sig;common. Qed.
-Local Lemma restore : covers (DecoderExitAccess.permissions bias (DecoderSpills.top pol e)).
+Local Lemma restore : covers (DecoderExitAccess.permissions bias (BatchScalar.common_top pol e-112)).
 Proof.
  split;[exact children|apply inside with (b:=sp e-4096) (m:=4104);[now left| |]];
-   unfold DecoderSpills.top,BatchScalar.common_top,Rows.frame,sp;destruct pol;lia.
+   unfold BatchScalar.common_top,Rows.frame,sp;destruct pol;lia.
 Qed.
 
 Lemma screening : (0<BatchWindow.remaining e)%nat -> covers (DecoderCore.screened_permissions pol bias pc text e).

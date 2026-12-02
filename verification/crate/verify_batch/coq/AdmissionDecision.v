@@ -3,7 +3,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits Instr State Step.
 From Machine.core.theory Require Import Basics Images Program BranchTree Reads.
-From Machine.core.theory Require Permissions BlockAccess Policy.
+From Machine.core.theory Require Permissions BlockAccess Policy Symbolic.
 From Ed25519Simd.VerifyBatch Require StrictBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -16,7 +16,6 @@ Local Definition path (second:bool):=match build 8 images stop (decision second)
 Local Definition after_key:=Eval vm_compute in path false.
 Local Definition after_signature:=Eval vm_compute in path true.
 Definition policy row:=State.Policy (Permissions.within (row+8) 8).
-Definition replaced base row m:=write_mem m (row+8) 8 (byte_of (base+73)).
 Definition result base s t (second admitted:bool) :=
  let row:=reg s R10 in let count:=reg s R11 in
  let advance:=second || negb admitted in
@@ -24,7 +23,8 @@ Definition result base s t (second admitted:bool) :=
  reg t R10=(if advance then w64(row+40) else row) /\
  reg t R11=(if advance then count-1 else count) /\
  (forall g,g<>RAX -> g<>R10 -> g<>R11 -> reg t g=reg s g) /\
- mem t=(if admitted then mem s else replaced base row (mem s)).
+ (if admitted then forall x,byte t x=byte s x
+  else load 8 t (row+8)=base+73 /\ forall x,~(row+8<=x<row+16) -> byte t x=byte s x).
 
 Theorem checked base s (second admitted:bool) :
  loaded s base text -> (0<=base /\ base+Z.of_nat(length text)<=2^64) ->
@@ -44,6 +44,7 @@ Proof.
  assert(Rel:w64 (base+49+24)=base+73).
  { replace (base+49+24) with (base+73) by ring;apply w64_small;
    change (0<=base /\ base+137<=2^64) in Fit;lia. }
+ assert(Sentinel:w64(base+73)=base+73) by (rewrite <-Rel at 2;f_equal;ring).
  destruct second;[eapply (in_symbol _ _ base text 8 stop _ after_signature _ _ Map Fit RO X PC ltac:(vm_compute;reflexivity))
                  |eapply (in_symbol _ _ base text 8 stop _ after_key _ _ Map Fit RO X PC ltac:(vm_compute;reflexivity))].
  all: unfold after_key,after_signature,result;destruct admitted;
@@ -66,5 +67,8 @@ Proof.
    |progress cbv beta iota zeta delta [option_map] ].
  all: clean Address Permit Dec Rel Flag; destruct (reg s R11=?1) eqn:Last;cbv beta iota;clean Address Permit Dec Rel Flag;
    repeat split;try solve [intros ? ? []|reflexivity|apply w64_small;lia|apply Add].
+ all: try solve [intro;reflexivity].
+ all: try solve [transitivity (w64(base+73));[apply (Symbolic.load_as_stored _ s);intro;reflexivity|exact Sentinel]].
+ all: try solve [intros x Out;apply (Symbolic.byte_as_stored _ s (reg s R10+8) 8 (byte_of (base+73)));[intro;reflexivity|lia]].
  all: try (intros g A B C;destruct g;contradiction || reflexivity).
 Qed.

@@ -2,7 +2,6 @@
 From Coq Require Import List ZArith Bool.
 From Machine.core Require Bits State Access.
 From Machine.core.theory Require ImageMemory.
-From Machine Require Import sym.cursors.LinkedCalls.
 From Ed25519Simd.VerifyBatch Require Import Policy.
 From Ed25519Simd.VerifyBatch Require ScalarAccess.
 Import ListNotations. Local Open Scope Z_scope.
@@ -14,8 +13,8 @@ Local Definition rows:=32768.
 Local Definition sig j:=65536+128*j.
 Local Definition descriptors x:=let k:=(x-rows) mod 40 in
  if (8<=?k)&&(k<?16) then Bits.byte_of (sig ((x-rows)/40)) (k-8) else 0.
-Local Definition caller:=CPU (fun r=>match r with 4%nat=>top | 6%nat=>10 | 7%nat=>rows | _=>0 end)
- (fun _ _=>0) None descriptors.
+Local Definition caller:=State.State 0 (fun r=>match r with State.RSP=>top | State.RSI=>10 | State.RDI=>rows | _=>0 end)
+ (fun _ _=>0) (fun _ _=>false) None None descriptors.
 Local Definition check shift hole:=
  let p:=@ScalarAccess.permissions (BatchWindow.at_memory 8 descriptors) Zip215 base caller in
  let table:=frame+576 in

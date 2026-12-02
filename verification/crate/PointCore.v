@@ -3,7 +3,7 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.regions.Blocks sym.regions.FlatMemory sym.regions.MemoryGeometry.
 From Machine.core Require Import Bits State.
 From Machine.core.theory Require Import Basics Images.
-From Machine Require Import sym.regions.Transfers sym.regions.Operations sym.regions.RegionABI.
+From Machine Require Import sym.regions.Transfers sym.regions.Operations sym.regions.RegionCore.
 From Machine Require sym.regions.RegionRun.
 From Ed25519Simd Require Import PointFrame.
 Import ListNotations. Local Open Scope Z_scope.

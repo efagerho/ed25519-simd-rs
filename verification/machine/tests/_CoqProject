@@ -11,12 +11,9 @@ Prologue.v
 Aligned.v
 CallerForms.v
 ExportCases.v
-CallerSteps.v
-Countdown.v
 PackedRows.v
 Indexed.v
 MaskedWordProbe.v
-WriteFootprints.v
 CoreProgram.v
 BlockWalk.v
 CoreProbes.v

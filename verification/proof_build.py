@@ -42,9 +42,9 @@ PUBLIC_THEOREMS = {
     "stage_round": ("assembled_stage_round_correct", "stage_contract"),
     "radix16": ("assembled_digest_to_radix16_correct", "digest_contract"),
     "ladder_step": ("assembled_ladder_step_correct", "ladder_contract"),
-    "deferred_ladder_step": ("assembled_deferred_ladder_step_correct", "schedule_contract"),
+    "deferred_ladder_step": ("assembled_deferred_ladder_step_correct", "ladder_contract"),
     "full_ladder": ("assembled_full_ladder_correct", "full_ladder_contract"),
-    "deferred_full_ladder": ("assembled_deferred_full_ladder_correct", "schedule_contract"),
+    "deferred_full_ladder": ("assembled_deferred_full_ladder_correct", "full_ladder_contract"),
     "decompress_r": ("assembled_decode_correct", "decode_contract"),
     "torsion": ("assembled_torsion_correct", "torsion_contract"),
 }
@@ -59,8 +59,7 @@ def public_namespace(component):
 def public_statement(component):
     namespace = "Ed25519Simd." + public_namespace(component)
     theorem, contract = PUBLIC_THEOREMS[component]
-    module = "ScheduleProof" if component == "deferred_full_ladder" else "Audit"
-    expected = f"{namespace}.{module}.{contract}"
+    expected = f"{namespace}.Audit.{contract}"
     if component in ("sha512_challenge", "signature_scalar"):
         literal = "LiteralBytes" if component == "sha512_challenge" else "OrderBytes"
         for module in ("ObjectBytes", literal):

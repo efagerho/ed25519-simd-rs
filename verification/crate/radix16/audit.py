@@ -47,7 +47,7 @@ def audit(elf, work):
                    component_flags("scalar", ".", Path("..")))
     flags = component_flags("radix16") + ["-Q", "Scalar", "Ed25519Simd.Scalar"]
     for module in ("LinkedBytes", "Program", "Packing", "Routing",
-                   "Audit", "Execution", "CoreRun", "Object", "EntryTests"):
+                   "Audit", "CoreRun", "Object", "EntryTests"):
         path = dest / (module + ".v")
         if module != "LinkedBytes":
             shutil.copyfile(HERE / "coq" / path.name, path)

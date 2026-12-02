@@ -5,6 +5,7 @@ From Coq Require Import List Bool ZArith Strings.String.
 From Machine Require tests.Control tests.Mixed tests.Prologue tests.Aligned
   tests.Mask tests.Filter tests.MaskedWordProbe tests.PackedRows tests.Indexed.
 From Machine Require Import tests.model.Oracle.
+From Machine Require sym.packing.PackedOps sym.assembly.IndexedLoad.
 From Machine.core Require Import Bits State Step.
 Import ListNotations. Local Open Scope Z_scope.
 
@@ -111,9 +112,9 @@ Definition packed_case indexed text :=
    (fun x => let i := x-base in if indexed && inside i 128 8 then (if i=?128 then 9 else 0)
                                 else (7*i+seed+53*(i/16)) mod 256)
    (fun t => if indexed then words t (base+192) 32 else words t base 48)).
-Definition packed := packed_case false (flat_map Packed.encode PackedRows.code ++ [195]).
+Definition packed := packed_case false (flat_map PackedOps.encode PackedRows.code ++ [195]).
 Definition indexed := packed_case true
-  (flat_map IndexedLoad.encode Indexed.loads ++ flat_map Packed.encode Indexed.route ++ [195]).
+  (flat_map IndexedLoad.encode Indexed.loads ++ flat_map PackedOps.encode Indexed.route ++ [195]).
 
 (* This is the SHA tail mask sequence. The native source ends immediately
    before a protected page, including when the input has zero bytes. *)

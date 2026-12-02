@@ -1,5 +1,5 @@
 From Coq Require Import ZArith List Bool Lia.
-From Machine Require Import sym.assembly.Instructions sym.cursors.LinkedCalls.
+From Machine Require Import sym.assembly.Instructions.
 From Ed25519Simd.Decode Require Import Image Glue.
 From Machine Require sym.assembly.ProgramLayout.
 From Machine.core Require State Instr Encode.

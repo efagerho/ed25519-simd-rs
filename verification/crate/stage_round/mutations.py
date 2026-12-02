@@ -10,13 +10,11 @@ from audit import HERE, SOURCE, SYMBOL
 from elf import executable_offset, symbol_bytes, symbol_extent
 from proof_build import component_flags, write_symbol_bytes
 
-# Mutate the assembly macro and its typed listing together.
+# Mutate the assembly macro; the mutant bytes are the only input of the proof.
 MUTANTS = (
-    ("key index", "xor eax, 7", "xor eax, 6", "XorEax 7", "XorEax 6"),
-    ("transpose", r"vpunpcklqdq zmm24, \a, \b", r"vpunpckhqdq zmm24, \a, \b",
-     "UnpackQ false 24 r (r+1)", "UnpackQ true 24 r (r+1)"),
-    ("key entry over-read", r"rax + 160 + 128", r"rax + 160 + 160",
-     "direct 0 288", "direct 0 320"),
+    ("key index", "xor eax, 7", "xor eax, 6"),
+    ("transpose", r"vpunpcklqdq zmm24, \a, \b", r"vpunpckhqdq zmm24, \a, \b"),
+    ("key entry over-read", r"rax + 160 + 128", r"rax + 160 + 160"),
 )
 
 
@@ -49,8 +47,7 @@ def run(elf, audit, work):
     dest.mkdir()
     shutil.copyfile(audit / "StageRound/Audit.v", dest / "Audit.v")
     shutil.copyfile(HERE / "coq/Counterexample.v", dest / "Counterexample.v")
-    listing = (audit / "StageRound/Program.v").read_text()
-    for label, old, new, old_op, new_op in MUTANTS:
+    for label, old, new in MUTANTS:
         damaged = assemble(work, replace_once(source, old, new))
         if len(damaged) != size or damaged == original:
             raise ValueError(f"expected a changed, equal-length symbol for {label}")
@@ -62,8 +59,7 @@ def run(elf, audit, work):
             stream.write(damaged)
         raw = dest / "MutantBytes.v"
         write_symbol_bytes(raw, symbol_bytes(binary, pc, size))
-        (dest / "Program.v").write_text(replace_once(listing, old_op, new_op))
-        for name in ("Program", "Audit", "MutantBytes", "Counterexample"):
+        for name in ("Audit", "MutantBytes", "Counterexample"):
             subprocess.run(["coqc", *component_flags("stage_round"), f"StageRound/{name}.v"],
                            cwd=work, check=True)
         print(f"Coq proved the {label} mutation violates the public contract", flush=True)

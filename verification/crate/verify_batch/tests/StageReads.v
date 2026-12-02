@@ -4,7 +4,7 @@
 From Coq Require Import List ZArith Bool.
 From Machine.core Require State Access.
 From Machine.core.theory Require Permissions ImageMemory.
-From Ed25519Simd.VerifyBatch Require StageAccess StageSelection ChunkRows ZipBytes.
+From Ed25519Simd.VerifyBatch Require StageAccess ChunkRows ZipBytes.
 From Ed25519Simd.PrepareChunk Require CommonBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
@@ -16,7 +16,7 @@ Local Definition run n grant :=
  let s:=State.State (pc+56)
    (fun r=>match r with State.RSP=>frame | State.RBX=>rows | State.R12=>Z.of_nat n | _=>0 end)
    (fun _ _=>0) (fun _ _=>false) None None (ImageMemory.contents [(pc,bs)] (fun _=>0)) in
- let p:=StageAccess.permissions pc bs (StageSelection.ranges rows n frame) in
+ let p:=StageAccess.permissions pc bs (StageAccess.ranges rows n frame) in
  G.run (G.Permissions (G.executable p) (fun x=>G.readable p x && grant x))
    (State.Policy (Permissions.within (frame-8) 968)) (ChunkRows.length n+42) s.
 

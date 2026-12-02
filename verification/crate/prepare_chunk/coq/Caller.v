@@ -1,6 +1,5 @@
 From Machine.core Require Bits.
 From Coq Require Import ZArith List Bool.
-From Machine Require Import sym.cursors.LinkedCalls.
 From Ed25519Simd.Decode Require Import Glue.
 From Ed25519Simd.Zip215 Require Caller.
 From Machine Require sym.assembly.ProgramLayout.

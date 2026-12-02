@@ -15,7 +15,7 @@ registers. [Public statement](coq/Audit.v) · [Theorem](coq/Object.v)
    tables. The affine table represents signed multiples of B. Check the
    digit order, bounds, table layouts and sign on k against the caller.
    [Digit and table definitions](coq/Operands.v) · [Group equation](../../curve25519/group/DoubleScalar.v) ·
-   [Batch call](../verify_batch/coq/LadderProduct.v)
+   [Batch call](../verify_batch/coq/LadderNative.v)
 2. Check `texts`, `placement`, `permissions` and `store_policy`.
    Fetches must stay in the five linked symbols. Operands may read the
    1,280-byte accumulator, the stack including the caller’s return slot,
@@ -24,14 +24,14 @@ registers. [Public statement](coq/Audit.v) · [Theorem](coq/Object.v)
    the staging buffer are 64-byte aligned (`arena`): the seed and stage code
    use aligned moves on them, whereas the ladder step's own contract does
    not ask for it. Each staging call
-   further restricts its reads to the selected digits and rows. One lemma derives each round’s placement from the entry ranges and signed-digit bounds.
-   [Memory contract](coq/Audit.v) · [Round placement](coq/StageLayout.v) · [Staging](../stage_round/README.md) ·
+   further restricts its reads to the selected digits and rows. One lemma derives each round’s staging placement from the entry ranges and signed-digit bounds.
+   [Memory contract](coq/Audit.v) · [Round placement](coq/StageCall.v) · [Staging](../stage_round/README.md) ·
    [Shared machine and memory assumptions](../../README.md#shared-audit-surface)
 3. Check the decoded result. All four coordinates satisfy the reduced limb
    bounds. In extended mode the stored T represents the Edwards T coordinate.
    XYZ mode returns the group result in X, Y and Z and writes all five T
-   limbs as zero. The same call theorem supplies the production batch proof
-   with those coordinates from the returning state. [Call proof](coq/Call.v) ·
+   limbs as zero. The same theorem supplies the production batch proof
+   with those coordinates from the returning state. [Call proof](coq/NativeLadder.v) ·
    [Point representation](../../curve25519/group/Representation.v)
 
 ## Replay

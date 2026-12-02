@@ -1,11 +1,10 @@
 (* Each segment is checked under its own local footprint. Membership in the
    batch footprint uses the original descriptor index, including padded lanes. *)
 From Coq Require Import List ZArith Bool Lia.
-From Machine Require Import sym.cursors.LinkedCalls.
 From Machine.core.theory Require Permissions BlockAccess GuardedRun.
 From Machine Require sym.regions.RegionAccess.
 From Ed25519Simd.VerifyBatch Require Import Policy Return ScalarReject.
-From Ed25519Simd.VerifyBatch Require EmptyCore ChunkBegin ScalarAccess RejectedPath.
+From Ed25519Simd.VerifyBatch Require EmptyCore ChunkBegin ScalarAccess RejectedPath StageAccess ChunkRows BatchScalar.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
 
@@ -14,12 +13,12 @@ Local Lemma code pol bias pc text e a bs : In (a,bs) (texts pol pc text) -> fora
 Proof. intros I x X;apply BlockAccess.image_member with a bs;[exact I|now apply Permissions.within_spec]. Qed.
 
 Section Batch.
-Variables (pol:Equations.policy) (bias pc:Z) (text:list Z) (e:cpu).
+Variables (pol:Equations.policy) (bias pc:Z) (text:list Z) (e:State.state).
 Local Notation root:=(ScalarReject.permissions pol bias pc text e).
 Local Notation covers:=(GuardedRun.includes root).
 
 Local Ltac member := destruct pol;cbn [texts app In PrepareNative.scalar PrepareNative.common
- BatchScalar.scalar_code RejectDispatch.scatter];tauto.
+ BatchScalar.scalar_code];tauto.
 
 Local Lemma stack a size : sp e-1136<=a -> a+size<=sp e+8 -> forall x,
  Permissions.within a size x=true -> G.readable root x=true.
@@ -38,11 +37,11 @@ Lemma empty : covers (EmptyCore.access (bias+pc) text (sp e)).
 Proof. split;[image_read|stack_read]. Qed.
 
 Lemma staging first n : (first+n=Scatter.count e)%nat ->
- covers (StageAccess.permissions (bias+pc) text (StageSelection.ranges (ChunkRows.base e first) n (Rows.frame e))).
+ covers (StageAccess.permissions (bias+pc) text (StageAccess.ranges (ChunkRows.base e first) n (Rows.frame e))).
 Proof.
  intro Total;split;[image_read|intros x X].
- change (RegionAccess.in_regions (StageSelection.ranges (ChunkRows.base e first) n (Rows.frame e)) x=true) in X.
- unfold RegionAccess.in_regions,StageSelection.ranges in X;cbn [existsb] in X.
+ change (RegionAccess.in_regions (StageAccess.ranges (ChunkRows.base e first) n (Rows.frame e)) x=true) in X.
+ unfold RegionAccess.in_regions,StageAccess.ranges in X;cbn [existsb] in X.
  repeat rewrite orb_true_iff in X;destruct X as [Row|[Slot|[Pad|F]]];try discriminate.
  - unfold permissions,readable;cbn [G.readable];repeat rewrite orb_true_iff;left;left;right.
    apply Permissions.within_spec in Row;apply Permissions.within_spec;unfold ChunkRows.base,ChunkRows.active in Row;lia.
@@ -72,13 +71,10 @@ Qed.
 
 Lemma rejection : covers (RejectedPath.permissions pol bias pc text e).
 Proof.
- apply GuardedRun.includes_join.
- - destruct pol;cbn [UnwindAccess.access];
-   split;first [apply code;cbn [texts app In PrepareNative.common];tauto
-               |apply stack;unfold BatchScalar.common_top,Rows.frame,sp;cbn;lia].
- - apply GuardedRun.includes_join.
-   + apply GuardedRun.includes_join;split;[image_read|discriminate|image_read|].
-     intros x X;apply orb_true_iff in X as [Meta|Ret];[revert x Meta|revert x Ret];stack_read.
-   + split;[image_read|stack_read].
+ split;intros x X;cbn [RejectedPath.permissions G.executable G.readable] in X.
+ - apply existsb_exists in X as (im & I & At);unfold permissions;cbn [G.executable];apply existsb_exists.
+   exists im;split;[|exact At];destruct pol;cbn [RejectedPath.texts In] in I;cbn [texts app In];tauto.
+ - unfold RejectedPath.readable in X;repeat rewrite orb_true_iff in X.
+   destruct X as [[X|X]|X];revert x X;stack_read.
 Qed.
 End Batch.

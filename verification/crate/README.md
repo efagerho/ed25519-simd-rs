@@ -80,10 +80,8 @@ registers, and the correspondence between original inputs and output bytes.
 | Module | What to check |
 | --- | --- |
 | [Wide51.v](Wide51.v) | `cell` selects qword `8*i + lane`. Trace `field_at`, `point_values`, and `cache_values` to the Rust field order. Check which coordinates each bound covers. |
-| [Radix16Output.v](Radix16Output.v) | Both scalar entry points expand four biased qwords into 64 signed digit bytes. The routing proof relates each output byte to its source lane and nibble. |
 | [PointFrame.v](PointFrame.v) | For double4 and cached addition, check the 1,280-byte scratch area, alignment padding, saved RBP, caller and nested return slots, and the writable byte interval. An overly broad interval weakens caller-memory preservation. |
 | [FieldSymbolic.v](FieldSymbolic.v), [FieldKernel.v](FieldKernel.v) | The shared checker for double4 and cached addition takes the decoded instructions, input intervals, output bounds, and target field expressions. Its soundness theorem requires the mask register, loads, initial values, and refinement hints to satisfy their specifications. Coq checks those obligations at each use. |
-| [routes/](routes) | Instruction sequences particular to this crate's assembly, proved against the byte-level interpreter: the six-register frame prologue and epilogue, aligned row loads and stores, RIP-relative broadcast runs, qword permutations, vector outputs and spills, and the wrapped-call rule for vector procedures. |
 | [post_hash/](post_hash/README.md) | Check the scalar-to-ladder handoff, and output lane mapping used by the ZIP-215 scorer. |
 | [field51/](field51/README.md) | The shared radix-51 circuit checker proves field congruence, limb bounds and positive representatives at the supplied cuts. Both mask routines use its [zero and mask lemmas](field51/RootMasks.v). |
 

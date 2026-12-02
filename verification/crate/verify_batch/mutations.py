@@ -80,6 +80,8 @@ def check(elf, audit, work):
                 compile_module(work, FLAGS, NS, "PointClassifier", reject=reject,
                                diagnostic="Cannot find witness")
         print(f"Admission image rejected mutation: {description}", flush=True)
+    for module in ("ScatterAccess", "UnwindAccess"):
+        compile_module(work, FLAGS, NS, module)
     for module in ("CallerFixture", "LeafEntries", "RejectedBatch", "CoreReject", "StrictEntry", "TwoChunks", "DecoderY", "TableIdentityBytes", "HashHandoff", "CandidateReads", "ScorerMasks", "ScatterReads", "HashReads", "ExitReads", "ScalarReads", "StageReads", "EncodingReads", "RootReads", "ScreenedInputs", "UnwindReads"):
         shutil.copyfile(Path(__file__).with_name("tests") / f"{module}.v", dest / f"{module}.v")
         compile_module(work, FLAGS, NS, module)

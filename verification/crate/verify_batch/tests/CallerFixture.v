@@ -3,7 +3,7 @@
 From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import State Bits.
 From Machine.core.theory Require Import Images ImageMemory ByteRanges.
-From Machine Require sym.cursors.StateView sym.regions.MemoryGeometry.
+From Machine Require sym.regions.MemoryGeometry.
 From Ed25519Simd.VerifyBatch Require Import Policy.
 From Ed25519Simd.VerifyBatch Require Audit Return Scatter Tables LoadedImage
  AdmissionLoop AdmissionCall AdmissionKernel AdmissionHandoff StrictBytes ZipBytes BaseTable IdentityTable
@@ -69,14 +69,13 @@ Proof.
 Qed.
 
 Local Lemma descriptor_at (c:State.state) i f :
- Policy.descriptor (LinkedCalls.mem (StateView.cpu c)) (LinkedCalls.regs (StateView.cpu c) 7%nat) i f =
+ Policy.descriptor (byte c) (reg c RDI) i f =
  AdmissionLoop.word_at c c i f.
 Proof. reflexivity. Qed.
 
 Section Fixture.
 Variable payload:Z->Z.
 Local Notation s := (entry payload).
-Local Notation e := (StateView.cpu s).
 Local Lemma member_wrapper a bs: In(a,bs) AdmissionCall.images -> In(a,bs) code.
 Proof. intro M;apply in_or_app;now left. Qed.
 Local Lemma member_kernel : In(ZipBytes.address,ZipBytes.symbol_bytes) code.
@@ -86,7 +85,7 @@ Proof. intro M;apply in_or_app;right;now right. Qed.
 Local Lemma row f : In f AdmissionLoop.fields ->
  AdmissionLoop.word_at s s 0 f=nth (Z.to_nat(f/8)) fields 0.
 Proof. intros [<-|[<-|[<-|[<-|[<-|[]]]]]];vm_compute;reflexivity. Qed.
-Local Lemma table_maps : Tables.mapped e 0.
+Local Lemma table_maps : Tables.mapped s 0.
 Proof.
  assert (valid:forall aff d i,FullLadder.Operands.legal_index aff d -> (i<Tables.width aff)%nat ->
    BitWords.word64 (nth i (nth (Z.to_nat(Tables.radius aff+d)) (if aff then BaseTable.rows else IdentityTable.rows) []) 0)).
@@ -122,7 +121,7 @@ Proof.
  intros H;apply Bool.not_true_is_false;rewrite AdmissionHandoff.writable_region.
  change (~(stack-32<=x<stack \/ high<=x<high+40));unfold shield,stack,high in *;lia.
 Qed.
-Local Lemma separate a n:0<=a -> a+n<=high+5000 -> Audit.separate_input e a n.
+Local Lemma separate a n:0<=a -> a+n<=high+5000 -> Audit.separate_input s a n.
 Proof.
  intros L H;split;[unfold MemoryGeometry.fits64,high in *;lia|].
  intros x X;change (~(stack-16384<=x<stack \/ scratch<=x<scratch+25344 \/ output<=x<output+1)).
@@ -134,7 +133,7 @@ Proof.
  - destruct(linked_bounds _ _ (member_child _ _ M));lia.
  - destruct (static_bounds _ _ M) as [_ [H _]];lia.
 Qed.
-Local Lemma cofactored : Audit.caller_conditions Zip215 0 ZipBytes.address ZipBytes.symbol_bytes e.
+Local Lemma cofactored : Audit.caller_conditions Zip215 0 ZipBytes.address ZipBytes.symbol_bytes s.
 Proof.
  destruct(mapped payload _ _ member_kernel) as [Map Fit].
  pose proof (linked_bounds _ _ member_kernel) as [Pos Lim].
@@ -142,9 +141,9 @@ Proof.
  - intros _;split.
    + constructor;vm_compute;intuition discriminate.
    + split.
-     * split;[change (Audit.separate_input e high 40);apply separate;unfold high;lia|]. intros i I;change (i<1)%nat in I;assert (i=0%nat) by lia;subst i.
+     * split;[change (Audit.separate_input s high 40);apply separate;unfold high;lia|]. intros i I;change (i<1)%nat in I;assert (i=0%nat) by lia;subst i.
        rewrite !descriptor_at,!row by (cbn [AdmissionLoop.fields In];tauto).
-       change (Audit.separate_input e (high+1024) 32 /\ Audit.separate_input e (high+2048) 64 /\ Audit.separate_input e (high+3072) 3).
+       change (Audit.separate_input s (high+1024) 32 /\ Audit.separate_input s (high+2048) 64 /\ Audit.separate_input s (high+3072) 3).
        split;[|split];apply separate;unfold high;lia.
      * split;[apply separate;lia|split;[exact table_maps|split]].
        -- change ((forall i,(i<1)%nat -> (Policy.output_index (byte s) high i<1)%nat) /\

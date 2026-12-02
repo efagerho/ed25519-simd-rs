@@ -2,7 +2,6 @@
    digest. Disprove the execution field alone on a valid five-argument call. *)
 From Coq Require Import List ZArith Lia.
 From Machine.core Require Import State Instr Decode Step.
-From Machine Require sym.cursors.StateView.
 From Ed25519Simd.Sha512Challenge Require Full Returned CallFrame Frame Output.
 From Mutations Require Import ShaImage.
 Local Open Scope Z_scope.

@@ -20,7 +20,7 @@ Definition register_op i :=
 Inductive action := Arithmetic | Call (rel:Z) | Return | Unsupported.
 Definition classify i := match i with CALL rel=>Call rel | RET=>Return
  | _=>if register_op i then Arithmetic else Unsupported end.
-Local Lemma classification i : match classify i with
+Lemma classification i : match classify i with
  | Arithmetic=>register_op i=true | Call rel=>i=CALL rel | Return=>i=RET | Unsupported=>True end.
 Proof. destruct i;cbn [classify];try (destruct (register_op _) eqn:E);auto. Qed.
 
@@ -35,10 +35,10 @@ Fixpoint route n depth images off (stack:list Z) : option (Z * list Z) :=
  | Return=>match stack with []=>None | ret::tail=>route k depth images ret tail end
  | Arithmetic=>route k depth images next stack | Unsupported=>None end end end.
 
-Local Lemma registers_read i c next : register_op i=true -> G.operand_reads c i next=[].
+Lemma registers_read i c next : register_op i=true -> G.operand_reads c i next=[].
 Proof. destruct i;try (destruct b);try (destruct src);simpl;congruence. Qed.
 
-Local Lemma registers_frame i pol next s t : register_op i=true ->
+Lemma registers_frame i pol next s t : register_op i=true ->
  exec pol i next s=Some t -> rip t=w64 next /\ (forall g,reg t g=reg s g) /\ (forall a,byte t a=byte s a).
 Proof.
  destruct i;try (destruct b);try (destruct src);cbn [register_op];try discriminate.
@@ -62,7 +62,7 @@ Fixpoint saved slide base (stack:list Z) s :=
  match stack with []=>True | ret::tail=>
  load 8 s (pointer base stack)=w64(slide+ret) /\ saved slide base tail s end.
 
-Local Lemma saved_above slide base stack s t : saved slide base stack s ->
+Lemma saved_above slide base stack s t : saved slide base stack s ->
  (forall x,pointer base stack<=x -> byte t x=byte s x) -> saved slide base stack t.
 Proof.
  induction stack as [|ret tail IH];[auto|]. intros [Word Rest] Same;split.
@@ -77,7 +77,7 @@ Hypotheses (immutable:readonly slide images pol)
  (space:0<=base-8*Z.of_nat depth /\ base<2^64)
  (read_stack:forall a,base-8*Z.of_nat depth<=a -> a+8<=base -> G.span_ok (G.readable perm) a 8=true).
 
-Local Lemma push_frame off stack rel s t : (length stack<depth)%nat ->
+Lemma push_frame off stack rel s t : (length stack<depth)%nat ->
  reg s RSP=pointer base stack -> saved slide base stack s ->
  exec pol (CALL rel) (slide+off) s=Some t ->
  rip t=w64(slide+(off+rel)) /\ reg t RSP=pointer base (off::stack) /\ saved slide base (off::stack) t.
@@ -96,7 +96,7 @@ Proof.
    eapply saved_above;[exact Stack|]. intros x X;change (byte u x=byte s x);eapply byte_store_out;[exact Store|right;change (dst+8<=x);lia].
 Qed.
 
-Local Lemma pop_frame ret tail next s t : (length (ret::tail)<=depth)%nat ->
+Lemma pop_frame ret tail next s t : (length (ret::tail)<=depth)%nat ->
  reg s RSP=pointer base (ret::tail) -> saved slide base (ret::tail) s ->
  exec pol RET next s=Some t ->
  rip t=w64(slide+ret) /\ reg t RSP=pointer base tail /\ saved slide base tail t.

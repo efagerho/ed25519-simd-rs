@@ -183,7 +183,7 @@ Hypothesis key_room : 0<=table /\ table+640<=2^64.
 Record invariant g s := Inv {
  code_here : Program.loaded s a code;
  keys_here : mapped_constants s table;
- cursor_at : reg s R10=table+128*Z.of_nat g;
+ key_pointer : reg s R10=table+128*Z.of_nat g;
  limit_at : reg s RDX=table+512;
  at_group : rip s=w64(a+Z.of_nat(round_off (g<?4)%nat 0));
  lanes_at : forall j,(j<8)%nat -> agrees (16*g) s j (Block.run (16*g) true 0 (start j))

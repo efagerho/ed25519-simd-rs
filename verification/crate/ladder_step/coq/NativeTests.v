@@ -5,9 +5,9 @@ From Machine.core Require Import State.
 From Machine.core.theory Require Import Permissions.
 From Machine.core.theory Require ImageMemory.
 From Machine Require Import sym.regions.ByteMemory.
-From Machine Require sym.regions.RegionABI.
+From Machine Require sym.regions.RegionCore.
 From Ed25519Simd Require Import Wide51.
-From Ed25519Simd.LadderStep Require EntryTests Calls.
+From Ed25519Simd.LadderStep Require EntryTests CallSites.
 From Ed25519Simd.CachedAdd Require CachedAddABI.
 From Ed25519Simd.LadderStep Require Import LinkedBytes Audit Object.
 Import ListNotations. Local Open Scope Z_scope.
@@ -56,20 +56,20 @@ Proof.
    rewrite ImageMemory.outside;[reflexivity|intros a bs In;right;specialize (Below _ _ In);lia]. }
  assert (Zero:forall n x,E.scratch<=x -> read_le n (State.byte s) x=0).
  { induction n;intros x X;[reflexivity|cbn [read_le];rewrite Byte,IHn by lia;reflexivity]. }
- assert (Word:forall x i,E.scratch<=x -> RegionABI.words s x i=0).
+ assert (Word:forall x i,E.scratch<=x -> RegionCore.words s x i=0).
  { intros;apply Zero;lia. }
- assert (Bound:loose_xyz (RegionABI.words s E.point)).
+ assert (Bound:loose_xyz (RegionCore.words s E.point)).
  { intros c j C J;apply Radix51.ready_loose;intros i I;unfold cell;rewrite Word by (vm_compute;discriminate).
    change (0<=0<=2^51+2^20);lia. }
- assert (Caches:forall a x,E.scratch<=x -> cache_bounds a (RegionABI.words s x)).
+ assert (Caches:forall a x,E.scratch<=x -> cache_bounds a (RegionCore.words s x)).
  { intros a x X i j I J;unfold cell;rewrite Word by exact X;change (0<=0<2^52);lia. }
  assert (SP:State.reg s RSP=E.scratch+1320+pad).
- { pose proof (Calls.padding_bounds _ _ _ _ _ Plan);change (Bits.w64(E.scratch+1320+pad)=E.scratch+1320+pad);
+ { pose proof (CallSites.pad_cases _ _ _ _ _ Plan);change (Bits.w64(E.scratch+1320+pad)=E.scratch+1320+pad);
    apply Basics.w64_small;unfold E.scratch;lia. }
  assert (Flag:State.reg s RDX=CachedAddABI.flag_word full) by (destruct full;reflexivity).
- assert (Odd:cache_bounds false (RegionABI.words s E.cache)) by (apply Caches;vm_compute;discriminate).
- assert (Base:cache_bounds true (RegionABI.words s (E.cache+1280))) by (apply Caches;vm_compute;discriminate).
- assert (Even:cache_bounds false (RegionABI.words s (E.cache+2240))) by (apply Caches;vm_compute;discriminate).
+ assert (Odd:cache_bounds false (RegionCore.words s E.cache)) by (apply Caches;vm_compute;discriminate).
+ assert (Base:cache_bounds true (RegionCore.words s (E.cache+1280))) by (apply Caches;vm_compute;discriminate).
+ assert (Even:cache_bounds false (RegionCore.words s (E.cache+2240))) by (apply Caches;vm_compute;discriminate).
  destruct (assembled_ladder_step_correct E.slide E.scratch pad full s Plan Map eq_refl SP Flag
    Bound Odd Base Even) as (n & t & Run & Return & _).
  exists n,t;exact (conj Run Return).

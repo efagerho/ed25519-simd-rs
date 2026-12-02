@@ -3,7 +3,6 @@
 From Coq Require Import List ZArith Bool.
 From Machine.core Require Bits State Step Encode Access.
 From Machine.core.theory Require ImageMemory.
-From Machine Require Import sym.cursors.LinkedCalls.
 From Ed25519Simd.Sha512Challenge Require Image ObjectBytes.
 From Ed25519Simd.VerifyBatch Require HashAccess.
 Import ListNotations. Local Open Scope Z_scope.
@@ -15,9 +14,9 @@ Local Definition descriptors x:=
  let j:=(x-rows)/40 in let k:=(x-rows) mod 40 in
  if (16<=?k)&&(k<?24) then Bits.byte_of (payload j) (k-16)
  else if (24<=?k)&&(k<?32) then Bits.byte_of (if j=?8 then 3 else 2) (k-24) else 0.
-Local Definition caller:=CPU (fun r=>match r with
- | 4%nat=>8192 | 1%nat=>16384 | 6%nat=>10 | 7%nat=>rows | _=>0 end)
- (fun _ _=>0) None descriptors.
+Local Definition caller:=State.State 0 (fun r=>match r with
+ | State.RSP=>8192 | State.RCX=>16384 | State.RSI=>10 | State.RDI=>rows | _=>0 end)
+ (fun _ _=>0) (fun _ _=>false) None None descriptors.
 Local Definition bias:=2^30.
 Local Definition origin:=bias+Sha512Challenge.ObjectBytes.address.
 Local Definition load_offset:=Eval vm_compute in

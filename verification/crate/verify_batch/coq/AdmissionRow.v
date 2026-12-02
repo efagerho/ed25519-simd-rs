@@ -51,14 +51,12 @@ Proof.
  assert (CS:reg child RSP=sp) by reflexivity.
  assert (CM:images_ok bias images child) by exact Im.
  destruct (AdmissionCall.resumes bias child second CM eq_refl ltac:(now rewrite CS) ltac:(now rewrite CD)
-   ltac:(rewrite CS,CD;exact Apart)) as (k & t & Run & At & _ & Bit & Reg & Mem).
+   ltac:(rewrite CS,CD;exact Apart)) as (k & t & Run & At & _ & Bit & Reg & _ & Mem).
  rewrite CD,CS in Run;exists (S k),t;split.
  - cbn [G.run];rewrite One;eapply Permissions.run_weaken;eassumption.
  - split;[exact At|split;[rewrite CD in Bit;exact Bit|split]].
    + intros g N M I;rewrite Reg by assumption;unfold child;rewrite Reads.reg_with_pc;now apply Reads.reg_set_reg_other.
-   + intros x Out;unfold byte;rewrite Mem,CS;unfold write_mem.
-     destruct (_ && _)%bool eqn:E;[|reflexivity]. apply andb_true_iff in E as [L H];
-       apply Z.leb_le in L;apply Z.ltb_lt in H;exfalso;apply Out;lia.
+   + intros x Out;rewrite Mem;[reflexivity|now rewrite CS].
 Qed.
 End Row.
 
@@ -77,8 +75,8 @@ Definition finished (valid:bool) t:=
  rip t=w64(base+if count=?1 then 62 else 17) /\
  reg t R10=w64(row+40) /\ reg t R11=count-1 /\
  (forall g,g<>RAX -> g<>RDX -> g<>RDI -> g<>R10 -> g<>R11 -> reg t g=reg s g) /\
- forall x,~(sp-8<=x<sp) -> byte t x=
-   (if valid then mem s x else AdmissionDecision.replaced base row (mem s) x) mod 256.
+ (forall x,~(sp-8<=x<sp) -> (valid=false -> ~(row+8<=x<row+16)) -> byte t x=byte s x) /\
+ (valid=false -> load 8 t (row+8)=base+73).
 
 Hypotheses (Map:images_ok bias imgs s) (RO:readonly bias imgs pol)
  (X:BlockAccess.executable (G.executable p) bias imgs)
@@ -151,14 +149,14 @@ Proof.
    all: tryif match goal with |- finished _ _ => idtac end then
     (unfold finished;split;[exact At|split;[exact Next|split;[exact Left|split]]]) else idtac.
    all: try solve [intros g A B D E K;rewrite (Others g A E K);apply Reg;assumption].
-   all: try solve [intros x I;unfold byte;rewrite Bytes;exact (Mem x I)].
-   all: try solve [intros x I;unfold byte;rewrite Bytes;unfold AdmissionDecision.replaced,write_mem;
-      destruct ((row+8<=?x) && (x<?row+8+8))%bool;[reflexivity|exact (Mem x I)]].
+   all: try solve [split;[intros x I _;rewrite Bytes;exact (Mem x I)|intro E;discriminate E]].
+   all: try solve [destruct Bytes as [Sent Out];split;
+     [intros x I O;rewrite Out by (apply O;reflexivity);exact (Mem x I)|intros _;exact Sent]].
    split;[exact At|split].
    + intros g A B D;destruct (gpr_eqb g R10) eqn:E;[apply gpr_eqb_eq in E;subst;exact Next|].
      destruct (gpr_eqb g R11) eqn:K;[apply gpr_eqb_eq in K;subst;exact Left|].
      rewrite Others,Reg;try assumption;try reflexivity;intro Eq;subst;discriminate.
-   + intros x I;unfold byte;rewrite Bytes;exact (Mem x I).
+   + intros x I;rewrite Bytes;exact (Mem x I).
 Qed.
 Local Lemma mapped n u t : images_ok bias imgs u -> G.run p pol n u=Some t -> images_ok bias imgs t.
 Proof. intros I Run;eapply images_after;[exact RO|exact I|eapply Permissions.run_erases;exact Run]. Qed.

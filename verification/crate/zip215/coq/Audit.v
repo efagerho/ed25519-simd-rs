@@ -6,7 +6,7 @@ From Curve25519.group Require Import Affine Representation PrimeField.
 From Ed25519Simd.PostHash Require Import Staging Product.
 From Ed25519Simd.Zip215 Require Import ScatterLanes Caller Binding.
 Import ListNotations. Local Open Scope Z_scope.
-From Ed25519Simd.Zip215 Require ScatterTrace.
+From Ed25519Simd.Zip215 Require ScatterCore.
 From Ed25519Simd.Zip215 Require ScatterBytes.
 
 Definition torsion_run pad q r init := result (program_tree 1500 1032 20 Ed25519Simd.Torsion.Program.code pad)
@@ -30,7 +30,7 @@ Definition direct_correct := forall q r Q raw valid meta len out pad init,
 
 Record zip215_contract : Prop := {
  caller_image : linked_image;
-  scatter_writes : ScatterTrace.confined_prefix ScatterBytes.symbol_bytes;
+  scatter_returns : ScatterCore.returns ScatterBytes.symbol_bytes;
  staged_calls : candidate_abi /\ exit_of DecodedCheck=Jump Always false (Entry Scatter);
  candidate_result : product_correct true;
  decoded_result : direct_correct

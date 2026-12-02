@@ -64,18 +64,17 @@ def check_entries(work):
              "Local Open Scope Z_scope.", f"Require {NS}.CoreMachine {NS}.Admission."]
     theorem = f"{NS}.CoreMachine.zip215_empty_batch_runs"
     expected = (f"forall (bias : Z) (c : Machine.core.State.state), "
-                f"let e := Machine.sym.cursors.StateView.cpu c in "
-                f"{NS}.Audit.caller_conditions {mode} bias {pc} {text} e -> "
-                f"{NS}.Scatter.count e = 0%nat -> Machine.core.State.rip c = Machine.core.Bits.w64 (bias + {pc}) -> "
+                f"{NS}.Audit.caller_conditions {mode} bias {pc} {text} c -> "
+                f"{NS}.Scatter.count c = 0%nat -> Machine.core.State.rip c = Machine.core.Bits.w64 (bias + {pc}) -> "
                 f"{NS}.Audit.empty_execution (bias + {pc}) {text} c")
     lines += [f"Definition checked_empty : {expected} := {theorem}.", "Print Assumptions checked_empty."]
     core = [f"{theorem} : {expected}"]
     # Check the two verdict branches and the instruction-level handoffs.
     for name in ("Object.cofactored_kernel_correct", "AdmissionAccess.kernel_bound", "AdmissionHandoff.execute", "AdmissionInputs.prepared", "PointClassifier.classify", "AdmissionCall.resumes", "AdmissionEmpty.returns", "AdmissionImage.checked", "CoreMachine.noncanonical_batches_return", "CoreMachine.screened_batches_return",
-                 "BatchRun.one", "BatchRun.loop", "DecoderCore.decoded_masks",
-                 "ScorePublishCore.window",
-                 "CoreMachine.policy_helpers_decode", "CoreMachine.prepare_pointers_run", "PowerReturn.from_entry",
-                 "ScalarCall.through_window", "HashCallCore.published", "HashCallCore.hashes", "LadderCore.returned", "ScoreBodyCore.scorer", "ScatterAccess.returned"):
+                 "BatchRun.one", "BatchRun.loop", "DecoderCore.window_done", "DecoderCore.screen", "FinishSetup.to_finish", "FinishPair.finished", "FinishNative.finish",
+                 "ReadyCore.window_done", "WindowNative.live_window",
+                 "CoreMachine.policy_helpers_decode",
+                 "ScalarCall.through_window", "HashNative.hashed", "ScoreNative.scored", "LadderNative.call", "ScatterNative.scattered", "ExitNative.scored"):
         lines.append(f"Print Assumptions {NS}.{name}.")
         core.append(f"{NS}.{name}")
     scalar = "Ed25519Simd.SignatureScalar.Object.assembled_signature_scalar_correct"

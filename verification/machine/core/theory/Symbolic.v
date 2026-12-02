@@ -27,7 +27,7 @@ From Coq Require Import ZArith List Bool Lia.
 From Machine.core Require Import Bits State Instr Decode Step.
 From Machine.core.theory Require Import Basics Reads Memory Program Policy Images BlockWalk BlockAccess.
 From Machine.core.theory Require Octets.
-From Machine.core.theory Require Permissions.
+From Machine.core.theory Require Permissions Alignment.
 Import ListNotations. Local Open Scope Z_scope.
 
 (* Each declared operand of an instruction is readable. The list computes
@@ -243,6 +243,14 @@ Proof.
   replace (a + Z.of_nat i - a) with (Z.of_nat i) by ring. unfold byte_of. apply Z.mod_mod. lia.
 Qed.
 
+(* A state whose every byte reads as after a store. *)
+Lemma load_as_stored t s a v : (forall x, byte t x = byte (stored s a 8 (byte_of v)) x) ->
+  load 8 t a = w64 v.
+Proof. intro B. rewrite <- (load_stored_same s a v). apply load_ext. intros i _. apply B. Qed.
+Lemma byte_as_stored t s a n p x : (forall y, byte t y = byte (stored s a n p) y) ->
+  x < a \/ a + Z.of_nat n <= x -> byte t x = byte s x.
+Proof. intros B Out. rewrite B. now apply byte_stored_out. Qed.
+
 (* Lane [j] of a stored vector. *)
 Lemma load_stored_lane s a (v : nat -> Z) j : (j < 8)%nat ->
   load 8 (stored s a 64 (vbytes v)) (a + 8 * Z.of_nat j) = w64 (v j).
@@ -285,12 +293,28 @@ Lemma vload_set_flags : vload (set_flags s zo co) = vload s. Proof. reflexivity.
 Lemma masked_all (zero : bool) : masked s 0 zero z f = f. Proof. reflexivity. Qed.
 End Whole.
 
+(* A state rebuilt field by field, as VZEROUPPER leaves it, reads its
+   registers, opmasks and bytes from the fields it copies. *)
+Section Rebuilt.
+Variables (s : state) (p : Z) (g : gpr -> Z) (v : nat -> nat -> Z) (km : nat -> nat -> bool) (zo co : option bool)
+          (m : Z -> Z).
+Lemma rip_rebuilt : rip (State p g v km zo co m) = w64 p. Proof. reflexivity. Qed.
+Lemma reg_rebuilt r : reg (State p (gprs s) v km zo co m) r = reg s r. Proof. reflexivity. Qed.
+Lemma kbit_rebuilt k j : kbit (State p g v (kmasks s) zo co m) k j = kbit s k j. Proof. reflexivity. Qed.
+Lemma byte_rebuilt x : byte (State p g v km zo co (mem s)) x = byte s x. Proof. reflexivity. Qed.
+Lemma load_rebuilt n x : load n (State p g v km zo co (mem s)) x = load n s x. Proof. reflexivity. Qed.
+End Rebuilt.
+
 (* A value read from a state is already in range. *)
 Lemma w64_reg s r : w64 (reg s r) = reg s r. Proof. apply w64_idem. Qed.
 Lemma w64_lane s z j : w64 (lane s z j) = lane s z j. Proof. apply w64_idem. Qed.
 Lemma w64_rip s : w64 (rip s) = rip s. Proof. apply w64_idem. Qed.
 Lemma w64_load8 s a : w64 (load 8 s a) = load 8 s a.
 Proof. apply w64_small, load8_range. Qed.
+Lemma w64_vload s a j : w64 (vload s a j) = vload s a j.
+Proof. apply w64_load8. Qed.
+Lemma w64_vpaddq a b : w64 (vpaddq a b) = vpaddq a b. Proof. apply w64_idem. Qed.
+Lemma w64_vpsubq a b : w64 (vpsubq a b) = vpsubq a b. Proof. apply w64_idem. Qed.
 
 (* Bytes of a stored payload in terms of the memory the payload was loaded
    from: a qword, and a vector whose first lanes were loaded together. *)
@@ -351,16 +375,17 @@ Proof. unfold exec. destruct (holds c s) as [[|]|]; reflexivity. Qed.
 (* [symreads] extends [reads] to stores and whole registers; it serves a
    state written with an update the walker below has no case for.
    [sympayload] reads a stored payload back. [symclean] tidies values. *)
+Global Hint Rewrite rip_rebuilt reg_rebuilt kbit_rebuilt byte_rebuilt load_rebuilt : symreads.
 Global Hint Rewrite rip_stored reg_stored lane_stored kbit_stored zf_stored cf_stored
   load_stored_same lanes_with_pc lanes_set_reg lanes_set_low_byte lanes_set_mask lanes_set_flags
   lanes_stored lanes_set_vec_same vload_with_pc vload_set_reg vload_set_low_byte vload_set_vec
   vload_set_mask vload_set_flags : symreads.
-Global Hint Rewrite lanes_set_vec_other using solve [discriminate | congruence | lia] : symreads.
+Global Hint Rewrite lanes_set_vec_other using solve [lia | discriminate | congruence] : symreads.
 Global Hint Rewrite byte_stored_in byte_stored_out load_stored_out using lia : symreads.
 Global Hint Rewrite byte_byte byte_of_byte vbytes_byte : sympayload.
 Global Hint Rewrite byte_of_load8 ymm_bytes using lia : sympayload.
 Global Hint Rewrite Z.add_0_r Z.mul_1_r Z.lxor_nilpotent Z.land_diag w64_reg w64_lane w64_rip w64_load8
-  w64_idem masked_all : symclean.
+  w64_vload w64_vpaddq w64_vpsubq w64_idem masked_all Alignment.and_rsp_64 : symclean.
 
 (* One spelling for a 64-bit truncation. [trunc 64 x], [x mod 2^64] and
    [w64 x] are convertible, and [rewrite] matches up to conversion, so an
@@ -400,38 +425,55 @@ Ltac sym_hyps :=
       lazymatch v with context [load n s a] => fail | _ => rewrite H end
   end.
 
-(* Linear arithmetic, with the remainders of the truncations if needed. *)
-Ltac sym_arith := solve [lia | Z.to_euclidean_division_equations; lia].
+(* Linear arithmetic, then with the bounds of the remainders in the goal,
+   then with the full division equations. The last can take very long to
+   fail when the context bounds several unrelated 64-bit values. *)
+Ltac sym_bounds :=
+  repeat match goal with
+  | |- context [?x mod ?m] =>
+      lazymatch goal with
+      | _ : 0 <= x mod m < m |- _ => fail
+      | _ => pose proof (Z.mod_pos_bound x m ltac:(lia))
+      end
+  end.
+Ltac sym_range := solve [lia | sym_bounds; lia].
+Ltac sym_arith := solve [sym_range | Z.to_euclidean_division_equations; lia].
 
-(* Drop a truncation of a value that is in range. *)
+(* Drop a truncation of a value that is in range, innermost first: the
+   bounds of an outer value can depend on an inner truncation. The range
+   is proved without the division equations, which can take very long to
+   fail on a value whose bounds the context does not give. *)
 Ltac sym_small :=
   repeat match goal with
-  | |- context [w64 ?x] => rewrite (w64_small x) by sym_arith
-  | |- context [?x mod 2 ^ 32] => rewrite (Z.mod_small x (2 ^ 32)) by sym_arith
-  | |- context [?x mod 256] => rewrite (Z.mod_small x 256) by sym_arith
+  | |- context [w64 ?x] =>
+      lazymatch x with context [w64 _] => fail | _ => rewrite (w64_small x) by sym_range end
+  | |- context [?x mod 2 ^ 32] => rewrite (Z.mod_small x (2 ^ 32)) by sym_range
+  | |- context [?x mod 256] => rewrite (Z.mod_small x 256) by sym_range
   end.
 
-(* Decide a comparison the context determines. *)
-Ltac sym_decide :=
+(* Decide a comparison the context determines. Both outcomes are tried
+   with linear arithmetic before either is tried with the division
+   equations, which can take very long to fail on the false one. *)
+Ltac sym_decide_by tac :=
   repeat match goal with
   | |- context [?a =? ?b] =>
-      first [rewrite (proj2 (Z.eqb_eq a b)) by sym_arith
-            |rewrite (proj2 (Z.eqb_neq a b)) by sym_arith]
+      first [rewrite (proj2 (Z.eqb_eq a b)) by tac
+            |rewrite (proj2 (Z.eqb_neq a b)) by tac]
   | |- context [?a <? ?b] =>
-      first [rewrite (proj2 (Z.ltb_lt a b)) by sym_arith
-            |rewrite (proj2 (Z.ltb_ge a b)) by sym_arith]
+      first [rewrite (proj2 (Z.ltb_lt a b)) by tac
+            |rewrite (proj2 (Z.ltb_ge a b)) by tac]
   | |- context [?a <=? ?b] =>
-      first [rewrite (proj2 (Z.leb_le a b)) by sym_arith
-            |rewrite (proj2 (Z.leb_gt a b)) by sym_arith]
-  end;
-  cbn [negb andb orb].
+      first [rewrite (proj2 (Z.leb_le a b)) by tac
+            |rewrite (proj2 (Z.leb_gt a b)) by tac]
+  end.
+Ltac sym_decide := sym_decide_by sym_range; sym_decide_by sym_arith; cbn [negb andb orb].
 
 (* The state after each instruction is a local definition: the previous
    state under that instruction's updates. A read walks down that chain one
    update at a time. An update that does not concern the read is skipped;
    the update that does gives the value. *)
 Ltac sym_body x := eval unfold x in x.
-Ltac sym_differ := solve [discriminate | congruence | lia].
+Ltac sym_differ := solve [lia | discriminate | congruence].
 
 (* Skip the outermost update of [S] with the equation for its kind, or open
    [S] if it is a name. Every equation is used where its left side is known

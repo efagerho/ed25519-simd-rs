@@ -30,7 +30,7 @@ early return and batches in which only some lanes pass. [Public contract and lan
    branch paths. RAX contains the result, RET consumes the caller’s return
    word, and the other general registers are restored. Every instruction
    fetch stays in the linked symbol and every store stays in the private stack.
-   [Native return](coq/Native.v) · [Walker](../../machine/sym/Walk.v) · [Soundness](../../machine/sym/WalkSound.v) · [Shared trust boundary](../../README.md#shared-audit-surface)
+   [Native return](coq/Object.v) · [Walker](../../machine/sym/Walk.v) · [Soundness](../../machine/sym/WalkSound.v) · [Shared trust boundary](../../README.md#shared-audit-surface)
 4. Check the ELF identity, symbol extent and retained bytes. Coq checks
    every instruction encoding and every literal byte, including alignment
    padding. As a separate source check, the audit reassembles the source

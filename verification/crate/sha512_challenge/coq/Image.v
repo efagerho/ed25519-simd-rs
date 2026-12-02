@@ -1,6 +1,6 @@
 From Machine.core Require Bits.
 From Coq Require Import List Bool ZArith Lia.
-From Machine Require Import sym.assembly.ProgramLayout sym.packing.Packed.
+From Machine Require Import sym.assembly.ProgramLayout.
 From Machine Require sym.assembly.VectorMoves.
 From Machine.core Require State Instr Encode.
 From SHA512 Require Import Spec.

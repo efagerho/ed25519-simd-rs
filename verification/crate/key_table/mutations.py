@@ -74,10 +74,11 @@ Proof. vm_compute;discriminate. Qed.
         output = result.stdout + result.stderr
         # Coq can print the local environment between “Error:” and the failed
         # equation. Bind the failure to the component containing the changed code.
+        # When the stepping tactic cannot close an equation it leaves it open, and
+        # the next tactic or Qed reports the failure.
         namespace = "Decode" if symbol == decoder.DECODER else "KeyTable"
-        diagnostic = "Unable to unify"
-        if label == "eighth multiple":
-            diagnostic = r'(?:Unable to unify|Found no subterm matching "digit =\? 8")'
+        diagnostic = (r'(?:Unable to unify|No product even after head-reduction'
+                      r'|Attempt to save an incomplete proof)')
         proof_error = re.search(rf'File "\./{namespace}/[^"]+\.v", line [^\n]+:\nError:(?:(?!\nFile ").)*?{diagnostic}',
                                 output, re.DOTALL)
         if not result.returncode or not proof_error or "inconsistent assumptions" in output:

@@ -3,13 +3,14 @@ From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.regions.Blocks sym.regions.RegionResult sym.regions.FlatMemory sym.regions.ByteMemory.
 From Machine.core Require Import Bits State Step.
 From Machine.core.theory Require Import Basics Program Images.
-From Machine Require Import sym.cursors.Correspond sym.regions.Buffers sym.regions.Transfers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionABI.
+From Machine Require Import sym.regions.Buffers sym.regions.Transfers sym.regions.Operations sym.regions.RegionRun sym.regions.RegionCore.
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.Pow2 Require Import Pow2ABI Pow2Memory Pow2Bytes Pow2Spec.
 From Ed25519Simd.Pow2 Require FrameProof.
 From Ed25519Simd.Pow2 Require Import Program Audit.
 From Ed25519Simd.Pow2 Require Execution.
 Import ListNotations. Local Open Scope Z_scope.
+Local Notation gn g := (Z.to_nat (gpr_num g)) (only parsing).
 
 Lemma rows loc size : valid_placement loc size -> addresses loc abi_layout.
 Proof.
@@ -83,7 +84,7 @@ Proof.
     apply buffers_readonly; unfold disjoint,entry_rsp in *; lia. }
   assert (Im : images_ok (code_base loc) [(0,raw)] s).
   { apply one_image; [exact Load|exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Place))))))]. }
-  destruct (RegionABI.call p abi_layout loc (policy loc) mapped raw (writable_byte loc)
+  destruct (RegionCore.call p abi_layout loc (policy loc) mapped raw (writable_byte loc)
     initial final after s _ _ Cert Out (rows _ _ Place) (fun a H=>H) (slots _ _ Place)
     (fun fuel=>align_free _ No loc _ fuel _) (buffers_allow _ _ _ _) Im
     ltac:(change (rip s = w64 (rip s+0));rewrite Z.add_0_r;symmetry;apply w64_idem)

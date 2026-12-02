@@ -8,15 +8,7 @@ the integer sum of `digit[k] * 16^k` for k from 0 through 63 equals
 **H mod L**. This covers every digest, including zero and the maximal input.
 [Public contract](coq/Audit.v) · [Theorem](coq/Object.v)
 
-The same return has a unique store trace. It includes the saved RDI, the
-implicit call push, the scalar reducer's stores and the packed digit stores
-after the reducer returns. Replay starts with the caller's memory and produces
-the entire returned byte memory. Every returned integer register and vector
-lane holds a 64-bit word. Every prefix stays within the 512-byte
-output and the 16 bytes immediately below entry RSP.
-[Trace and permission bounds](coq/Execution.v)
-
-The `core_return` field starts from the caller’s core registers and byte memory with both ELF symbols loaded. It checks the PUSH, the direct CALL to the certified reducer, the POP of the saved destination, the packed tail and RET on the same execution. Each of the eight output rows reconstructs its original lane modulo L. Every fetched instruction lies in one of the two symbols. Data reads are confined to the 512-byte input, the first 320 output bytes holding the reduced limbs, and the 24 stack bytes occupied by the saved pointer and both return addresses. Only the 512 output bytes and the sixteen private stack bytes are writable. [Native call](coq/CoreRun.v)
+The `core_return` field starts from the caller’s core registers and byte memory with both ELF symbols loaded. It checks the PUSH, the direct CALL to the certified reducer, the POP of the saved destination, the packed tail and RET on the same execution. Each of the eight output rows reconstructs its original lane modulo L. Every fetched instruction lies in one of the two symbols. Data reads are confined to the 512-byte input, the first 320 output bytes holding the reduced limbs, and the 24 stack bytes occupied by the saved pointer and both return addresses. Only the 512 output bytes and the sixteen private stack bytes are writable, so every other byte of the caller's memory is returned unchanged. [Native call](coq/CoreRun.v) · [Store policy](coq/Audit.v)
 
 ## What to audit
 
@@ -33,17 +25,19 @@ The `core_return` field starts from the caller’s core registers and byte memor
 3. Check the entry and return conditions. The SysV stack allows 16 private
    bytes below entry RSP for saved RDI and the nested return address. The
    code and buffers are disjoint from the stack. The theorem requires a
-   unique return to the caller, restoration of RSP and the callee-saved
-   registers, initialization of all eight output rows, and byte preservation
-   outside the output and private stack. Entry witnesses cover every combination
-   of input and output alignment and all four SysV stack residues modulo 64. [Execution proof](coq/Execution.v) · [Entry witnesses](coq/EntryTests.v)
-4. Review the shared packed-instruction semantics. Adding the digit bias
+   return to the caller, restoration of RSP and the callee-saved registers,
+   all eight digit rows, and stores confined to the output and private stack.
+   Entry witnesses cover every combination of input and output alignment
+   and all four SysV stack residues modulo 64. [Native call](coq/CoreRun.v) · [Entry witnesses](coq/EntryTests.v)
+4. Review the row evaluator. It runs the packed tail on delayed qword and
+   byte expressions over the state after POP, and proves the core run, every
+   lane and every stored byte it reaches. Adding the digit bias
    can produce a 53rd bit in a 52-bit limb. Coq checks how the packing code
    carries that bit into the next word. It also checks the
    resulting word values and the expression for every one of the 512 stored
-   bytes, including unpack and shuffle indices. The machine model and its
-   relationship to native execution are part of the audit surface.
-   [Packing proof](coq/Packing.v) · [Byte routing](coq/Routing.v) · [Shared trust boundary](../../README.md#shared-audit-surface)
+   bytes, including unpack and shuffle indices. The machine model is part of
+   the audit surface.
+   [Row evaluator](../../machine/core/theory/SymbolicRows.v) · [Packing proof](coq/Packing.v) · [Byte routing](coq/Routing.v) · [Shared trust boundary](../../README.md#shared-audit-surface)
 
 ## Replay
 

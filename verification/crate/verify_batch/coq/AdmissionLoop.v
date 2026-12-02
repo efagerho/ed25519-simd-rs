@@ -4,7 +4,7 @@ From Coq Require Import ZArith Bool List Lia.
 From Machine.core Require Import State Bits Step.
 From Machine.core.theory Require Import Basics Images Memory.
 From Machine.core.theory Require Permissions BlockAccess GuardedRun Policy.
-From Ed25519Simd.VerifyBatch Require AdmissionCall AdmissionRow AdmissionDecision StrictBytes PointBytes.
+From Ed25519Simd.VerifyBatch Require AdmissionCall AdmissionRow StrictBytes PointBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module G:=Machine.core.Access.
 
@@ -70,35 +70,26 @@ Proof.
    apply orb_true_iff;destruct b;auto.
  - apply orb_true_iff;left;apply orb_true_iff;left;replace (top-32) with (top-24-8) by ring;exact Slot.
 Qed.
-Local Lemma updated n s t yes : 0<=sentinel<2^64 -> Z.of_nat n<total -> reg s RSP=top-24 -> reg s R10=addr n ->
+Local Lemma updated n s t yes : Z.of_nat n<total -> reg s RSP=top-24 -> reg s R10=addr n ->
  descriptor_words n s -> yes=accepted n ->
  AdmissionRow.finished bias s yes t -> descriptor_words (S n) t.
 Proof.
- intros Literal Live SP R Words -> [_ [_ [_ [_ Mem]]]] i f I F.
+ intros Live SP R Words -> [_ [_ [_ [_ [Mem Sent]]]]] i f I F.
  pose proof (Words i f I F) as Previous.
  assert (Field:0<=f /\ f+8<=40) by (unfold fields in F;destruct F as [<-|[<-|[<-|[<-|[<-|[]]]]]];lia).
  assert (Safe:forall x,addr i+f<=x<addr i+f+8 -> ~(reg s RSP-8<=x<reg s RSP)).
  { intros x J H;apply (separate_array fits x);[unfold private_stack;rewrite SP in H;lia|unfold array,addr in *;lia]. }
+ assert (Kept:(accepted n=false -> ~(i=n /\ f=8)) -> word_at t i f=word_at s i f).
+ { intro Away;apply load_ext;intros k K;apply Mem;[apply Safe;lia|].
+   intros V Hit;rewrite R in Hit;apply (Away V);unfold addr in Hit;
+   unfold fields in F;destruct F as [<-|[<-|[<-|[<-|[<-|[]]]]]];split;lia. }
  destruct (Nat.eq_dec i n) as [->|Diff].
  - rewrite Nat.ltb_irrefl in Previous;replace (n<?S n)%nat with true by (symmetry;apply Nat.ltb_lt;lia).
    simpl andb;destruct (Z.eqb_spec f 8) as [->|Other];destruct (accepted n) eqn:V;cbn [negb andb] in Previous |- *.
-   + rewrite <-Previous;apply read_le_ext;intros k K;rewrite Mem by (apply Safe;lia);reflexivity.
-   + unfold word_at;unfold sentinel,base;rewrite <- (w64_small (bias+StrictBytes.address+73)).
-     * apply load8_bytes;intros j J;rewrite Mem by (apply Safe;lia).
-       unfold AdmissionDecision.replaced,write_mem;rewrite R.
-       destruct (_ && _)%bool eqn:E;[replace (addr n+8+Z.of_nat j-(addr n+8)) with (Z.of_nat j) by ring;
-       apply Z.mod_small,Z.mod_pos_bound;lia|apply andb_false_iff in E as [E|E];apply Z.leb_gt in E || apply Z.ltb_ge in E;lia].
-     * exact Literal.
-   + rewrite <-Previous;apply read_le_ext;intros k K;rewrite Mem by (apply Safe;lia);reflexivity.
-   + rewrite <-Previous;apply read_le_ext;intros k K;rewrite Mem by (apply Safe;lia);
-     unfold AdmissionDecision.replaced,write_mem;rewrite R;destruct (_ && _)%bool eqn:E;[|reflexivity].
-     apply andb_true_iff in E as [L H];apply Z.leb_le in L;apply Z.ltb_lt in H;unfold fields in F;
-     destruct F as [<-|[<-|[<-|[<-|[<-|[]]]]]];lia.
+   2: unfold word_at;rewrite <-R;apply Sent;first [assumption|reflexivity].
+   all: rewrite <-Previous;apply Kept;intros W [Q E];congruence.
  - assert (Same:(i<?S n)%nat=(i<?n)%nat) by (destruct (Nat.ltb_spec i n),(Nat.ltb_spec i (S n));auto;lia).
-   rewrite Same,<-Previous;apply read_le_ext;intros k K;rewrite Mem by (apply Safe;lia).
-   destruct (accepted n);[reflexivity|]. unfold AdmissionDecision.replaced,write_mem;rewrite R.
-   destruct ((addr n+8<=?addr i+f+k) && (addr i+f+k<?addr n+8+8))%bool eqn:E;[|reflexivity];apply andb_true_iff in E as [L H];
-   apply Z.leb_le in L;apply Z.ltb_lt in H;unfold addr in *;lia.
+   rewrite Same,<-Previous;apply Kept;intros W [Q E];congruence.
 Qed.
 Local Lemma table_step i s : Z.of_nat i<total -> stable s -> descriptor_words i s ->
  images_ok bias AdmissionCall.images s -> rip s=w64(base+17) ->
@@ -148,9 +139,7 @@ Proof.
  induction n as [|n IH];intros i s N Total Im Bytes Words PC SP R C;intro Reg;[lia|].
  assert (I:Z.of_nat i<total) by lia.
  destruct (table_step i s I Bytes Words Im PC SP R ltac:(lia)) as (k & u & Run & Done).
- assert (Lit:0<=sentinel<2^64).
- { destruct (Im _ _ (or_introl eq_refl)) as [_ Fit];change (0<=base /\ base+137<=2^64) in Fit;unfold sentinel;lia. }
- pose proof (updated i s u _ Lit I SP R Words eq_refl Done) as Next.
+ pose proof (updated i s u _ I SP R Words eq_refl Done) as Next.
  destruct Done as [At [Advance [Left [Saved _]]]].
  assert (Top:reg u RSP=top-24) by (rewrite Saved by discriminate;exact SP).
  assert (Keep:regs_kept entry u) by (intros g A B D E F;rewrite Saved,Reg by assumption;reflexivity).

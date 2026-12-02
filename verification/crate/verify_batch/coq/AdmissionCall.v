@@ -23,7 +23,7 @@ Theorem resumes bias s second :
  rip t=w64 next /\ reg t RSP=sp /\
  reg t RAX=Z.b2z (Simd0376.admittedb (Signature.little_endian (Policy.octets (byte s) ptr 32))) /\
  (forall g,g<>RAX -> g<>RDX -> reg t g=reg s g) /\
- mem t=write_mem (mem s) (sp-8) 8 (byte_of next).
+ load 8 t (sp-8)=w64 next /\ (forall x,~(sp-8<=x<sp) -> byte t x=byte s x).
 Proof.
  intros sp ptr next Im PC Stack Point Apart.
  set (p:=access bias ptr sp);set (pol:=writes sp).
@@ -63,5 +63,9 @@ Proof.
    + intros g A B;destruct (gpr_eqb g RSP) eqn:E.
      * apply gpr_eqb_eq in E;subst;exact Top.
      * rewrite Reg;try assumption;[apply argument|];intro Eq;subst;discriminate E.
-   + rewrite Mem;unfold child,enter;cbn [with_pc set_reg with_mem mem];now rewrite Slot.
+   + split.
+     * rewrite <-(stack_word s next (bias+PointBytes.address));apply Memory.load_ext;intros;apply Mem.
+     * intros x Out;rewrite Mem;unfold child,enter,byte;cbn [with_pc set_reg with_mem mem];rewrite Slot;unfold write_mem.
+       destruct (_ && _)%bool eqn:E;[|reflexivity];apply andb_true_iff in E as [L H];
+       apply Z.leb_le in L;apply Z.ltb_lt in H;exfalso;apply Out;lia.
 Qed.

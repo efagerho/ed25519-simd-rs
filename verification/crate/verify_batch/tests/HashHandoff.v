@@ -1,16 +1,16 @@
 (* The wrapper reads the eligibility and R-valid bits before reusing their
    slots for scorer arguments. Start with the physical state returned by SHA. *)
-From Coq Require Import List ZArith Lia.
-From Machine.core Require Bits State Step.
-From Machine.core.theory Require Basics Program.
-From Machine Require Import sym.cursors.Related sym.cursors.Correspond.
-From Machine Require sym.cursors.ScalarRun sym.cursors.StateView.
-From Machine Require Import sym.cursors.LinkedCalls sym.regions.WordBounds sym.cursors.ScalarWords
- sym.cursors.ScalarBytes sym.cursors.MappedFetch core.theory.WriteTrace sym.regions.MemoryGeometry sym.regions.ByteMemory.
-From Ed25519Simd.VerifyBatch Require Import Return.
-From Ed25519Simd.VerifyBatch Require ScoreSetup ScoreInputs ScoreArgumentAccess.
+From Coq Require Import List ZArith Bool Lia.
+From Machine.core Require Bits State Step Access.
+From Machine.core.theory Require Basics Program Permissions.
+From Machine Require Import sym.regions.MemoryGeometry.
+From Machine Require sym.regions.RegionAccess.
+From Ed25519Simd.VerifyBatch Require Import Policy Return.
+From Ed25519Simd.VerifyBatch Require ScoreSetup ScoreArgsNative ScoreArgumentAccess.
 Local Open Scope Z_scope.
 
+(* The two stack slots the argument block rewrites. *)
+Definition slots f x:=f-8<=x<f \/ f+832<=x<f+864.
 Record entered pol bias pc e s t : Prop := Entered {
  target : State.rip t=bias+ScoreSetup.callee pol;
  arguments : let f:=Rows.frame e in
@@ -21,87 +21,47 @@ Record entered pol bias pc e s t : Prop := Entered {
   State.load 8 t (f-8)=bias+pc+539 /\ State.load 8 t (f+832)=State.load 8 s (f+944) /\
   State.load 8 t (f+840)=scratch e+512 /\ State.load 8 t (f+848)=f /\
   State.load 8 t (f+856)=State.load 8 s (f+832);
- preserved : forall x,~ScoreSetup.slots (Rows.frame e) x -> State.byte t x=State.byte s x
+ preserved : forall x,~slots (Rows.frame e) x -> State.byte t x=State.byte s x
 }.
 
 Theorem checked pol bias pc text e s : ScoreSetup.bound pol pc text -> Return.placement e ->
  fits64 (bias+pc) (Z.of_nat(length text)) ->
  (forall x,bias+pc<=x<bias+pc+Z.of_nat(length text) -> ~Return.writable e x) ->
  Machine.core.theory.Program.loaded s (bias+pc) text -> State.rip s=bias+pc+458 ->
- State.reg s State.RSP=Rows.frame e -> State.reg s State.R15=scratch e -> word64(bias+ScoreSetup.callee pol) ->
- exists t,Machine.core.Access.run (ScoreArgumentAccess.permissions (bias+pc) text (Rows.frame e)) (Return.store_policy e) 15 s=Some t /\ entered pol bias pc e s t.
+ State.reg s State.RSP=Rows.frame e -> State.reg s State.R15=scratch e -> 0<=bias+ScoreSetup.callee pol<2^64 ->
+ exists t,Access.run (ScoreArgumentAccess.permissions (bias+pc) text (Rows.frame e)) (Return.store_policy e) 15 s=Some t /\
+ entered pol bias pc e s t.
 Proof.
- intros Bound Layout Fit Apart Text IP Top Ptr Dest;pose proof Bound as [Code [Extent _]].
- set (f:=Rows.frame e) in *;set (o:=bias+pc) in *;set (u:=StateView.cpu s).
- pose proof (StateView.words s) as W;fold u in W.
- destruct (stack_ok _ Layout) as [[Lo Hi] _];destruct (scratch_ok _ Layout) as [[SL SH] Sep].
- assert (Room:8<=f /\ f+960<2^64) by (unfold f,Rows.frame,Return.sp in *;lia).
- assert (SP:regs u 4%nat=f) by exact Top. assert (DS:regs u 15%nat=scratch e) by exact Ptr.
- destruct (ScoreSetup.raw pol bias pc text u (State.cf s) f (scratch e) Code SP DS (proj1 Room) (proj2 Room)
-   SL ltac:(lia) Dest (proj2(proj2 W))) as (last & Raw & PC & Args & Saved).
- set (writes:=ScoreSetup.events o f (scratch e) (mem u)) in *.
- pose proof (ScoreSetup.footprint o f (scratch e) (mem u)) as Slots;fold writes in Slots.
- assert (Safe:confined (Return.writable e) writes).
- { eapply Forall_impl;[|exact Slots];intros w Inside x X;left;specialize (Inside x X).
-   unfold ScoreSetup.slots,span,f,Rows.frame,Return.sp in *;lia. }
- assert (IP64:State.rip s=Bits.w64(o+458)) by (rewrite <-IP;apply eq_sym,Basics.w64_idem).
- destruct (ScalarRun.from_state _ _ o text 458 15 s last writes (fun x=>proj2(Return.store_policy_spec e x))
-   Fit Apart Text IP64 Raw Safe) as (t & Run & [R At] & WF).
- pose proof (steps_memory _ _ _ _ _ (run_steps _ _ _ _ _ _ Raw)) as Mem.
- change (mem (cpu_state last)=replay (mem u) writes) in Mem.
- destruct (ScoreSetup.readback o f (scratch e) (mem u) ltac:(unfold word64;destruct Fit;lia)
-   ltac:(unfold word64;lia) ltac:(unfold word64;lia) (proj2(proj2 W))) as [Ret [Base [Digits [Hash Flags]]]].
- fold writes in Ret,Base,Digits,Hash,Flags. rewrite <-Mem in Ret,Base,Digits,Hash,Flags.
- exists t;split;[eapply (ScoreArgumentAccess.run _ _ _ _ _ _ _ Bound Layout Fit Apart Text IP64 Top Run)|constructor].
- - rewrite At,PC;change (Bits.w64(o+(ScoreSetup.callee pol-pc))=bias+ScoreSetup.callee pol).
-   replace (o+(ScoreSetup.callee pol-pc)) with (bias+ScoreSetup.callee pol) by (unfold o;ring).
-   apply Basics.w64_small,Dest.
- - cbv zeta;rewrite !(rd_reg _ _ _ _ WF R);exact Args.
- - cbv zeta;rewrite !(rd_word _ _ _ _ WF R),!(StateView.word_view s).
-   exact (conj Ret (conj Base (conj Digits (conj Hash Flags)))).
- - intros x Away;rewrite (rd_mem _ _ _ _ WF R),Mem;apply (WriteTrace.frame _ _ Slots),Away.
+ intros [Code Size] Layout Fit Apart Text IP Top Ptr Dest;destruct pol.
+ destruct (stack_ok _ Layout) as [[Lo Hi] _];destruct (scratch_ok _ Layout) as [[SL SH] _].
+ set (f:=Rows.frame e) in *.
+ assert (Room:8<=f /\ f+960<=2^64) by (unfold f,Rows.frame,Return.sp in *;lia).
+ assert (Slot:forall x,(f-8<=x<f \/ f+832<=x<f+864) -> State.writable (Return.store_policy e) x=true)
+   by (intros x X;apply store_policy_spec;left;unfold span,f,Rows.frame,sp in *;lia).
+ destruct (ScoreArgsNative.called (ScoreArgumentAccess.permissions (bias+pc) text f) (Return.store_policy e) bias pc f text
+   Code Fit Size
+   ltac:(intros j J;apply Bool.not_true_is_false;intro Wr;apply store_policy_spec in Wr;
+     exact (Apart (bias+pc+Z.of_nat j) ltac:(unfold fits64 in Fit;lia) Wr))
+   ltac:(intros j J;apply Permissions.within_spec;lia) Room Dest
+   ltac:(intros x X;eapply RegionAccess.byte_region;[left;reflexivity|lia])
+   ltac:(eapply RegionAccess.byte_region;[right;left;reflexivity|lia])
+   ltac:(intros x X;eapply RegionAccess.byte_region;[right;right;left;reflexivity|lia])
+   ltac:(intros x X;apply Slot;lia) ltac:(intros x X;apply Slot;lia)
+   s Text ltac:(rewrite IP;symmetry;apply Basics.w64_small;unfold fits64 in Fit;lia) Top)
+   as (t & Run & PC & SP & Link & DI & SI & DX & CX & R8 & R9 & _ & L832 & L840 & L848 & L856 & Bytes).
+ exists t;split;[exact Run|constructor].
+ - exact PC.
+ - cbv zeta;fold f;rewrite SI,Ptr,Basics.w64_small by lia;auto 10.
+ - cbv zeta;fold f;rewrite L840,Ptr,Basics.w64_small by lia;auto 10.
+ - intros x X;apply Bytes;unfold slots in X;lia.
 Qed.
-
-Section Verdict.
-Context {window:BatchWindow.t}.
-(* The window's R-valid byte and eligibility qword have different meanings.
-   At the call the former is in EDX and the latter is in caller memory. *)
-Record staged first pol e child : Prop := Staged {
-  eligible : forall j,(j<8)%nat ->
-    let b:=State.byte child (Rows.frame e+856+Z.of_nat j) in
-    (b=0 \/ b=1) /\ (b=1 <-> @HashLayout.eligible (BatchWindow.at_memory first (mem e)) pol e j);
-  decoded : forall j,(j<8)%nat ->
-    (Z.testbit (State.reg child State.RDX) (Z.of_nat j)=true <-> @RootDecision.decodes (BatchWindow.at_memory first (mem e)) true e j);
-  buffers : @ScoreBuffers.data (BatchWindow.at_memory first (mem e)) e (StateView.cpu child)
-}.
-
-Lemma stage pol bias pc e s child : Return.placement e -> ScoreInputs.inputs pol e (StateView.cpu s) ->
- entered pol bias pc e s child -> staged (@BatchWindow.first window) pol e child.
-Proof.
- intros Layout Input E;destruct (arguments _ _ _ _ _ _ E) as [_ [_ [_ [DX _]]]].
- destruct (pointers _ _ _ _ _ _ E) as [_ [_ [_ [_ Flags]]]].
- rewrite !(StateView.word_view child),
-   !(StateView.word_view s) in Flags.
- constructor.
- - intros j J;cbv zeta;change (read_word (State.byte child) (Rows.frame e+856)=read_word (State.byte s) (Rows.frame e+832)) in Flags.
-   rewrite <-(read_word_byte _ (Rows.frame e+856) (Z.of_nat j)
-     (RegionABI.bytes_valid child) ltac:(lia)),Flags,read_word_byte by
-     (apply RegionABI.bytes_valid || lia).
-   exact (ScoreInputs.flags _ _ _ Input j J).
- - intros j J;rewrite DX;exact (ScoreInputs.r_valid _ _ _ Input j J).
- - eapply (ScoreBuffers.same_rows window (BatchWindow.at_memory (@BatchWindow.first window) (mem e)) e (StateView.cpu child) eq_refl),ScoreBuffers.keep;[|exact (ScoreInputs.buffers _ _ _ Input)].
-   intros x X;apply (preserved _ _ _ _ _ _ E).
-   destruct (Return.scratch_stack _ Layout);unfold ScoreBuffers.region,ScoreSetup.slots,
-     ByteRanges.disjoint,Return.span,Rows.frame,Return.sp in *;lia.
-Qed.
-End Verdict.
 
 Lemma hash_to_scorer pol bias pc text e s : ScoreSetup.bound pol pc text -> placement e ->
  fits64 (bias+pc) (Z.of_nat(length text)) ->
  (forall x,bias+pc<=x<bias+pc+Z.of_nat(length text) -> ~writable e x) ->
  Machine.core.theory.Program.loaded s (bias+pc) text -> State.rip s=bias+pc+458 ->
- State.reg s State.RSP=Rows.frame e -> State.reg s State.R15=scratch e -> word64(bias+ScoreSetup.callee pol) ->
- let f:=Rows.frame e in exists t,Machine.core.Access.run (ScoreArgumentAccess.permissions (bias+pc) text f) (store_policy e) 15 s=Some t /\
+ State.reg s State.RSP=Rows.frame e -> State.reg s State.R15=scratch e -> 0<=bias+ScoreSetup.callee pol<2^64 ->
+ let f:=Rows.frame e in exists t,Access.run (ScoreArgumentAccess.permissions (bias+pc) text f) (store_policy e) 15 s=Some t /\
  State.rip t=bias+ScoreSetup.callee pol /\ State.reg t State.RDX=State.byte s (f+840) /\
  State.load 8 t (f+840)=scratch e+512 /\ State.load 8 t (f+856)=State.load 8 s (f+832).
 Proof.
@@ -131,11 +91,11 @@ Local Definition try_call pol hole:=
    (State.Policy (fun x=>((frame-8<=?x)&&(x<?frame+864))%bool)) 15 s).
 
 Example caller_slots pol :
- try_call pol (frame+856)=Some(2^32+ScoreSetup.callee pol) /\
+ try_call pol (frame+856)=Some(2^32+ScoreArgsNative.callee) /\
  try_call pol (frame+839)=None /\ try_call pol (frame+840)=None /\ try_call pol (frame+951)=None.
 Proof. destruct pol;vm_compute;repeat split;reflexivity. Qed.
 
-From Ed25519Simd.VerifyBatch Require DispatchAccess.
+From Ed25519Simd.VerifyBatch Require DispatchAccess DispatchNative.
 Module G:=Machine.core.Access.
 Local Definition hash_call pol fetch_hole read_hole:=
  let text:=fixture pol in let o:=2^32+code_at pol in
@@ -151,7 +111,7 @@ Local Definition hash_call pol fetch_hole read_hole:=
    (G.run guard (State.Policy (fun x=>(Permissions.within (frame-8) 8 x || Permissions.within (frame+704) 64 x)%bool)) 12 s).
 
 Example hash_call_masked_lengths pol :
- hash_call pol (-1) (frame+719)=Some(2^32+HashEntry.callee,2^32+code_at pol+458,[1;0;0;0;0;0;0;8]) /\
+ hash_call pol (-1) (frame+719)=Some(2^32+DispatchNative.callee,2^32+code_at pol+458,[1;0;0;0;0;0;0;8]) /\
  hash_call pol (-1) (frame+711)=None /\ hash_call pol (-1) (frame+767)=None /\
  hash_call pol (-1) (frame+839)=None /\ hash_call pol (2^32+code_at pol+457) (-1)=None.
 Proof. destruct pol;vm_compute;repeat split;reflexivity. Qed.

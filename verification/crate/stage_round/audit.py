@@ -23,7 +23,7 @@ def compile_stage(elf, work):
     raw = symbol_bytes(elf, pc, size)
     flags = component_flags("stage_round")
     write_symbol_bytes(dest / "ObjectBytes.v", raw)
-    for name in ("ObjectBytes", "Program", "Audit", "Routing", "Selection", "Execution", "Reads", "CoreRun", "Object"):
+    for name in ("ObjectBytes", "Audit", "Digits", "Lanes", "Routes", "Stage", "Object"):
         path = dest / (name + ".v")
         if name != "ObjectBytes":
             shutil.copyfile(HERE / "coq" / path.name, path)

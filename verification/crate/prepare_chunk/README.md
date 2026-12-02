@@ -33,14 +33,16 @@ exposes only its return status. [Output predicates](coq/Composition.v) ·
    binds complete wrapper bytes and interprets the wrapper's copies, calls,
    metadata stores and control flow as grouped operations. For the signature-scalar
    call, check the pointer-vector store at offset 43 and the call at offset 60.
-   The proof replays the 64-byte pointer store, the eight-byte return-address
-   push and the digit stores on one byte memory. The scalar checker returns to
-   offset 65 with the call-site RSP restored. The decoder and table builder use
+   The proof runs the wrapper from its first byte through that call on the
+   core machine, with every fetch, read and store permission-checked, and
+   composes the checker's core contract. The scalar checker returns to
+   offset 65 with the call-site RSP restored; only the saved registers, the
+   pointer spill, the return word and the digit rows change. The decoder and table builder use
    their existing coordinate and table-write projections. The Rust-facing batch theorem follows preparation on one physical memory
    and stack, including early rejection, paired decoding, all eight key
    tables and publication of their pointers. It checks the operand accesses
    in each callee and carries the callee’s returned state into its caller.
-   [Preparation execution](../verify_batch/coq/DecoderCore.v) · [Publication](../verify_batch/coq/ReadyCore.v) ·
+   [Scalar call](coq/ScalarEntry.v) · [Preparation execution](../verify_batch/coq/DecoderCore.v) · [Publication](../verify_batch/coq/ReadyCore.v) ·
    [Production contract](../verify_batch/coq/EntryContract.v) · [Shared assumptions](../../README.md#shared-audit-surface) ·
    [Decoder contract](../decompress_r/README.md) · [Table contract](../key_table/README.md)
 4. Check Rust's pointer lifetimes, feature requirements, and scratch size

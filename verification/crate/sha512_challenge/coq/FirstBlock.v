@@ -4,7 +4,6 @@ From Machine.core Require Import Bits State Step.
 From Machine.core.theory Require Import Basics Memory Reads Octets Program Permissions BlockWalk.
 From Machine.core.theory Require Policy Images Calls.
 From Ed25519Simd.Sha512Challenge Require VectorRows.
-From Machine Require sym.cursors.StateView.
 From SHA512 Require Spec.
 From Ed25519Simd.Sha512Challenge Require Image CoreInitial CoreSetup CoreTranspose CallFrame RowCall RowLoader CoreTail RowFrame RowDispatch Frame Rows Loader Output Transpose.
 Local Open Scope Z_scope.
@@ -24,9 +23,9 @@ Proof.
 Qed.
 Lemma prefix_input s t j k : CoreInitial.initialized s t -> (j<8)%nat -> (k<64)%nat ->
  Spec.low_byte (Z.to_N (vbyte (lane t (8+j)%nat) k))=
- Loader.marked (Output.challenge_input (StateView.cpu s) j) k.
+ Loader.marked (Output.challenge_input s j) k.
 Proof.
- intros Initial J K;rewrite <-(Rows.prefix_correct _ _ _ _ ltac:(intros lane L;repeat split;reflexivity) J K).
+ intros Initial J K;rewrite <-(Rows.prefix_correct s j k K).
  assert (Word:vbyte (lane t (8+j)%nat) k=vbyte (CoreInitial.prefix_word s j) k)
    by (unfold vbyte;now rewrite (CoreInitial.prefix_lanes _ _ Initial) by (apply Nat.div_lt_upper_bound;lia) || assumption).
  rewrite Word,prefix_octet by exact K;unfold Rows.prefix_byte;destruct (k<?32)%nat;reflexivity.
@@ -75,7 +74,7 @@ Definition halves off s t:=
  forall w j b,(w<8)%nat -> (j<8)%nat -> (b<8)%nat ->
  vbyte (lane t w) (8*j+b)%nat=vbyte (lane s (8+j)%nat) (8*w+7-b)%nat /\
  Spec.low_byte (Z.to_N (vbyte (lane t (8+w)%nat) (8*j+b)%nat))=
- Loader.marked (Rows.msg_bytes (StateView.cpu entry) j) (off+(8*w+7-b))%nat.
+ Loader.marked (Rows.msg_bytes entry j) (off+(8*w+7-b))%nat.
 
 Theorem both_halves off s : CallFrame.sources entry s -> reg s RSP=CoreSetup.stack entry ->
  reg s R11=reg entry R8 -> reg s R9=reg entry RCX -> reg s R8=Z.of_nat off ->
@@ -129,7 +128,7 @@ Record prepared (s t:state):Prop:=Prepared {
  chaining : forall w j,(w<8)%nat -> (j<8)%nat -> lane t (16+w)%nat j=CoreInitial.iv_word w;
  block_bytes : forall w j b,(w<16)%nat -> (j<8)%nat -> (b<8)%nat ->
    Spec.low_byte (Z.to_N (vbyte (lane t w) (8*j+b)%nat))=
-   Loader.marked (Output.challenge_input (StateView.cpu s) j) (8*w+7-b)%nat
+   Loader.marked (Output.challenge_input s j) (8*w+7-b)%nat
 }.
 Definition native pc code ro rom:=forall slide s,let a:=slide+pc in let table:=slide+ro in
  CallFrame.placement s a code table -> loaded s a code -> loaded s table rom -> rip s=w64 a ->

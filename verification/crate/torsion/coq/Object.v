@@ -87,9 +87,9 @@ Proof.
    apply Nat.ltb_lt in I. cbv beta in FitP, FitR.
    apply orb_true_iff in Bb as [B7|B6].
    - apply Nat.eqb_eq in B7. subst b.
-     rewrite WalkSound.inp_row by (change (WalkSound.gn 7) with State.RDI; lia). reflexivity.
+     rewrite WalkSound.inp_row by (change (Instructions.gpr_nat 7) with State.RDI; lia). reflexivity.
    - apply andb_true_iff in B6 as [B6 _]. apply Nat.eqb_eq in B6. subst b.
-     rewrite WalkSound.inp_row by (change (WalkSound.gn 6) with State.RSI; lia). reflexivity. }
+     rewrite WalkSound.inp_row by (change (Instructions.gpr_nat 6) with State.RSI; lia). reflexivity. }
  destruct (WalkSound.placed_return _ _ _ _ _ _ _ _ _ Pl Raw) as [k [c [R Ret]]].
  exists k, c, mask. split; [exact R|split; [exact Ret|exact Facts]].
 Qed.

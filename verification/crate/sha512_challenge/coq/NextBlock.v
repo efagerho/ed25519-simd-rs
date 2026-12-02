@@ -5,7 +5,6 @@ From Coq Require Import List ZArith Bool Lia Strings.Byte.
 From Machine.core Require Import Bits State Step.
 From Machine.core.theory Require Import Basics Reads Program BlockWalk.
 From Machine.core.theory Require Policy.
-From Machine Require sym.cursors.StateView.
 From Ed25519Simd.Sha512Challenge Require Frame CoreSetup CoreTranspose FirstBlock RowLoader RowCall
  RowDispatch RowFrame LoopControl CallFrame Stream Published CompressBlock Lanes Loader Rows Output.
 Local Open Scope Z_scope.
@@ -29,7 +28,7 @@ Proof.
  destruct (Frame.image_fits _ _ _ _ Layout) as [Image _];destruct (proj1 Image) as [Lo Hi].
  destruct (Frame.tables_fit _ _ _ _ Layout) as [_ [_ [_ L]]];pose proof (proj2(proj1 L)) as LE;change (reg entry R8+64<=2^64) in LE.
  pose proof (Frame.stack_fits _ _ _ _ Layout) as [SL SH];change (0<=CoreSetup.stack entry-8) in SL.
- pose proof (Frame.cursor_fits _ _ (fun k K=>proj1(Frame.slices_fit _ _ _ _ Layout k K)) Bound) as Limit.
+ pose proof (Frame.offset_fits _ _ (fun k K=>proj1(Frame.slices_fit _ _ _ _ Layout k K)) Bound) as Limit.
  change (0<=128*Z.of_nat(S b)+128<2^64) in Limit.
  destruct (Next a s Code Lo Hi PC More ltac:(lia) ltac:(intros i I;apply Bool.not_true_is_false;intro Y;
    pose proof (Sub _ Y);pose proof (CallFrame.immutable _ _ _ Image (a+Z.of_nat i) ltac:(lia));congruence)

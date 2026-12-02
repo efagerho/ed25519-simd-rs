@@ -1,6 +1,6 @@
 From Coq Require Import List ZArith Bool Lia.
 From Machine Require Import sym.assembly.Instructions.
-From Machine Require sym.packing.Packed.
+From Machine Require sym.packing.PackedOps.
 From Ed25519Simd.Decode Require Import Glue.
 From Ed25519Simd.KeyTable Require Import Fields.
 From Machine Require sym.assembly.ProgramLayout sym.assembly.VectorMoves.
@@ -42,8 +42,8 @@ Definition store_base (p:bool) := if p then 13%Z else 14%Z.
 Definition extract_bytes p o r half :=
  Encode.encode (Instr.VEXTRACTI64X4 (VectorMoves.core_mem 32 (Z.to_nat (store_base p)) (8*Z.of_nat o)%Z) r (Z.of_nat half)).
 Definition bytes op := match op with
- | Unpack high d a b=>Packed.encode (Packed.UnpackQ high d a b)
- | Shuffle d a b imm=>Packed.encode (Packed.Shuffle d a b imm)
+ | Unpack high d a b=>PackedOps.encode (PackedOps.UnpackQ high d a b)
+ | Shuffle d a b imm=>PackedOps.encode (PackedOps.Shuffle d a b imm)
  | Copy d a=>Encode.encode (Instructions.Copy d a)
  | Permute d i b=>Encode.encode (Instr.VBIN Instr.VPERMT2Q d 0 false i (Instr.VReg b))
  | MaskSub d a b=>Encode.encode (Instr.VBIN Instr.VPSUBQ d 1 false a (Instr.VReg b))
@@ -69,10 +69,10 @@ Definition state := ((nat->nat->word) * list event)%type.
 (* Use the machine library's byte-level unpack and shuffle. Collapse an
    output qword to a source word only if all eight byte positions agree. *)
 Definition packed_lane (r:nat->nat->word) op dst j :=
- let v:=Packed.zmm (Packed.step Packed.initial op) dst in
- let octet k:=Packed.byte v (8*j+k) in match octet 0 with
- | Packed.Octet (Packed.Initial src lane) O=>
-   if forallb (fun k=>match octet k with Packed.Octet (Packed.Initial s l) n=>
+ let v:=PackedOps.zmm (PackedOps.step PackedOps.initial op) dst in
+ let octet k:=PackedOps.byte v (8*j+k) in match octet 0 with
+ | PackedOps.Octet (PackedOps.Initial src lane) O=>
+   if forallb (fun k=>match octet k with PackedOps.Octet (PackedOps.Initial s l) n=>
      Nat.eqb s src && Nat.eqb l lane && Nat.eqb n k | _=>false end) (seq 0 8)
    then r src lane else Unknown
  | _=>Unknown end.
@@ -80,8 +80,8 @@ Definition step (s:state) cmd : state :=
  let '(r,writes):=s in let set dst v:=(put r dst v,writes) in
  let emit p o src start len := (r,writes++[(p,o,map (r src) (seq start len))]) in
  match cmd with
- | Unpack hi d a b=>set d (packed_lane r (Packed.UnpackQ hi d a b) d)
- | Shuffle d a b imm=>set d (packed_lane r (Packed.Shuffle d a b imm) d)
+ | Unpack hi d a b=>set d (packed_lane r (PackedOps.UnpackQ hi d a b) d)
+ | Shuffle d a b imm=>set d (packed_lane r (PackedOps.Shuffle d a b imm) d)
  | Copy d a=>set d (r a)
  | Permute d i b=>set d (fun j=>match r i j with Literal n=>
    let k:=Z.to_nat (n mod 16) in r (if k <? 8 then d else b) (k mod 8) | _=>Unknown end)

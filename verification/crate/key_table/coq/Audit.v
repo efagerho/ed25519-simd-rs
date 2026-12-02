@@ -4,7 +4,6 @@ From Curve25519.group Require Import PrimeField Affine Representation SignedMult
 From Ed25519Simd Require Import Wide51.
 From Ed25519Simd.CachedAdd Require Audit.
 From Ed25519Simd.Decode Require Import Kernels Image Decode.
-From Machine Require sym.cursors.InstructionRoute.
 From Ed25519Simd.KeyTable Require NativeBuilder NativeTable.
 From Ed25519Simd.KeyTable Require Import Frame Image Rows Advance Execution.
 Import ListNotations. Local Open Scope Z_scope.
@@ -52,7 +51,6 @@ Record component_facts pc raw decoder ds helper hs cached cs : Prop := {
 
 From Machine.core Require Bits State Step.
 From Machine.core.theory Require Permissions Images.
-From Machine Require sym.cursors.Correspond.
 From Machine Require sym.regions.RegionResult.
 
 Definition stores s := NativeBuilder.store_policy (State.reg s State.RSP) (State.reg s State.RDI) (State.reg s State.RSI).
@@ -70,7 +68,7 @@ Definition eight_tables pc raw decoder ds helper hs cached cs := forall bias s,
  NativeTable.center dst (State.byte initialized) /\
  exists n t,Machine.core.Access.run (NativeBuilder.permissions bias sp pt dst) (stores s) n initialized=Some t /\ State.rip t=State.load 8 s sp /\
  State.reg t State.RSP=Bits.w64(sp+8) /\
- (forall g,In (Correspond.gn g) SysV.sysv_saved -> State.reg t g=State.reg s g) /\
+ (forall g,In g SysV.callee_saved -> State.reg t g=State.reg s g) /\
  NativeTable.center dst (State.byte t) /\
  let input:=buffer_words (State.byte s) pt in
  forall j digit,cache_bounds false input -> (j<8)%nat -> -8<=digit<=8 ->

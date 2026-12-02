@@ -1,5 +1,5 @@
 From Coq Require Import ZArith.
-From Machine Require Import sym.cursors.LinkedCalls.
+From Machine.core Require Import State.
 Local Open Scope Z_scope.
 
-Definition frame e := regs e 4%nat - 1000. (* five pushes followed by sub rsp,960 *)
+Definition frame e := reg e RSP - 1000. (* five pushes followed by sub rsp,960 *)

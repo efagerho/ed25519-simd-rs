@@ -19,7 +19,7 @@ COMPONENT = "sha512_challenge"
 NAMESPACE = "Ed25519Simd.Sha512Challenge"
 MODULES = ("FrameEnter", "FrameReturn", "MaskBranch", "VectorRows", "VectorSpill",
            "Output", "Rounds", "Block", "Transpose", "Loader",
-           "Probe", "Lanes", "Image", "Control", "CoreEntry", "CoreLengths", "CoreSetup", "CoreInitial", "CoreRounds", "CoreTranspose", "CoreCompression", "CoreFeed", "RowFrame", "CoreTail", "CoreRows", "RowDispatch", "MixedRows", "RowReturn", "FastRows", "RowSelect", "RowLoader", "RowCall", "CallFrame", "FirstBlock", "Padding", "BlockInput", "CompressionEntry", "CompressBlock", "Stream", "Published", "NextBlock", "Returned", "Full", "LoopControl", "CorePublish", "Frame", "Rows", "Execution", "Refinement", "Writes", "Audit", "Object")
+           "Probe", "Lanes", "Image", "CoreEntry", "CoreLengths", "CoreSetup", "CoreInitial", "CoreRounds", "CoreTranspose", "CoreCompression", "CoreFeed", "RowFrame", "CoreTail", "CoreRows", "RowDispatch", "MixedRows", "RowReturn", "FastRows", "RowSelect", "RowLoader", "RowCall", "CallFrame", "FirstBlock", "Padding", "BlockInput", "CompressionEntry", "CompressBlock", "Stream", "Published", "NextBlock", "Returned", "Full", "LoopControl", "CorePublish", "Frame", "Rows", "Audit", "Object")
 
 
 def flags(root):

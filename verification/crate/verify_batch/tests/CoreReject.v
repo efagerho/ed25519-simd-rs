@@ -9,10 +9,7 @@ From Ed25519Simd.VerifyBatch Require RejectedBatch ZipBytes.
 Import ListNotations. Local Open Scope Z_scope.
 Module F := RejectedBatch.
 
-Definition cpu_at pc s := State.State pc
-  (fun r=>LinkedCalls.regs s (Z.to_nat (State.gpr_num r)))
-  (fun _ _=>0) (fun _ _=>true) None None (LinkedCalls.mem s).
-Definition entry pc:=cpu_at pc F.initial.
+Definition entry pc:=F.start pc.
 
 Definition access descriptor_bytes scalar scalar_bytes := Access.Permissions
  (fun x=>existsb (fun '(pc,bs)=>negb (pc=?OrderBytes.address) &&
