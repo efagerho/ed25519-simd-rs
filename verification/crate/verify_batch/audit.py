@@ -61,38 +61,44 @@ def check_entries(work):
     mode = "Ed25519.Equations.Zip215"
     statement = f"{NS}.EntryContract.contract {NS}.StrictBytes.address"
     lines = [f"Require {NS}.Production.", f"Definition checked : {statement} := {master}.",
-             "Print Assumptions checked.", "From Coq Require Import ZArith.",
+             "From Coq Require Import ZArith.",
              "Local Open Scope Z_scope.", f"Require {NS}.CoreMachine {NS}.Admission."]
     theorem = f"{NS}.CoreMachine.zip215_empty_batch_runs"
     expected = (f"forall (bias : Z) (c : Machine.core.State.state), "
                 f"{NS}.Audit.caller_conditions {mode} bias {pc} {text} c -> "
                 f"{NS}.Scatter.count c = 0%nat -> Machine.core.State.rip c = Machine.core.Bits.w64 (bias + {pc}) -> "
                 f"{NS}.Audit.empty_execution (bias + {pc}) {text} c")
-    lines += [f"Definition checked_empty : {expected} := {theorem}.", "Print Assumptions checked_empty."]
-    core = [f"{theorem} : {expected}"]
+    lines.append(f"Definition checked_empty : {expected} := {theorem}.")
     # Check the two verdict branches and the instruction-level handoffs.
-    for name in ("Object.cofactored_kernel_correct", "AdmissionAccess.kernel_bound", "AdmissionHandoff.execute", "AdmissionInputs.prepared", "PointClassifier.classify", "AdmissionCall.resumes", "AdmissionEmpty.returns", "AdmissionImage.checked", "CoreMachine.noncanonical_batches_return", "CoreMachine.screened_batches_return",
-                 "BatchRun.one", "BatchRun.loop", "DecoderCore.window_done", "DecoderCore.screen", "FinishSetup.to_finish", "FinishPair.finished", "FinishNative.finish",
-                 "ReadyCore.window_done", "WindowNative.live_window",
-                 "CoreMachine.policy_helpers_decode",
-                 "ScalarCall.through_window", "HashNative.hashed", "ScoreNative.scored", "LadderNative.call", "ScatterNative.scattered", "ExitNative.scored"):
-        lines.append(f"Print Assumptions {NS}.{name}.")
-        core.append(f"{NS}.{name}")
-    scalar = "Ed25519Simd.SignatureScalar.Object.assembled_signature_scalar_correct"
-    lines.append(f"Print Assumptions {scalar}.")
-    core.append(scalar)
+    handoffs = [f"{NS}.{name}" for name in (
+        "Object.cofactored_kernel_correct", "AdmissionAccess.kernel_bound", "AdmissionHandoff.execute",
+        "AdmissionInputs.prepared", "PointClassifier.classify", "AdmissionCall.resumes",
+        "AdmissionEmpty.returns", "AdmissionImage.checked", "CoreMachine.noncanonical_batches_return",
+        "CoreMachine.screened_batches_return", "BatchRun.one", "BatchRun.loop", "DecoderCore.window_done",
+        "DecoderCore.screen", "FinishSetup.to_finish", "FinishPair.finished", "FinishNative.finish",
+        "ReadyCore.window_done", "WindowNative.live_window", "CoreMachine.policy_helpers_decode",
+        "ScalarCall.through_window", "HashNative.hashed", "ScoreNative.scored", "LadderNative.call",
+        "ScatterNative.scattered", "ExitNative.scored",
+    )]
+    handoffs.append("Ed25519Simd.SignatureScalar.Object.assembled_signature_scalar_correct")
+    # A tuple keeps every proof as a dependency, so Coq checks their union
+    # without traversing the shared machine and arithmetic proofs repeatedly.
+    members = ",\n  ".join("@" + name for name in ["checked", "checked_empty", *handoffs])
+    lines.extend([f"Definition audited_theorems := (\n  {members}).",
+                  "Print Assumptions audited_theorems."])
     checked = Path("VerifyBatch/Checked.v")
     (work / checked).write_text("\n".join(lines) + "\n")
     assumptions = subprocess.check_output(["coqc", *FLAGS, str(checked)], cwd=work, text=True)
     (work / "assumptions.txt").write_text(assumptions)
-    if assumptions.splitlines() != ["Closed under the global context"] * (1 + len(core)):
+    if assumptions.splitlines() != ["Closed under the global context"]:
         raise ValueError(f"unexpected assumptions in batch theorems: {assumptions}")
     # Use Coq's conversion VM for the finite Edwards table check. The standalone
     # checker replays the complete dependency closure.
     command = ["coqchk", "-bytecode-compiler", "yes", *FLAGS, "-silent", NS + ".Checked"]
     with (work / "coqchk.log").open("w") as log:
         subprocess.run(command, cwd=work, stdout=log, stderr=subprocess.STDOUT, check=True)
-    return {"theorem": f"{master} : {statement}", "entrypoints": [f"{master} : {statement}"], "core_machine": core,
+    return {"theorem": f"{master} : {statement}", "entrypoints": [f"{master} : {statement}"],
+            "core_machine": [f"{theorem} : {expected}", *handoffs],
             "assumptions": assumptions.strip(),
             "coqchk": {"command": command, "exit_code": 0}}
 

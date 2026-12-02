@@ -69,8 +69,9 @@ python3 -B verification/crate/verify_batch/mutations.py "$RELEASE_ELF" \
 
 Use a fresh output directory. The audit checks the ELF digest of the component
 evidence, re-extracts symbols, recompiles the component proof sources and checks
-the fully qualified theorem type. Inspect `manifest.json`, `VerifyBatch/Checked.v`,
-the assumption reports in `assumptions.txt` and the exit status of `coqchk`.
+the fully qualified theorem type. `VerifyBatch/Checked.v` collects the batch
+theorem and the audited intermediate theorems in a tuple. `assumptions.txt`
+reports their combined assumptions. The manifest records the exit status of `coqchk`.
 The recorded command enables Coq's bytecode reducer for the finite table
 calculation and checks the full dependency closure. To replay with ordinary
 kernel reduction, run the recorded command in the audit directory with

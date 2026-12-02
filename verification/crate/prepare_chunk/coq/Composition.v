@@ -155,12 +155,11 @@ Lemma valid_lane p out j : scalar_result p out ->
   accepts p j).
 Proof.
  intros [_ S] [Dec _] [Rdec _] J;destruct(S j J) as [Scalar _].
- set (f:=flags(eligible_mask (State.reg out State.RAX) (decoded p))).
- assert (Common:f j=true <-> signature_scalar p j<L /\
-   (exists R, decodes (encoding p true j) R) /\ exists P,decodes(encoding p false j) P).
- { unfold f;rewrite (proj2(flag_exact _ _)),eligible_bit,!andb_true_iff,Scalar.
-   change (bit (key_mask (decoded p)) j=true <-> exists P,decodes (encoding p false j) P) in Dec.
-   change (bit (octet (decoded p) 1) j=true <-> exists R,decodes (encoding p true j) R) in Rdec.
-   tauto. }
- exact Common.
+ change (bit (key_mask (decoded p)) j=true <-> exists P,decodes (encoding p false j) P) in Dec.
+ change (bit (octet (decoded p) 1) j=true <-> exists R,decodes (encoding p true j) R) in Rdec.
+ unfold final_flag,accepts,Equations.eligible.
+ rewrite (proj2(flag_exact _ _)),eligible_bit,!andb_true_iff,Scalar,Dec,Rdec.
+ split.
+ - intros [[Small Key] R];exact (conj Small (conj R Key)).
+ - intros [Small [R Key]];exact (conj (conj Small Key) R).
 Qed.

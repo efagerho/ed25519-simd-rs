@@ -8,6 +8,9 @@ Definition ops k off target :=
  [KORTESTW k k;JCC CondE true (Z.of_nat target-(Z.of_nat off+6))].
 Definition value s k := bits_value 16 (kbit s k).
 
+Lemma value_zero s k : value s k=0 -> forall j,(j<16)%nat -> kbit s k j=false.
+Proof. apply bits_value_zero. Qed.
+
 Lemma select code origin off target k s read pol :
  (k<8)%nat -> encoded_at code off (ops k off target) ->
  loaded s origin code -> 0<=origin -> origin+Z.of_nat(length code)<=2^64 ->

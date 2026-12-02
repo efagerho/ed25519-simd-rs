@@ -2,7 +2,7 @@
 From Coq Require Import List ZArith Lia Bool.
 From Machine.core Require Import Bits State Instr Encode Step.
 From Machine.core.theory Require Import Basics Reads Program Memory Octets Permissions Policy.
-From Machine.core.theory Require Images BitWords MaskedStore.
+From Machine.core.theory Require Images MaskedStore.
 From Ed25519Simd.Sha512Challenge Require MaskBranch.
 From Ed25519Simd.Sha512Challenge Require Import Image.
 From Ed25519Simd.Sha512Challenge Require Transpose CoreTranspose CoreFeed CoreTail RowDispatch LoopControl.
@@ -204,8 +204,8 @@ Proof.
  unfold steps;destruct (MaskBranch.value s 4=?0) eqn:Zero.
  - exists u;split;[exact Test|]. split;[exact At|]. split;[exact G|split;[exact K|split]].
    + intros;apply V.
-   + intros r j b R J B;apply Z.eqb_eq in Zero;unfold MaskBranch.value in Zero.
-     rewrite (proj1 (BitWords.bits_value_zero _ _) Zero j ltac:(lia)),andb_false_r;apply M.
+   + intros r j b R J B;apply Z.eqb_eq in Zero.
+     rewrite (MaskBranch.value_zero s 4 Zero j ltac:(lia)),andb_false_r;apply M.
  - assert (MapU:loaded u base code) by (intros i I;rewrite M;apply Map,I).
    assert (Swap:CoreTranspose.swap_bytes u table)
      by (intros i I;rewrite M;now rewrite Lit,Literal by lia).
